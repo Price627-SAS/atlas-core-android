@@ -1,0 +1,6 @@
+{
+  "name": "Atlas Core",
+  "description": "Suite de optimización, seguridad y diagnóstico Android basada en la especificación maestra v2.2 — P-S-E-V-J, diario cifrado AES-256-GCM, perfiles, juegos, módulos declarativos e IA local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,324 @@
+import React, { useState } from 'react';
+import { Play, Plus, ShieldCheck, Zap } from 'lucide-react';
+import { useAtlas } from '../core/AtlasContext';
+import { AuditedPackage, StandbyBucket, TriggerRule } from '../types/atlas';
+
+function computePkgRisk(p: AuditedPackage): number {
+  if (p.critical) return 5;
+  let score = p.trackersCount * 14;
+  if (p.permissions.some((x) => x.toLowerCase().includes('fondo'))) score += 20;
+  if (p.hasBootCompleted && !p.bootContained) score += 15;
+  if (p.wakeLocksPerHour > 10 && !p.bgRestricted) score += 15;
+  return Math.min(100, score);
+}
+
+export function AuditoriaView() {
+  const { state, setState, executePsevj, pushToast } = useAtlas();
+  const [tab, setTab] = useState<'permisos' | 'doze' | 'disparadores'>('permisos');
+  const [newRuleName, setNewRuleName] = useState('');
+  const [newRuleThreshold, setNewRuleThreshold] = useState('25');
+
+  const toggleBootContain = async (pkg: AuditedPackage) => {
+    const next = !pkg.bootContained;
+    await executePsevj({
+      action: `${next ? 'Contener' : 'Restaurar'} arranque BOOT_COMPLETED de ${pkg.label}`,
+      moduleId: 'atlas.autostart_boot_audit',
+      command: `cmd appops set ${pkg.packageName} RUN_IN_BACKGROUND ${next ? 'ignore' : 'allow'}`,
+      risk: 'Avanzado',
+      requiresUid2000: true,
+      keyPath: `package.boot:${pkg.id}`,
+      beforeValue: pkg.bootContained,
+      afterValue: next,
+      apply: (s) => ({
+        ...s,
+        packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, bootContained: next } : p)),
+      }),
+    });
+  };
+
+  const setBucket = async (pkg: AuditedPackage, bucket: StandbyBucket) => {
+    const before = pkg.standbyBucket;
+    await executePsevj({
+      action: `Standby bucket ${pkg.label} → ${bucket}`,
+      moduleId: 'atlas.doze_wakelock_control',
+      command: `am set-standby-bucket ${pkg.packageName} ${bucket}`,
+      risk: 'Seguro',
+      requiresUid2000: true,
+      keyPath: `package.bucket:${pkg.id}`,
+      beforeValue: before,
+      afterValue: bucket,
+      apply: (s) => ({
+        ...s,
+        packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, standbyBucket: bucket } : p)),
+      }),
+    });
+  };
+
+  const toggleFreeze = async (pkg: AuditedPackage) => {
+    const next = !pkg.frozen;
+    await executePsevj({
+      action: `${next ? 'Congelar' : 'Descongelar'} usuario 0: ${pkg.label}`,
+      moduleId: 'atlas.debloat',
+      command: `pm disable-user --user 0 ${pkg.packageName}`,
+      risk: 'Experto',
+      requiresUid2000: true,
+      keyPath: `package.frozen:${pkg.id}`,
+      beforeValue: pkg.frozen,
+      afterValue: next,
+      apply: (s) => ({
+        ...s,
+        packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, frozen: next } : p)),
+      }),
+    });
+  };
+
+  const evaluateTrigger = async (rule: TriggerRule) => {
+    await executePsevj({
+      action: `Disparador evaluado: ${rule.name}`,
+      moduleId: 'atlas.trigger_automation_engine',
+      command: rule.command,
+      risk: 'Seguro',
+      requiresUid2000: true,
+      apply: (s) => ({
+        ...s,
+        triggers: s.triggers.map((t) =>
+          t.id === rule.id ? { ...t, lastTriggeredAt: new Date().toISOString() } : t,
+        ),
+      }),
+    });
+  };
+
+  const handleAddTrigger = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRuleName.trim()) return;
+    const rule: TriggerRule = {
+      id: `trg_${Date.now()}`,
+      name: newRuleName.trim(),
+      enabled: true,
+      metric: 'battery',
+      operator: '<=',
+      threshold: newRuleThreshold,
+      actionLabel: `Aplicar perfil Ahorro si batería ≤ ${newRuleThreshold}%`,
+      command: 'atlas profile apply ahorro',
+      hysteresisSec: 120,
+      cooldownMin: 20,
+      lastTriggeredAt: null,
+    };
+    setState((prev) => ({ ...prev, triggers: [rule, ...prev.triggers] }));
+    setNewRuleName('');
+    pushToast('Regla de disparador persistida con histéresis de 120 s.', 'ok');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Auditoría y automatización</h1>
+          <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
+            Permisos, sensores, rastreadores, arranque BOOT_COMPLETED, Doze/wakelocks y disparadores con histéresis de 120 s.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
+          {([
+            { id: 'permisos', label: 'Permisos y sensores' },
+            { id: 'doze', label: 'Doze y wakelocks' },
+            { id: 'disparadores', label: 'Disparadores' },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] whitespace-nowrap ac-focus ${
+                tab === t.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'permisos' && (
+        <div className="ac-surface divide-y divide-[var(--ac-border)]">
+          {state.packages.map((p) => {
+            const risk = computePkgRisk(p);
+            return (
+              <div key={p.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <h2 className="font-display text-base font-semibold">{p.label}</h2>
+                    <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
+                      {p.packageName}
+                    </span>
+                    {p.critical && (
+                      <span className="inline-flex items-center gap-1 text-xs text-[var(--ac-ok)] font-medium">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Excluida por seguridad
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--ac-ink-muted)]">
+                    Permisos: {p.permissions.join(' · ')}
+                  </p>
+                  <p className="text-xs text-[var(--ac-ink-muted)] tabular-nums">
+                    Sensores: {p.sensorsUsed.join(', ')} · Rastreadores: {p.trackersCount} · BOOT_COMPLETED: {p.hasBootCompleted ? (p.bootContained ? 'Contenido' : 'Activo') : 'No'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <span
+                    className="font-mono-tabular text-xs font-semibold"
+                    style={{
+                      color: risk >= 60 ? 'var(--ac-danger)' : risk >= 30 ? 'var(--ac-warn)' : 'var(--ac-ok)',
+                    }}
+                  >
+                    Riesgo {risk}/100
+                  </span>
+
+                  {!p.critical && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleBootContain(p)}
+                        className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+                      >
+                        {p.bootContained ? 'Permitir arranque' : 'Contener arranque'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFreeze(p)}
+                        className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+                      >
+                        {p.frozen ? 'Descongelar' : 'Congelar (u0)'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === 'doze' && (
+        <div className="ac-surface overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                <th className="py-3 px-4 font-medium">Aplicación</th>
+                <th className="py-3 px-4 font-medium text-right">Wakelocks/h</th>
+                <th className="py-3 px-4 font-medium">Standby Bucket</th>
+                <th className="py-3 px-4 font-medium">Estado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--ac-border)]">
+              {state.packages.map((p) => (
+                <tr key={p.id}>
+                  <td className="py-3 px-4">
+                    <p className="font-medium text-sm">{p.label}</p>
+                    <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{p.packageName}</p>
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono-tabular">{p.wakeLocksPerHour}</td>
+                  <td className="py-3 px-4">
+                    <select
+                      disabled={p.critical}
+                      value={p.standbyBucket}
+                      onChange={(e) => setBucket(p, e.target.value as StandbyBucket)}
+                      className="px-2.5 py-1.5 rounded border border-[var(--ac-border)] bg-[var(--ac-bg)] font-mono-tabular text-xs disabled:opacity-50 ac-focus"
+                    >
+                      <option value="active">active</option>
+                      <option value="working_set">working_set</option>
+                      <option value="frequent">frequent</option>
+                      <option value="rare">rare</option>
+                      <option value="restricted">restricted</option>
+                    </select>
+                  </td>
+                  <td className="py-3 px-4 text-[var(--ac-ink-muted)]">
+                    {p.critical ? 'Exclusión crítica' : p.frozen ? 'Congelada' : 'Reversible'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'disparadores' && (
+        <div className="space-y-5">
+          <form onSubmit={handleAddTrigger} className="ac-surface p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Nombre de la regla</label>
+              <input
+                type="text"
+                value={newRuleName}
+                onChange={(e) => setNewRuleName(e.target.value)}
+                placeholder="Ej. Ahorro preventivo"
+                className="w-full px-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Umbral batería (%)</label>
+              <input
+                type="number"
+                min={5}
+                max={90}
+                value={newRuleThreshold}
+                onChange={(e) => setNewRuleThreshold(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+              />
+            </div>
+            <button type="submit" className="ac-btn-primary px-4 py-2 text-sm font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus">
+              <Plus className="w-4 h-4" />
+              Crear regla (histéresis 120 s)
+            </button>
+          </form>
+
+          <div className="ac-surface divide-y divide-[var(--ac-border)]">
+            {state.triggers.map((rule) => (
+              <div key={rule.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+                    <h3 className="font-display text-base font-semibold">{rule.name}</h3>
+                  </div>
+                  <p className="text-xs text-[var(--ac-ink-muted)]">{rule.actionLabel}</p>
+                  <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
+                    Histéresis {rule.hysteresisSec} s · Cooldown {rule.cooldownMin} min · {rule.lastTriggeredAt ? `Última: ${new Date(rule.lastTriggeredAt).toLocaleTimeString()}` : 'Sin disparos recientes'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rule.enabled}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          triggers: prev.triggers.map((t) =>
+                            t.id === rule.id ? { ...t, enabled: e.target.checked } : t,
+                          ),
+                        }))
+                      }
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                    Activa
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => evaluateTrigger(rule)}
+                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Probar regla
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

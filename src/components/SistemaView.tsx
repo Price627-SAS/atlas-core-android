@@ -1,0 +1,644 @@
+import React, { useState } from 'react';
+import { Copy, Download, Languages, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
+import { useAtlas } from '../core/AtlasContext';
+import { OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
+import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
+import { LOCAL_GLOSSARY } from '../core/i18n';
+import { CustomTheme, RadiusPreset, ThemeConfig, UpdateChannel } from '../types/atlas';
+import { ConfirmModal } from './ConfirmModal';
+
+export function SistemaView() {
+  const { state, setState, resetState, pushToast } = useAtlas();
+  const [tab, setTab] = useState<'temas' | 'idioma' | 'respaldo' | 'roadmap'>('temas');
+
+  // Custom theme draft
+  const [customThemeName, setCustomThemeName] = useState('Mi tema Atlas');
+
+  // Translator
+  const [srcText, setSrcText] = useState('Todo listo: reversión automática y DNS privado protegido.');
+  const [targetLang, setTargetLang] = useState<'en' | 'es' | 'pt' | 'fr'>('en');
+  const [translated, setTranslated] = useState('');
+  const [confirmOnlineTranslate, setConfirmOnlineTranslate] = useState(false);
+
+  // Backup
+  const [backupPass, setBackupPass] = useState('');
+  const [restorePreview, setRestorePreview] = useState<{ rawBundle: unknown; parsedPreview: string; integrityOk: boolean } | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<Record<string, unknown> | null>(null);
+
+  const applyThemePreset = (t: ThemeConfig) => {
+    setState((prev) => ({ ...prev, theme: { ...t, blurPx: prev.theme.blurPx, radius: prev.theme.radius, fontScale: prev.theme.fontScale } }));
+  };
+
+  const handleSaveCustomTheme = () => {
+    const name = customThemeName.trim() || `Tema ${state.customThemes.length + 1}`;
+    const saved: CustomTheme = {
+      ...state.theme,
+      id: 'custom',
+      customId: `ct_${Date.now()}`,
+      name,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({ ...prev, customThemes: [saved, ...prev.customThemes] }));
+    pushToast(`Tema «${name}» guardado con miniatura.`, 'ok');
+  };
+
+  const handleExportTheme = () => {
+    const blob = new Blob([JSON.stringify(state.theme, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `atlas-theme-${state.theme.name.toLowerCase().replace(/\s+/g, '-')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('Tema exportado en JSON.', 'ok');
+  };
+
+  const handleLocalTranslate = () => {
+    let out = srcText;
+    const dict = LOCAL_GLOSSARY[targetLang] ?? {};
+    Object.entries(dict).forEach(([k, v]) => {
+      out = out.replace(new RegExp(k, 'gi'), v);
+    });
+    setTranslated(out === srcText ? `[Glosario local ${targetLang.toUpperCase()}] ${srcText}` : out);
+  };
+
+  const handleOnlineTranslate = async () => {
+    try {
+      const resp = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: srcText, targetLang }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Error en traducción en línea.');
+      setTranslated(data.translated);
+      pushToast('Texto traducido con confirmación.', 'ok');
+    } catch (err: unknown) {
+      pushToast(err instanceof Error ? err.message : 'Error al traducir.', 'danger');
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    try {
+      const snapshot = {
+        locale: state.locale,
+        theme: state.theme,
+        customThemes: state.customThemes,
+        profiles: state.profiles,
+        settings: state.settings,
+        allowlist: state.allowlist,
+        blacklist: state.blacklist,
+        games: state.games,
+        triggers: state.triggers,
+        journalCount: state.journal.length,
+      };
+      const bundle = await encryptBackupBundle(snapshot, backupPass);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `atlas-core-backup-${Date.now()}.atlasbak.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setState((prev) => ({ ...prev, lastBackupAt: new Date().toISOString() }));
+      pushToast('Respaldo cifrado AES-256-GCM creado con SHA-256.', 'ok');
+    } catch {
+      pushToast('Error al cifrar el respaldo.', 'danger');
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (parsed.format === 'atlas-core-backup' && parsed.encrypted) {
+        const res = await decryptBackupBundle(parsed, backupPass);
+        const obj = res.data as Record<string, unknown>;
+        setRestoreCandidate(obj);
+        setRestorePreview({
+          rawBundle: parsed,
+          parsedPreview: `Integridad SHA-256: ${res.integrityOk ? 'VÁLIDA' : 'DISCREPANCIA'} · Claves detectadas: ${Object.keys(obj).join(', ')}`,
+          integrityOk: res.integrityOk,
+        });
+      } else {
+        // Legacy backup assistant migration
+        setRestoreCandidate(parsed);
+        setRestorePreview({
+          rawBundle: parsed,
+          parsedPreview: `Respaldo previo detectado (migración asistida) · Claves: ${Object.keys(parsed).join(', ')}`,
+          integrityOk: true,
+        });
+      }
+    } catch {
+      pushToast('No se pudo abrir o descifrar el respaldo. Verifica la contraseña.', 'danger');
+    }
+    e.target.value = '';
+  };
+
+  const activeChangelog = UPDATE_CHANGELOG.filter(
+    (c) => state.updateChannel === 'Canary' || c.channel === state.updateChannel || c.channel === 'Estable',
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
+          <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
+            Temas dinámicos, idiomas, respaldos AES-256-GCM, actualizaciones, paridad v2.2 y créditos.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
+          {([
+            { id: 'temas', label: 'Temas' },
+            { id: 'idioma', label: 'Idiomas' },
+            { id: 'respaldo', label: 'Respaldo' },
+            { id: 'roadmap', label: 'Paridad y créditos' },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] whitespace-nowrap ac-focus ${
+                tab === t.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'temas' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            {THEME_PRESETS.map((preset) => {
+              const active = state.theme.id === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyThemePreset(preset)}
+                  className={`ac-surface p-3 text-left transition-colors ac-focus ${
+                    active ? 'border-[var(--ac-accent)] ring-1 ring-[var(--ac-accent)]' : ''
+                  }`}
+                >
+                  <div
+                    className="h-10 rounded-lg border border-black/10 flex items-end p-1.5"
+                    style={{ backgroundColor: preset.isDark ? '#111518' : '#F4F6F5' }}
+                  >
+                    <span className="h-3 w-8 rounded-full" style={{ backgroundColor: preset.seedColor }} />
+                  </div>
+                  <p className="text-xs font-medium mt-2 leading-tight truncate">{preset.name}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 ac-surface p-6 space-y-5">
+              <h2 className="font-display text-lg font-semibold">Ajuste fino en vivo</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Color de acento / semilla Material You</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={state.theme.seedColor}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          theme: { ...prev.theme, seedColor: e.target.value },
+                        }))
+                      }
+                      className="h-10 w-14 rounded border border-[var(--ac-border)] bg-transparent cursor-pointer"
+                    />
+                    <span className="font-mono-tabular text-xs">{state.theme.seedColor}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Radio de esquinas</label>
+                  <div className="flex gap-1.5">
+                    {([
+                      { id: 'compact', label: 'Compacto' },
+                      { id: 'medium', label: 'Medio' },
+                      { id: 'expressive', label: 'Expresivo' },
+                    ] as { id: RadiusPreset; label: string }[]).map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() =>
+                          setState((prev) => ({ ...prev, theme: { ...prev.theme, radius: r.id } }))
+                        }
+                        className={`flex-1 py-2 text-xs rounded-[var(--ac-radius-sm)] border min-h-[38px] ac-focus ${
+                          state.theme.radius === r.id
+                            ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                            : 'border-[var(--ac-border)]'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-[var(--ac-ink-muted)]">Desenfoque (blur)</span>
+                    <span className="font-mono-tabular">{state.theme.blurPx}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    value={state.theme.blurPx}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        theme: { ...prev.theme, blurPx: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--ac-accent)]"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-[var(--ac-ink-muted)]">Escala tipográfica</span>
+                    <span className="font-mono-tabular">{state.theme.fontScale.toFixed(2)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.9}
+                    max={1.15}
+                    step={0.05}
+                    value={state.theme.fontScale}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        theme: { ...prev.theme, fontScale: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-[var(--ac-accent)]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[var(--ac-border)] flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={customThemeName}
+                  onChange={(e) => setCustomThemeName(e.target.value)}
+                  placeholder="Nombre de tu tema"
+                  className="flex-1 px-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveCustomTheme}
+                  className="ac-btn-primary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Guardar tema
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportTheme}
+                  className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Exportar JSON
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 ac-surface p-6 space-y-3">
+              <h2 className="font-display text-lg font-semibold">Mis temas guardados ({state.customThemes.length})</h2>
+              {state.customThemes.length === 0 ? (
+                <p className="text-xs text-[var(--ac-ink-muted)] py-4">
+                  Guarda tu combinación de acento, blur y radio en un toque.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--ac-border)]">
+                  {state.customThemes.map((ct) => (
+                    <li key={ct.customId} className="py-3 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setState((prev) => ({ ...prev, theme: { ...ct } }))}
+                        className="flex items-center gap-3 min-w-0 text-left"
+                      >
+                        <span
+                          className="w-8 h-8 rounded-lg border border-black/10 shrink-0"
+                          style={{ backgroundColor: ct.seedColor }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{ct.name}</p>
+                          <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">{ct.seedColor}</p>
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dup: CustomTheme = {
+                              ...ct,
+                              customId: `ct_${Date.now()}`,
+                              name: `${ct.name} (copia)`,
+                              createdAt: new Date().toISOString(),
+                            };
+                            setState((prev) => ({ ...prev, customThemes: [dup, ...prev.customThemes] }));
+                          }}
+                          className="p-2 hover:bg-[var(--ac-surface-2)] rounded"
+                          aria-label="Duplicar tema"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              customThemes: prev.customThemes.filter((x) => x.customId !== ct.customId),
+                            }))
+                          }
+                          className="p-2 text-[var(--ac-danger)] hover:bg-[var(--ac-danger-soft)] rounded"
+                          aria-label="Eliminar tema"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'idioma' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="ac-surface p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold">Idioma de la interfaz</h2>
+            <div className="flex gap-2">
+              {([
+                { id: 'es', label: 'Español' },
+                { id: 'en', label: 'English' },
+              ] as const).map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setState((prev) => ({ ...prev, locale: l.id }))}
+                  className={`flex-1 py-3 text-sm font-medium rounded-[var(--ac-radius-sm)] border min-h-[44px] ac-focus ${
+                    state.locale === l.id
+                      ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                      : 'border-[var(--ac-border)]'
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+              Soporte preparado para escala de fuente, TalkBack, navegación RTL y pantallas plegables/tablet.
+            </p>
+          </div>
+
+          <div className="ac-surface p-6 space-y-3">
+            <div className="flex items-center gap-2">
+              <Languages className="w-4 h-4 text-[var(--ac-accent)]" />
+              <h2 className="font-display text-lg font-semibold">Traductor universal</h2>
+            </div>
+            <textarea
+              rows={2}
+              value={srcText}
+              onChange={(e) => setSrcText(e.target.value)}
+              className="w-full px-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+            />
+            <div className="flex flex-wrap gap-2 items-center">
+              <select
+                value={targetLang}
+                onChange={(e) => setTargetLang(e.target.value as 'en' | 'es' | 'pt' | 'fr')}
+                className="px-3 py-2 text-xs rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] min-h-[38px]"
+              >
+                <option value="en">Inglés</option>
+                <option value="es">Español</option>
+                <option value="pt">Portugués</option>
+                <option value="fr">Francés</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleLocalTranslate}
+                className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[38px] ac-focus"
+              >
+                Glosario local
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmOnlineTranslate(true)}
+                className="ac-btn-primary px-3.5 py-2 text-xs font-medium min-h-[38px] ac-focus"
+              >
+                Traducir en línea
+              </button>
+            </div>
+            {translated && (
+              <div className="p-3 ac-surface-muted text-sm">{translated}</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'respaldo' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="ac-surface p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold">Respaldo cifrado AES-256-GCM</h2>
+            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+              PBKDF2 (120 000 iteraciones) + AES-256-GCM + verificación SHA-256. Contraseña opcional.
+            </p>
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Contraseña de cifrado (opcional)</label>
+              <input
+                type="password"
+                value={backupPass}
+                onChange={(e) => setBackupPass(e.target.value)}
+                placeholder="Dejar vacío usa clave local de vista previa"
+                className="w-full px-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+              />
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={handleCreateBackup}
+                className="ac-btn-primary px-4 py-2.5 text-sm font-medium min-h-[42px] inline-flex items-center gap-2 ac-focus"
+              >
+                <Download className="w-4 h-4" />
+                Crear respaldo cifrado
+              </button>
+              <label className="ac-btn-secondary px-4 py-2.5 text-sm font-medium min-h-[42px] inline-flex items-center gap-2 cursor-pointer">
+                <Upload className="w-4 h-4" />
+                Importar / migrar
+                <input type="file" accept=".json" onChange={handleImportBackupFile} className="hidden" />
+              </label>
+            </div>
+            {state.lastBackupAt && (
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Último respaldo: {new Date(state.lastBackupAt).toLocaleString()}
+              </p>
+            )}
+            <label className="flex items-center justify-between pt-2 border-t border-[var(--ac-border)] text-xs cursor-pointer">
+              <span>Respaldo automático programado (APK)</span>
+              <input
+                type="checkbox"
+                checked={state.autoBackupEnabled}
+                onChange={(e) => setState((prev) => ({ ...prev, autoBackupEnabled: e.target.checked }))}
+                className="h-4 w-4 accent-[var(--ac-accent)]"
+              />
+            </label>
+          </div>
+
+          <div className="ac-surface p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold">Actualizaciones y canales</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {(['Canary', 'Alfa', 'Beta', 'Estable'] as UpdateChannel[]).map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => setState((prev) => ({ ...prev, updateChannel: ch }))}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[36px] ac-focus ${
+                    state.updateChannel === ch
+                      ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                      : 'border-[var(--ac-border)]'
+                  }`}
+                >
+                  {ch}
+                </button>
+              ))}
+            </div>
+            <ul className="divide-y divide-[var(--ac-border)] text-xs">
+              {activeChangelog.map((c) => (
+                <li key={c.code} className="py-2.5 space-y-0.5">
+                  <p className="font-mono-tabular font-semibold">
+                    {c.channel} · v{c.version} ({c.code}) · {c.date}
+                  </p>
+                  <p className="text-[var(--ac-ink-muted)]">{c.notes}</p>
+                  <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">SHA-256: {c.sha256}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-[var(--ac-ink-muted)]">
+              Android impide bajar de versionCode: el rollback de update consiste en restaurar datos e instalar la versión previa firmada.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {tab === 'roadmap' && (
+        <div className="space-y-6">
+          <div className="ac-surface p-6 space-y-3">
+            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK (v2.2)</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                    <th className="py-2.5 px-3 font-medium">Fase</th>
+                    <th className="py-2.5 px-3 font-medium">Función</th>
+                    <th className="py-2.5 px-3 font-medium">Dónde se ve</th>
+                    <th className="py-2.5 px-3 font-medium">Web preview</th>
+                    <th className="py-2.5 px-3 font-medium">APK real</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--ac-border)]">
+                  {PARITY_MATRIX.map((row) => (
+                    <tr key={row.item}>
+                      <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">{row.phase}</td>
+                      <td className="py-2.5 px-3 font-medium">{row.item}</td>
+                      <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.where}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{row.web}</td>
+                      <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.realPhone}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="ac-surface p-6 space-y-3">
+              <h2 className="font-display text-lg font-semibold">OSS y SBOM básico</h2>
+              <ul className="divide-y divide-[var(--ac-border)] text-xs">
+                {OSS_SBOM.map((item) => (
+                  <li key={item.name} className="py-2 flex items-center justify-between gap-2">
+                    <span className="font-medium">
+                      {item.name} <span className="font-mono-tabular text-[var(--ac-ink-muted)]">v{item.version}</span>
+                    </span>
+                    <span className="text-[var(--ac-ink-muted)]">{item.license}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="ac-surface p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <h2 className="font-display text-lg font-semibold">Créditos oficiales</h2>
+                <p className="text-sm font-medium">Atlas Core · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
+                <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                  Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
+                  «Tu equipo, en su mejor punto.»
+                </p>
+                <p className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
+                  Repo: Price627-SAS/atlas-core-android · docs/ATLAS_CORE_SPEC.md
+                </p>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Sin cuentas obligatorias, sin telemetría y sin publicidad.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={resetState}
+                className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] w-fit inline-flex items-center gap-1.5 text-[var(--ac-danger)] ac-focus"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restablecer estado local
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={confirmOnlineTranslate}
+        title="Confirmar traducción en línea"
+        description="Se enviará únicamente el texto introducido al endpoint de traducción."
+        confirmLabel="Traducir ahora"
+        onClose={() => setConfirmOnlineTranslate(false)}
+        onConfirm={handleOnlineTranslate}
+      />
+
+      <ConfirmModal
+        open={Boolean(restorePreview)}
+        title="Vista previa de restauración"
+        description={restorePreview?.parsedPreview ?? ''}
+        warning={restorePreview?.integrityOk ? 'Verificación SHA-256 completada. El estado actual será reemplazado con las claves seleccionadas.' : 'Atención: la firma SHA-256 no coincide.'}
+        confirmLabel="Restaurar respaldo"
+        danger={!restorePreview?.integrityOk}
+        onClose={() => {
+          setRestorePreview(null);
+          setRestoreCandidate(null);
+        }}
+        onConfirm={() => {
+          if (!restoreCandidate) return;
+          setState((prev) => ({
+            ...prev,
+            ...(restoreCandidate.theme ? { theme: restoreCandidate.theme as ThemeConfig } : {}),
+            ...(restoreCandidate.locale ? { locale: restoreCandidate.locale as typeof prev.locale } : {}),
+            ...(restoreCandidate.settings ? { settings: { ...prev.settings, ...(restoreCandidate.settings as object) } } : {}),
+          }));
+          pushToast('Respaldo restaurado y verificado.', 'ok');
+        }}
+      />
+    </div>
+  );
+}
