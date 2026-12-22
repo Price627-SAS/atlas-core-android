@@ -1,6 +1,7 @@
 package com.atlascore.android.core.security
 
 import com.atlascore.android.core.model.ThermalZone
+import java.util.Locale
 
 data class GuardDecision(
     val allowed: Boolean,
@@ -26,12 +27,32 @@ object ThermalGuard {
             zone == ThermalZone.CRITICAL && !riskOverrideConfirmed -> GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "Guarda térmica crítica (${String.format(java.util.Locale.US, "%.1f", tempCelsius)} °C ≥ 42 °C): escrituras y automatizaciones bloqueadas."
+                reason = "Guarda térmica crítica (${String.format(Locale.US, "%.1f", tempCelsius)} °C ≥ 42 °C): escrituras y automatizaciones bloqueadas."
             )
             else -> GuardDecision(
                 allowed = true,
                 zone = zone,
                 reason = "Escritura permitida en zona $zone."
+            )
+        }
+    }
+
+    /**
+     * Precaución (39–41 °C) and Crítico (≥42 °C) block heavy local AI inference.
+     */
+    fun checkHeavyAiAllowed(tempCelsius: Float): GuardDecision {
+        val zone = classify(tempCelsius)
+        return if (zone != ThermalZone.NORMAL) {
+            GuardDecision(
+                allowed = false,
+                zone = zone,
+                reason = "Inferencia local pesada en pausa (${String.format(Locale.US, "%.1f", tempCelsius)} °C · zona $zone; exige ≤38 °C)."
+            )
+        } else {
+            GuardDecision(
+                allowed = true,
+                zone = zone,
+                reason = "Inferencia local pesada permitida en zona normal (≤38 °C)."
             )
         }
     }
@@ -42,7 +63,7 @@ object ThermalGuard {
             return GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "fstrim bloqueado: temperatura ${String.format(java.util.Locale.US, "%.1f", tempCelsius)} °C (exige ≤38 °C)."
+                reason = "fstrim bloqueado: temperatura ${String.format(Locale.US, "%.1f", tempCelsius)} °C (exige ≤38 °C)."
             )
         }
         if (batteryPct < FSTRIM_MIN_BATTERY_PCT && !charging) {

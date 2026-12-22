@@ -13,8 +13,8 @@ android {
         applicationId = "com.atlascore.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2300
-        versionName = "2.3.0"
+        versionCode = 2400
+        versionName = "2.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,9 +22,22 @@ android {
         }
     }
 
+    signingConfigs {
+        val keystorePath = System.getenv("ATLAS_RELEASE_KEYSTORE")
+        if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ATLAS_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("ATLAS_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("ATLAS_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

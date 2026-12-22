@@ -14,6 +14,7 @@ import com.atlascore.android.core.engine.PsevjRequest
 import com.atlascore.android.core.engine.StepOutcome
 import com.atlascore.android.core.model.AiAutonomyLevel
 import com.atlascore.android.core.model.AiChatMessage
+import com.atlascore.android.core.model.AiNeuralWeights
 import com.atlascore.android.core.model.AllowlistRule
 import com.atlascore.android.core.model.AnimationScale
 import com.atlascore.android.core.model.AtlasDefaults
@@ -29,16 +30,23 @@ import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.OnlineAiConfig
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
+import com.atlascore.android.core.model.SnapshotSample
 import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.security.AllowlistExecutor
+import com.atlascore.android.core.security.BackupCrypto
+import com.atlascore.android.core.security.BackupPreview
 import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.security.EncryptedJournalStore
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.system.AnimationController
+import com.atlascore.android.core.system.AudioCapabilitiesReport
+import com.atlascore.android.core.system.AudioEffectsProbe
 import com.atlascore.android.core.system.BenchmarkReport
 import com.atlascore.android.core.system.DeviceInspector
 import com.atlascore.android.core.system.HardwareLab
+import com.atlascore.android.core.system.OemCompatibility
+import com.atlascore.android.core.system.OemProfile
 import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import java.io.File
@@ -67,6 +75,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val shizukuBridge = ShizukuBridge()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
+    val oemProfile: OemProfile = OemCompatibility.detectCurrent()
+
     val persistedState: StateFlow<AtlasPersistedState> = repository.stateFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AtlasPersistedState())
 
@@ -85,6 +95,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _sensors = MutableStateFlow<List<String>>(emptyList())
     val sensors: StateFlow<List<String>> = _sensors.asStateFlow()
 
+    private val _audioReport = MutableStateFlow(AudioCapabilitiesReport())
+    val audioReport: StateFlow<AudioCapabilitiesReport> = _audioReport.asStateFlow()
+
     private val _benchmarkReport = MutableStateFlow<BenchmarkReport?>(null)
     val benchmarkReport: StateFlow<BenchmarkReport?> = _benchmarkReport.asStateFlow()
 
@@ -101,11 +114,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     val startupWarnings: StateFlow<List<String>> = _startupWarnings.asStateFlow()
 
     init {
+        // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
         runCatching {
             shizukuBridge.registerListeners {
-                viewModelScope.launch(Dispatchers.IO) {
-                    refreshDevice()
-                }
+                viewModelScope.launch(Dispatchers.IO) { refreshDevice() }
             }
         }
         bootstrapAsync()
@@ -121,6 +133,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         bootstrapAsync()
     }
 
+    private suspend fun recordSnapshotSample(snap: DeviceSnapshot) {
+        val sample = SnapshotSample(
+            epochMs = System.currentTimeMillis(),
+            batteryPct = snap.batteryPct,
+            charging = snap.charging,
+            tempCelsius = snap.tempCelsius,
+            ramUsedMb = snap.ramUsedMb,
+            ramTotalMb = snap.ramTotalMb,
+            storageUsedGb = snap.storageUsedGb,
+            storageTotalGb = snap.storageTotalGb
+        )
+        repository.update { st ->
+            st.copy(snapshotHistory = (st.snapshotHistory + sample).takeLast(48))
+        }
+    }
+
     private fun bootstrapAsync() {
         viewModelScope.launch(Dispatchers.IO) {
             val warnings = mutableListOf<String>()
@@ -132,8 +160,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 val inspection = inspector.captureSnapshotSafe(szStatus)
                 _snapshot.value = inspection.snapshot
                 warnings += inspection.warnings
+                recordSnapshotSample(inspection.snapshot)
                 syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
-                _aiInsight.value = LocalAiEngine.evaluate(inspection.snapshot, persistedState.value.aiWeights)
+                _aiInsight.value = LocalAiEngine.evaluate(
+                    inspection.snapshot,
+                    persistedState.value.aiWeights,
+                    persistedState.value.snapshotHistory
+                )
             } catch (t: Throwable) {
                 _startupError.value = DiagnosticSanitizer.redact(
                     "${t.javaClass.simpleName}: ${t.message ?: "Error al inspeccionar el dispositivo."}"
@@ -147,19 +180,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     repository.update { it.copy(keyInvalidationDetected = true) }
                     warnings += loaded.errorMessage ?: "Diario en cuarentena por clave invalidada."
                 }
-            }.onFailure {
-                warnings += "Diario: ${it.javaClass.simpleName}"
-            }
+            }.onFailure { warnings += "Diario: ${it.javaClass.simpleName}" }
 
-            runCatching {
-                _auditedApps.value = inspector.auditInstalledApps()
-            }.onFailure {
-                warnings += "Auditoría: ${it.javaClass.simpleName}"
-            }
-
-            runCatching {
-                _sensors.value = inspector.listHardwareSensors()
-            }
+            runCatching { _auditedApps.value = inspector.auditInstalledApps() }
+                .onFailure { warnings += "Auditoría: ${it.javaClass.simpleName}" }
+            runCatching { _sensors.value = inspector.listHardwareSensors() }
+            runCatching { _audioReport.value = AudioEffectsProbe.inspect(getApplication()) }
 
             runCatching {
                 val crashFile = File(getApplication<Application>().filesDir, "last_crash.log")
@@ -167,18 +193,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     warnings += "Registro previo de cierre detectado (disponible en diagnóstico redactado)."
                 }
             }
-
             _startupWarnings.value = warnings
         }
     }
 
-    /**
-     * Ensures the displayed active profile stays coherent with the real animation scale
-     * when the active profile is one of the 4 base scale profiles (unless user chose a custom/named mode).
-     */
     private suspend fun syncActiveProfileWithRealScale(realScale: Float) {
         val currentId = persistedState.value.activeProfileId
-        val specialProfiles = setOf("trabajo", "estudio", "viaje", "noche", "personalizado")
+        val specialProfiles = setOf("trabajo", "estudio", "viaje", "noche", "privacidad", "rendimiento", "personalizado")
         if (currentId in specialProfiles) return
         val matchedId = AtlasDefaults.profileIdForAnimationScale(realScale)
         if (matchedId != currentId) {
@@ -196,8 +217,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _shizukuStatus.value = sz
             val inspection = inspector.captureSnapshotSafe(sz)
             _snapshot.value = inspection.snapshot
+            recordSnapshotSample(inspection.snapshot)
+            _audioReport.value = AudioEffectsProbe.inspect(getApplication())
             syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
-            _aiInsight.value = LocalAiEngine.evaluate(inspection.snapshot, persistedState.value.aiWeights)
+            _aiInsight.value = LocalAiEngine.evaluate(
+                inspection.snapshot,
+                persistedState.value.aiWeights,
+                persistedState.value.snapshotHistory
+            )
             if (inspection.warnings.isNotEmpty()) {
                 _startupWarnings.value = inspection.warnings
             }
@@ -216,10 +243,16 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = "Shizuku ya está autorizado (UID ${sz.uid})."
             return
         }
-        val requested = shizukuBridge.requestAuthorization()
-        if (!requested) {
+        if (!shizukuBridge.requestAuthorization()) {
             _statusMessage.value = "No se pudo abrir el diálogo de Shizuku."
         }
+    }
+
+    fun getMemoryBudgetSummary(): String {
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val maxMb = rt.maxMemory() / (1024L * 1024L)
+        return "Heap JVM: $usedMb/$maxMb MB · Diario: ${_journal.value.size} entradas · Tendencias: ${persistedState.value.snapshotHistory.size} muestras"
     }
 
     fun buildRedactedDiagnostics(): String {
@@ -236,7 +269,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
         val raw = buildString {
             appendLine("Atlas Core ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            appendLine("Android API: ${Build.VERSION.SDK_INT} · ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Android API: ${Build.VERSION.SDK_INT} · ${Build.MANUFACTURER} ${Build.MODEL} (${oemProfile.skin})")
             appendLine("PrivilegeMode: ${snap.privilegeMode}")
             appendLine("Shizuku: binder=${sz.binderAlive} granted=${sz.permissionGranted} ver=${sz.shizukuVersion} uid=${sz.uid}")
             appendLine("Battery: ${snap.batteryPct}% charging=${snap.charging} temp=${String.format(Locale.US, "%.1f", snap.tempCelsius)}C (${snap.thermalStatusLabel})")
@@ -245,6 +278,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             appendLine("Network: ${snap.networkTransport} vpn=${snap.vpnActive}")
             appendLine("AnimationScales: w=${snap.windowAnimationScale} t=${snap.transitionAnimationScale} a=${snap.animatorDurationScale}")
             appendLine("PrivateDNS: ${DiagnosticSanitizer.maskPrivateDnsHost(snap.privateDnsHost)}")
+            appendLine("AudioEffects: NS=${_audioReport.value.noiseSuppressorAvailable} AEC=${_audioReport.value.echoCancelerAvailable} AGC=${_audioReport.value.autoGainControlAvailable}")
+            appendLine("Budget: ${getMemoryBudgetSummary()}")
             appendLine("LastJournal: $lastTx")
             appendLine("Warnings: ${_startupWarnings.value.joinToString("; ").ifEmpty { "Ninguna" }}")
             appendLine("LastCrash: $crashLog")
@@ -252,30 +287,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         return DiagnosticSanitizer.redact(raw, snap.privateDnsHost)
     }
 
-    // --- Theme & customization ---
+    // --- Theme, custom theme QR ---
 
     fun setTheme(preset: ThemePreset) {
-        viewModelScope.launch {
-            repository.update { it.copy(themePreset = preset) }
-        }
+        viewModelScope.launch { repository.update { it.copy(themePreset = preset) } }
     }
 
     fun setDarkModeOverride(dark: Boolean?) {
-        viewModelScope.launch {
-            repository.update { it.copy(darkModeOverride = dark) }
-        }
+        viewModelScope.launch { repository.update { it.copy(darkModeOverride = dark) } }
     }
 
     fun setCornerRadius(radiusDp: Int) {
-        viewModelScope.launch {
-            repository.update { it.copy(cornerRadiusDp = radiusDp.coerceIn(6, 28)) }
-        }
+        viewModelScope.launch { repository.update { it.copy(cornerRadiusDp = radiusDp.coerceIn(6, 28)) } }
     }
 
     fun setFontScale(scale: Float) {
-        viewModelScope.launch {
-            repository.update { it.copy(fontScale = scale.coerceIn(0.85f, 1.3f)) }
-        }
+        viewModelScope.launch { repository.update { it.copy(fontScale = scale.coerceIn(0.85f, 1.3f)) } }
     }
 
     fun saveCustomTheme(name: String) {
@@ -291,7 +318,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 fontScale = s.fontScale
             )
             repository.update { it.copy(customThemes = listOf(custom) + it.customThemes) }
-            _statusMessage.value = "Tema «${custom.name}» guardado en un toque."
+            _statusMessage.value = "Tema «${custom.name}» guardado."
         }
     }
 
@@ -310,9 +337,66 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportCustomThemesJson(): String = runCatching {
-        json.encodeToString(persistedState.value.customThemes)
-    }.getOrDefault("[]")
+    fun exportActiveThemeQrPayload(): String {
+        val s = persistedState.value
+        val active = CustomThemeSpec(
+            id = "qr_${System.currentTimeMillis()}",
+            name = "Atlas ${s.themePreset.displayName}",
+            basePreset = s.themePreset,
+            darkModeOverride = s.darkModeOverride,
+            accentHex = s.accentHex ?: "#0E6B59",
+            cornerRadiusDp = s.cornerRadiusDp,
+            fontScale = s.fontScale
+        )
+        return BackupCrypto.encodeThemeQrPayload(active)
+    }
+
+    fun importThemeQrPayload(payload: String): Boolean {
+        val decoded = BackupCrypto.decodeThemeQrPayload(payload)
+        if (decoded == null) {
+            _statusMessage.value = "Código QR de tema inválido."
+            return false
+        }
+        viewModelScope.launch {
+            repository.update {
+                it.copy(
+                    themePreset = decoded.basePreset,
+                    darkModeOverride = decoded.darkModeOverride,
+                    cornerRadiusDp = decoded.cornerRadiusDp,
+                    fontScale = decoded.fontScale,
+                    customThemes = listOf(decoded) + it.customThemes
+                )
+            }
+            _statusMessage.value = "Tema QR «${decoded.name}» importado y aplicado."
+        }
+        return true
+    }
+
+    // --- Modules & Community Sources ---
+
+    fun addCommunitySource(url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("https://")) {
+            _statusMessage.value = "Solo se permiten fuentes HTTPS seguras."
+            return
+        }
+        viewModelScope.launch {
+            repository.update { st ->
+                if (clean in st.communitySources) st else st.copy(communitySources = listOf(clean) + st.communitySources)
+            }
+            _statusMessage.value = "Fuente HTTPS agregada al catálogo."
+        }
+    }
+
+    fun toggleModuleRevoked(moduleId: String, revoked: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val updated = if (revoked) st.revokedModuleIds + moduleId else st.revokedModuleIds - moduleId
+                st.copy(revokedModuleIds = updated)
+            }
+            _statusMessage.value = if (revoked) "Módulo revocado localmente." else "Módulo restaurado al catálogo."
+        }
+    }
 
     // --- Favorites / recents ---
 
@@ -328,24 +412,16 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun recordRecent(featureId: String) {
         repository.update { st ->
-            val updated = (listOf(featureId) + st.recentFeatureIds.filterNot { it == featureId }).take(10)
-            st.copy(recentFeatureIds = updated)
+            st.copy(recentFeatureIds = (listOf(featureId) + st.recentFeatureIds.filterNot { it == featureId }).take(10))
         }
     }
 
-    // --- Core Shizuku/P-S-E-V-J Execution (FIXED v2.3.0) ---
+    // --- Shizuku / P-S-E-V-J ---
 
-    private fun applyAllAnimationScalesDetailed(
-        scale: AnimationScale,
-        mode: PrivilegeMode
-    ): StepOutcome {
+    private fun applyAllAnimationScalesDetailed(scale: AnimationScale, mode: PrivilegeMode): StepOutcome {
         if (mode == PrivilegeMode.SHIZUKU_UID2000) {
             val s = scale.value
-            val keys = listOf(
-                "window_animation_scale",
-                "transition_animation_scale",
-                "animator_duration_scale"
-            )
+            val keys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
             val summaries = mutableListOf<String>()
             var allOk = true
             for (k in keys) {
@@ -361,16 +437,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         return StepOutcome(ok, if (ok) "WRITE_SECURE_SETTINGS OK -> ${scale.value}" else "WRITE_SECURE_SETTINGS rechazado (SecurityException).")
     }
 
-    private fun verifyAllAnimationScalesDetailed(
-        expected: AnimationScale,
-        mode: PrivilegeMode
-    ): StepOutcome {
+    private fun verifyAllAnimationScalesDetailed(expected: AnimationScale, mode: PrivilegeMode): StepOutcome {
         if (mode == PrivilegeMode.SHIZUKU_UID2000) {
-            val keys = listOf(
-                "window_animation_scale",
-                "transition_animation_scale",
-                "animator_duration_scale"
-            )
+            val keys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
             val exp = expected.floatValue
             val details = mutableListOf<String>()
             var allMatch = true
@@ -404,11 +473,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _shizukuStatus.value = sz
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
-            val allowlist = allowlistExecutor.mergeFactoryRules(
-                persistedState.value.allowlist,
-                AtlasDefaults.factoryAllowlist
-            )
-            val blacklist = persistedState.value.blacklist
+            val allowlist = allowlistExecutor.mergeFactoryRules(persistedState.value.allowlist, AtlasDefaults.factoryAllowlist)
             val before = String.format(Locale.US, "%.1f", snap.windowAnimationScale)
 
             val result = psevjEngine.runDetailed(
@@ -427,14 +492,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 batteryPct = snap.batteryPct,
                 charging = snap.charging,
                 allowlist = allowlist,
-                blacklist = blacklist,
+                blacklist = persistedState.value.blacklist,
                 previousEntry = _journal.value.firstOrNull(),
                 execute = { applyAllAnimationScalesDetailed(scale, snap.privilegeMode) },
                 verify = { verifyAllAnimationScalesDetailed(scale, snap.privilegeMode) },
                 rollback = {
                     val prevFloat = before.toFloatOrNull() ?: 1.0f
-                    val prevEnum = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) }
-                        ?: AnimationScale.X10
+                    val prevEnum = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X10
                     applyAllAnimationScalesDetailed(prevEnum, snap.privilegeMode)
                 }
             )
@@ -443,20 +507,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = afterSnap
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
-
             if (result.ok) {
                 val resolvedProfile = targetProfileId ?: AtlasDefaults.profileIdForAnimationScale(scale.floatValue)
                 repository.update { it.copy(activeProfileId = resolvedProfile) }
             }
-            _aiInsight.value = LocalAiEngine.evaluate(afterSnap, persistedState.value.aiWeights)
+            _aiInsight.value = LocalAiEngine.evaluate(afterSnap, persistedState.value.aiWeights, persistedState.value.snapshotHistory)
             _statusMessage.value = result.message
         }
     }
 
-    /**
-     * Generic validated command executor for Phase B cards (Wi-Fi scan, touches, AOD, warm light,
-     * brightness mode, GameManager, ART compile, DPI, fstrim, freeze/unfreeze).
-     */
     fun executeValidatedFeatureCommand(
         featureId: String,
         title: String,
@@ -475,17 +534,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _shizukuStatus.value = sz
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
-            val commandStr = argv.joinToString(" ")
-            val allowlist = allowlistExecutor.mergeFactoryRules(
-                persistedState.value.allowlist,
-                AtlasDefaults.factoryAllowlist
-            )
+            val allowlist = allowlistExecutor.mergeFactoryRules(persistedState.value.allowlist, AtlasDefaults.factoryAllowlist)
 
             val result = psevjEngine.runDetailed(
                 request = PsevjRequest(
                     action = title,
                     moduleId = moduleId,
-                    command = commandStr,
+                    command = argv.joinToString(" "),
                     risk = risk,
                     keyPath = featureId,
                     beforeValue = "previo",
@@ -504,26 +559,16 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 previousEntry = _journal.value.firstOrNull(),
                 execute = {
                     if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
-                        val res = runBlocking(Dispatchers.IO) {
-                            shizukuBridge.executeValidatedCommand(argv)
-                        }
+                        val res = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(argv) }
                         StepOutcome(res.exitCode == 0, res.summary)
-                    } else {
-                        StepOutcome(false, "Requiere Shizuku UID 2000 autorizado.")
-                    }
+                    } else StepOutcome(false, "Requiere Shizuku UID 2000 autorizado.")
                 },
                 verify = {
                     if (verifyArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
-                        val res = runBlocking(Dispatchers.IO) {
-                            shizukuBridge.executeValidatedCommand(verifyArgv)
-                        }
-                        val ok = if (expectedOutput != null) {
-                            res.exitCode == 0 && res.stdout.trim() == expectedOutput.trim()
-                        } else res.exitCode == 0
+                        val res = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(verifyArgv) }
+                        val ok = if (expectedOutput != null) res.exitCode == 0 && res.stdout.trim() == expectedOutput.trim() else res.exitCode == 0
                         StepOutcome(ok, "verify ${res.summary}${if (expectedOutput != null) " exp=$expectedOutput" else ""}")
-                    } else {
-                        StepOutcome(true, "Exit code 0 (sin verificación adicional requerida)")
-                    }
+                    } else StepOutcome(true, "Exit code 0")
                 },
                 rollback = {
                     if (rollbackArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
@@ -573,8 +618,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyProfile(profileId: String) {
         viewModelScope.launch {
-            val current = persistedState.value
-            val profile = (AtlasDefaults.builtInProfiles + current.customProfiles)
+            val profile = (AtlasDefaults.builtInProfiles + persistedState.value.customProfiles)
                 .firstOrNull { it.id == profileId } ?: return@launch
             val sz = shizukuBridge.queryStatus()
             val snap = inspector.captureSnapshotSafe(sz).snapshot
@@ -588,7 +632,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             if (snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
                 applyAnimationScale(profile.animationScale, targetProfileId = profile.id)
             } else {
-                _statusMessage.value = "Perfil «${profile.name}» seleccionado (solo lectura de animaciones sin Shizuku)."
+                _statusMessage.value = "Perfil «${profile.name}» seleccionado (solo lectura sin Shizuku)."
             }
         }
     }
@@ -596,8 +640,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun exitProfileAndRestore() {
         viewModelScope.launch {
             val saved = persistedState.value.savedExitAnimationScale?.toFloatOrNull() ?: 1.0f
-            val target = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - saved) }
-                ?: AnimationScale.X10
+            val target = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - saved) } ?: AnimationScale.X10
             val restoredProfile = AtlasDefaults.profileIdForAnimationScale(target.floatValue)
             repository.update { it.copy(activeProfileId = restoredProfile, savedExitAnimationScale = null) }
             val sz = shizukuBridge.queryStatus()
@@ -618,10 +661,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            val entry = GameEntry(packageName = cleanPkg, name = name.trim().ifBlank { cleanPkg }, isCustom = true)
+            val entry = GameEntry(packageName = cleanPkg, name = name.trim().ifBlank { cleanPkg }, region = "Personalizado", isCustom = true)
             repository.update { st ->
-                if (st.games.any { it.packageName == cleanPkg }) st
-                else st.copy(games = listOf(entry) + st.games)
+                if (st.games.any { it.packageName == cleanPkg }) st else st.copy(games = listOf(entry) + st.games)
             }
             _statusMessage.value = "Juego «${entry.name}» añadido."
         }
@@ -648,7 +690,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    // --- Hardware Lab ---
+    // --- Lab / Automation ---
 
     fun runMicroBenchmark() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -657,8 +699,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = report.summary
         }
     }
-
-    // --- Automations ---
 
     fun toggleAutomationsPaused(paused: Boolean) {
         viewModelScope.launch {
@@ -676,16 +716,19 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testAutomationRule(rule: AutomationRule) {
-        val triggered = AutomationEngine.evaluateRules(
-            rules = listOf(rule.copy(enabled = true, lastTriggeredEpochMs = 0L)),
-            snap = _snapshot.value,
-            paused = persistedState.value.automationsPaused,
-            nowEpochMs = System.currentTimeMillis()
-        )
-        _statusMessage.value = if (triggered.isNotEmpty()) {
-            "Regla «${rule.name}» se dispararía ahora → ${rule.actionSummary}"
+        val now = System.currentTimeMillis()
+        val triggered = AutomationEngine.evaluateRules(listOf(rule.copy(enabled = true)), _snapshot.value, persistedState.value.automationsPaused, now)
+        if (triggered.isNotEmpty()) {
+            viewModelScope.launch {
+                repository.update { st ->
+                    st.copy(automationRules = st.automationRules.map {
+                        if (it.id == rule.id) it.copy(lastTriggeredEpochMs = now, triggerCount = it.triggerCount + 1) else it
+                    })
+                }
+            }
+            _statusMessage.value = "Regla «${rule.name}» cumplida (histéresis 120 s activada) → ${rule.actionSummary}"
         } else {
-            "Regla «${rule.name}» no cumple umbral actual (o en pausa global)."
+            _statusMessage.value = "Regla «${rule.name}» en cooldown, pausa global o fuera de umbral."
         }
     }
 
@@ -698,31 +741,37 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun recordAiHelpfulVote(helpful: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val updated = LocalAiEngine.recordUserVote(st.aiWeights, helpful)
+                _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, updated, st.snapshotHistory)
+                st.copy(aiWeights = updated)
+            }
+            _statusMessage.value = if (helpful) "Gracias: peso local reforzado (Esto ayudó)." else "Registrado: ajuste local corregido (No ayudó)."
+        }
+    }
+
+    fun resetAiWeights() {
+        viewModelScope.launch {
+            val fresh = AiNeuralWeights()
+            repository.update { it.copy(aiWeights = fresh, aiChatHistory = emptyList()) }
+            _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, fresh, persistedState.value.snapshotHistory)
+            _statusMessage.value = "Pesos e historial de IA local borrados."
+        }
+    }
+
     fun sendAiChat(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch {
-            val userMsg = AiChatMessage(
-                id = "u_${UUID.randomUUID().toString().take(8)}",
-                role = "user",
-                text = clean,
-                timestampIso = Instant.now().toString()
-            )
+            val userMsg = AiChatMessage("u_${UUID.randomUUID().toString().take(8)}", "user", clean, Instant.now().toString())
             val reply = LocalAiEngine.respondToChat(
-                userText = clean,
-                snap = _snapshot.value,
-                weights = persistedState.value.aiWeights,
-                autonomy = persistedState.value.aiAutonomy
+                clean, _snapshot.value, persistedState.value.aiWeights, persistedState.value.aiAutonomy, persistedState.value.snapshotHistory
             )
-            repository.update { st ->
-                val history = (st.aiChatHistory + userMsg + reply.assistantMessage).takeLast(40)
-                st.copy(aiChatHistory = history)
-            }
-            if (reply.delegatedCommand == "RUN_TODO_LISTO") {
-                runTodoListo()
-            } else if (reply.delegatedProfileId != null) {
-                applyProfile(reply.delegatedProfileId)
-            }
+            repository.update { st -> st.copy(aiChatHistory = (st.aiChatHistory + userMsg + reply.assistantMessage).takeLast(40)) }
+            if (reply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
+            else if (reply.delegatedProfileId != null) applyProfile(reply.delegatedProfileId)
         }
     }
 
@@ -733,7 +782,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- System / Backup / Updates ---
+    // --- Backup / System ---
 
     fun setUpdateChannel(channel: UpdateChannel) {
         viewModelScope.launch {
@@ -749,23 +798,39 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setLanguage(code: String) {
-        viewModelScope.launch {
-            repository.update { it.copy(languageCode = code) }
-        }
+    fun setAutoBackup(enabled: Boolean) {
+        viewModelScope.launch { repository.update { it.copy(autoBackupEnabled = enabled) } }
     }
 
-    fun exportFullBackupJson(): String = runCatching {
-        json.encodeToString(persistedState.value)
-    }.getOrDefault("{}")
+    fun exportFullBackupJson(): String = runCatching { json.encodeToString(persistedState.value) }.getOrDefault("{}")
+
+    fun exportEncryptedBackup(password: String): String {
+        val plain = exportFullBackupJson()
+        return if (password.isBlank()) plain
+        else BackupCrypto.encryptBackup(plain, password, Instant.now().toString())
+    }
+
+    fun previewBackup(rawContent: String, password: String): BackupPreview =
+        BackupCrypto.previewAndDecryptBackup(rawContent, password)
+
+    fun restoreFromBackupJson(plainJson: String): Boolean {
+        val decoded = runCatching { json.decodeFromString<AtlasPersistedState>(plainJson) }.getOrNull()
+        if (decoded == null) {
+            _statusMessage.value = "No se pudo restaurar: JSON incompatible."
+            return false
+        }
+        viewModelScope.launch {
+            repository.save(decoded)
+            _statusMessage.value = "Respaldo restaurado correctamente."
+        }
+        return true
+    }
 
     // --- Allowlist / Blacklist ---
 
     fun toggleAllowlistRule(id: String, enabled: Boolean) {
         viewModelScope.launch {
-            repository.update { state ->
-                state.copy(allowlist = state.allowlist.map { if (it.id == id) it.copy(enabled = enabled) else it })
-            }
+            repository.update { st -> st.copy(allowlist = st.allowlist.map { if (it.id == id) it.copy(enabled = enabled) else it }) }
         }
     }
 
@@ -777,13 +842,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val rule = AllowlistRule(
                 id = "wl.custom_${System.currentTimeMillis()}",
-                prefix = prefix.trim(),
-                subcommand = subcommand.trim(),
-                allowedValues = allowedValues.trim(),
-                risk = RiskLevel.AVANZADO,
-                enabled = true,
-                description = "Regla personalizada añadida por el usuario.",
-                isFactory = false
+                prefix = prefix.trim(), subcommand = subcommand.trim(), allowedValues = allowedValues.trim(),
+                risk = RiskLevel.AVANZADO, enabled = true, description = "Regla personalizada.", isFactory = false
             )
             repository.update { it.copy(allowlist = listOf(rule) + it.allowlist) }
             _statusMessage.value = "Regla añadida a la Lista Blanca."
@@ -799,13 +859,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockBlacklistEntry(entry: BlacklistEntry) {
         viewModelScope.launch {
-            repository.update { state ->
-                state.copy(
-                    blacklist = state.blacklist.map {
-                        if (it.id == entry.id) it.copy(protected = false, unlockedAtIso = Instant.now().toString())
-                        else it
-                    }
-                )
+            repository.update { st ->
+                st.copy(blacklist = st.blacklist.map {
+                    if (it.id == entry.id) it.copy(protected = false, unlockedAtIso = Instant.now().toString()) else it
+                })
             }
             _statusMessage.value = "Desbloqueo de Riesgo registrado: ${entry.target}."
         }
@@ -813,21 +870,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun protectBlacklistEntry(id: String) {
         viewModelScope.launch {
-            repository.update { state ->
-                state.copy(blacklist = state.blacklist.map { if (it.id == id) it.copy(protected = true, unlockedAtIso = null) else it })
-            }
+            repository.update { st -> st.copy(blacklist = st.blacklist.map { if (it.id == id) it.copy(protected = true, unlockedAtIso = null) else it }) }
         }
     }
 
-    // --- Journal ---
+    // --- Journal & Undo Last / Undo All ---
 
     fun verifyJournalIntegrity(): String {
         val result = Sha256ChainVerifier.verify(_journal.value)
-        val msg = if (result.valid) {
-            "Cadena SHA-256 íntegra (${result.checked} entradas)."
-        } else {
-            "Discrepancia detectada en ${result.brokenAtId}."
-        }
+        val msg = if (result.valid) "Cadena SHA-256 íntegra (${result.checked} entradas)." else "Discrepancia en ${result.brokenAtId}."
         _statusMessage.value = msg
         return msg
     }
@@ -841,19 +892,52 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val mode = inspector.captureSnapshotSafe(sz).snapshot.privilegeMode
             val prevFloat = entry.beforeValue?.toFloatOrNull()
             if (prevFloat != null && entry.keyPath == "settings.animation_scale") {
-                val enumScale = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) }
-                    ?: AnimationScale.X10
+                val enumScale = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X10
                 applyAllAnimationScalesDetailed(enumScale, mode)
             }
-            val updated = _journal.value.map {
-                if (it.id == entry.id) it.copy(rolledBack = true, status = JournalStatus.ROLLED_BACK) else it
-            }
+            val updated = _journal.value.map { if (it.id == entry.id) it.copy(rolledBack = true, status = JournalStatus.ROLLED_BACK) else it }
             _journal.value = updated
             journalStore.saveListAtomic(updated)
             val after = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = after
             syncActiveProfileWithRealScale(after.windowAnimationScale)
             _statusMessage.value = "Rollback aplicado: ${entry.action}"
+        }
+    }
+
+    fun undoLastChange() {
+        val last = _journal.value.firstOrNull { it.reversible && !it.rolledBack && it.status == JournalStatus.OK }
+        if (last == null) {
+            _statusMessage.value = "No hay cambios reversibles pendientes."
+            return
+        }
+        rollbackEntry(last)
+    }
+
+    fun undoAllChanges() {
+        val pending = _journal.value.filter { it.reversible && !it.rolledBack && it.status == JournalStatus.OK }
+        if (pending.isEmpty()) {
+            _statusMessage.value = "No hay cambios reversibles por deshacer."
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val mode = inspector.captureSnapshotSafe(sz).snapshot.privilegeMode
+            val oldestAnim = pending.lastOrNull { it.keyPath == "settings.animation_scale" }
+            oldestAnim?.beforeValue?.toFloatOrNull()?.let { prevFloat ->
+                val enumScale = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X10
+                applyAllAnimationScalesDetailed(enumScale, mode)
+            }
+            val pendingIds = pending.map { it.id }.toSet()
+            val updated = _journal.value.map {
+                if (it.id in pendingIds) it.copy(rolledBack = true, status = JournalStatus.ROLLED_BACK) else it
+            }
+            _journal.value = updated
+            journalStore.saveListAtomic(updated)
+            val after = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = after
+            syncActiveProfileWithRealScale(after.windowAnimationScale)
+            _statusMessage.value = "Deshacer todo completado (${pending.size} entradas revertidas)."
         }
     }
 }

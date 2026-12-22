@@ -160,6 +160,9 @@ data class AtlasProfile(
     val isBuiltIn: Boolean = true
 )
 
+/**
+ * Common declarative module contract (zero arbitrary code, zero free shell).
+ */
 @Serializable
 data class AtlasModuleSpec(
     val id: String,
@@ -171,7 +174,15 @@ data class AtlasModuleSpec(
     val reversible: Boolean,
     val thermalLevel: ThermalZone,
     val experimental: Boolean,
+    val preconditions: String = "Sin precondiciones especiales",
+    val snapshotKeys: List<String> = emptyList(),
+    val rollbackStrategy: String = "Restauración exacta del snapshot previo",
+    val signer: String = "Price627-SAS (catálogo declarativo)",
+    val publicKeyHint: String = "ed25519:atlas-core-pub-v2",
     val sha256Hint: String = "sha256:declarativo-verificado",
+    val installed: Boolean = true,
+    val updateAvailable: Boolean = false,
+    val revoked: Boolean = false,
     val note: String = ""
 )
 
@@ -190,7 +201,10 @@ data class AuditedAppInfo(
 data class GameEntry(
     val packageName: String,
     val name: String,
+    val region: String = "Global",
     val mode: String = "performance",
+    val renderScale: Float = 1.0f,
+    val targetFps: Int = 60,
     val animationScale: AnimationScale = AnimationScale.X02,
     val targetHzLabel: String = "120 Hz",
     val dndEnabled: Boolean = true,
@@ -213,6 +227,18 @@ data class AutomationRule(
 )
 
 @Serializable
+data class SnapshotSample(
+    val epochMs: Long,
+    val batteryPct: Int,
+    val charging: Boolean,
+    val tempCelsius: Float,
+    val ramUsedMb: Long,
+    val ramTotalMb: Long,
+    val storageUsedGb: Long,
+    val storageTotalGb: Long
+)
+
+@Serializable
 data class AiNeuralWeights(
     val wThermal: Float = -0.35f,
     val wBattery: Float = 0.28f,
@@ -221,7 +247,9 @@ data class AiNeuralWeights(
     val wSuccessFeedback: Float = 0.40f,
     val wRollbackPenalty: Float = -0.45f,
     val bias: Float = 0.10f,
-    val samplesSeen: Int = 0
+    val samplesSeen: Int = 0,
+    val helpfulVotes: Int = 0,
+    val unhelpfulVotes: Int = 0
 )
 
 @Serializable
@@ -313,6 +341,9 @@ data class AtlasPersistedState(
     val games: List<GameEntry> = AtlasDefaults.defaultGames,
     val automationRules: List<AutomationRule> = AtlasDefaults.defaultAutomationRules,
     val automationsPaused: Boolean = false,
+    val communitySources: List<String> = listOf("https://atlas-core.price627-sas.dev/catalog.json"),
+    val revokedModuleIds: Set<String> = emptySet(),
+    val snapshotHistory: List<SnapshotSample> = emptyList(),
     val aiWeights: AiNeuralWeights = AiNeuralWeights(),
     val aiAutonomy: AiAutonomyLevel = AiAutonomyLevel.SOLO_AVISAR,
     val aiChatHistory: List<AiChatMessage> = emptyList(),
@@ -320,6 +351,7 @@ data class AtlasPersistedState(
     val updateChannel: UpdateChannel = UpdateChannel.BETA,
     val languageCode: String = "es",
     val safeModeEnabled: Boolean = false,
+    val autoBackupEnabled: Boolean = false,
     val keyInvalidationDetected: Boolean = false,
     val lastTodoListoMessage: String? = null
 )
@@ -334,7 +366,7 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_3"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_4"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.1f) < 0.03f -> "ahorro"
@@ -373,183 +405,28 @@ object AtlasDefaults {
     }
 
     val factoryAllowlist = listOf(
-        AllowlistRule(
-            id = "wl.anim_window",
-            prefix = "settings put global",
-            subcommand = "window_animation_scale",
-            allowedValues = "0.1 | 0.2 | 0.5 | 1.0",
-            risk = RiskLevel.SEGURO,
-            description = "Escala de animación de ventanas con snapshot previo."
-        ),
-        AllowlistRule(
-            id = "wl.anim_transition",
-            prefix = "settings put global",
-            subcommand = "transition_animation_scale",
-            allowedValues = "0.1 | 0.2 | 0.5 | 1.0",
-            risk = RiskLevel.SEGURO,
-            description = "Escala de transición de pantallas."
-        ),
-        AllowlistRule(
-            id = "wl.anim_animator",
-            prefix = "settings put global",
-            subcommand = "animator_duration_scale",
-            allowedValues = "0.1 | 0.2 | 0.5 | 1.0",
-            risk = RiskLevel.SEGURO,
-            description = "Escala de duración de animadores."
-        ),
-        AllowlistRule(
-            id = "wl.anim_get_global",
-            prefix = "settings get global",
-            subcommand = "",
-            allowedValues = "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | zen_mode",
-            risk = RiskLevel.SEGURO,
-            description = "Lectura verificada de claves globales por shell UID 2000."
-        ),
-        AllowlistRule(
-            id = "wl.settings_get_system",
-            prefix = "settings get system",
-            subcommand = "",
-            allowedValues = "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches",
-            risk = RiskLevel.SEGURO,
-            description = "Lectura de claves de pantalla/sistema permitidas."
-        ),
-        AllowlistRule(
-            id = "wl.settings_get_secure",
-            prefix = "settings get secure",
-            subcommand = "",
-            allowedValues = "doze_always_on | night_display_activated",
-            risk = RiskLevel.SEGURO,
-            description = "Lectura de AOD y luz cálida."
-        ),
-        AllowlistRule(
-            id = "wl.wifi_throttle",
-            prefix = "settings put global",
-            subcommand = "wifi_scan_throttle_enabled",
-            allowedValues = "0 | 1",
-            risk = RiskLevel.SEGURO,
-            description = "Limitación de escaneo Wi-Fi en segundo plano."
-        ),
-        AllowlistRule(
-            id = "wl.show_touches",
-            prefix = "settings put system",
-            subcommand = "show_touches",
-            allowedValues = "0 | 1",
-            risk = RiskLevel.SEGURO,
-            description = "Indicador visual de toques en pantalla."
-        ),
-        AllowlistRule(
-            id = "wl.brightness_mode",
-            prefix = "settings put system",
-            subcommand = "screen_brightness_mode",
-            allowedValues = "0 (manual) | 1 (adaptativo)",
-            risk = RiskLevel.SEGURO,
-            description = "Alternar brillo adaptativo/manual."
-        ),
-        AllowlistRule(
-            id = "wl.brightness_level",
-            prefix = "settings put system",
-            subcommand = "screen_brightness",
-            allowedValues = "1..255",
-            risk = RiskLevel.SEGURO,
-            description = "Nivel de brillo manual seguro."
-        ),
-        AllowlistRule(
-            id = "wl.screen_timeout",
-            prefix = "settings put system",
-            subcommand = "screen_off_timeout",
-            allowedValues = "15000 | 30000 | 60000 | 120000 | 300000 | 600000",
-            risk = RiskLevel.SEGURO,
-            description = "Tiempo de espera de pantalla."
-        ),
-        AllowlistRule(
-            id = "wl.doze_aod",
-            prefix = "settings put secure",
-            subcommand = "doze_always_on",
-            allowedValues = "0 | 1",
-            risk = RiskLevel.NORMAL,
-            description = "Always On Display reversible."
-        ),
-        AllowlistRule(
-            id = "wl.night_display",
-            prefix = "settings put secure",
-            subcommand = "night_display_activated",
-            allowedValues = "0 | 1",
-            risk = RiskLevel.SEGURO,
-            description = "Luz cálida / descanso visual."
-        ),
-        AllowlistRule(
-            id = "wl.standby_bucket",
-            prefix = "am",
-            subcommand = "set-standby-bucket",
-            allowedValues = "active | working_set | frequent | rare | restricted",
-            risk = RiskLevel.NORMAL,
-            description = "Standby bucket reversible para Doze."
-        ),
-        AllowlistRule(
-            id = "wl.game_mode",
-            prefix = "cmd game",
-            subcommand = "mode",
-            allowedValues = "(standard|performance|battery) <paquete>",
-            risk = RiskLevel.NORMAL,
-            description = "GameManager oficial de Android."
-        ),
-        AllowlistRule(
-            id = "wl.art_compile",
-            prefix = "cmd package",
-            subcommand = "compile -m",
-            allowedValues = "speed-profile <paquete>",
-            risk = RiskLevel.AVANZADO,
-            description = "Optimización ART segura por perfil."
-        ),
-        AllowlistRule(
-            id = "wl.wm_density",
-            prefix = "wm",
-            subcommand = "density",
-            allowedValues = "200..640 | reset",
-            risk = RiskLevel.NORMAL,
-            description = "Densidad DPI reversible de pantalla."
-        ),
-        AllowlistRule(
-            id = "wl.freeze_pkg",
-            prefix = "pm",
-            subcommand = "disable-user --user 0",
-            allowedValues = "<paquete no crítico>",
-            risk = RiskLevel.AVANZADO,
-            description = "Congelación / debloat reversible usuario 0."
-        ),
-        AllowlistRule(
-            id = "wl.unfreeze_pkg",
-            prefix = "pm",
-            subcommand = "enable",
-            allowedValues = "<paquete>",
-            risk = RiskLevel.NORMAL,
-            description = "Reactivar paquete congelado."
-        ),
-        AllowlistRule(
-            id = "wl.appops_bg",
-            prefix = "cmd appops",
-            subcommand = "set",
-            allowedValues = "<paquete> RUN_IN_BACKGROUND (allow|ignore)",
-            risk = RiskLevel.AVANZADO,
-            description = "Contención reversible por App Ops."
-        ),
-        AllowlistRule(
-            id = "wl.fstrim",
-            prefix = "sm",
-            subcommand = "fstrim",
-            allowedValues = "(sin parámetros; temp ≤38 °C y batería ≥30% o carga)",
-            risk = RiskLevel.AVANZADO,
-            description = "Mantenimiento TRIM de almacenamiento flash."
-        ),
-        AllowlistRule(
-            id = "wl.device_config_lmkd",
-            prefix = "device_config",
-            subcommand = "put",
-            allowedValues = "lmkd_native",
-            risk = RiskLevel.EXPERTO,
-            enabled = false,
-            description = "Experimental / solo lectura si OEM o SELinux bloquean."
-        )
+        AllowlistRule("wl.anim_window", "settings put global", "window_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de animación de ventanas con snapshot previo."),
+        AllowlistRule("wl.anim_transition", "settings put global", "transition_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de transición de pantallas."),
+        AllowlistRule("wl.anim_animator", "settings put global", "animator_duration_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de duración de animadores."),
+        AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | zen_mode", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
+        AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
+        AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated", RiskLevel.SEGURO, true, "Lectura de AOD y luz cálida."),
+        AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
+        AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
+        AllowlistRule("wl.brightness_mode", "settings put system", "screen_brightness_mode", "0 (manual) | 1 (adaptativo)", RiskLevel.SEGURO, true, "Alternar brillo adaptativo/manual."),
+        AllowlistRule("wl.brightness_level", "settings put system", "screen_brightness", "1..255", RiskLevel.SEGURO, true, "Nivel de brillo manual seguro."),
+        AllowlistRule("wl.screen_timeout", "settings put system", "screen_off_timeout", "15000 | 30000 | 60000 | 120000 | 300000 | 600000", RiskLevel.SEGURO, true, "Tiempo de espera de pantalla."),
+        AllowlistRule("wl.doze_aod", "settings put secure", "doze_always_on", "0 | 1", RiskLevel.NORMAL, true, "Always On Display reversible."),
+        AllowlistRule("wl.night_display", "settings put secure", "night_display_activated", "0 | 1", RiskLevel.SEGURO, true, "Luz cálida / descanso visual."),
+        AllowlistRule("wl.standby_bucket", "am", "set-standby-bucket", "active | working_set | frequent | rare | restricted", RiskLevel.NORMAL, true, "Standby bucket reversible para Doze."),
+        AllowlistRule("wl.game_mode", "cmd game", "mode", "(standard|performance|battery) <paquete>", RiskLevel.NORMAL, true, "GameManager oficial de Android."),
+        AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
+        AllowlistRule("wl.wm_density", "wm", "density", "200..640 | reset", RiskLevel.NORMAL, true, "Densidad DPI reversible de pantalla."),
+        AllowlistRule("wl.freeze_pkg", "pm", "disable-user --user 0", "<paquete no crítico>", RiskLevel.AVANZADO, true, "Congelación / debloat reversible usuario 0."),
+        AllowlistRule("wl.unfreeze_pkg", "pm", "enable", "<paquete>", RiskLevel.NORMAL, true, "Reactivar paquete congelado."),
+        AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> RUN_IN_BACKGROUND (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
+        AllowlistRule("wl.fstrim", "sm", "fstrim", "(sin parámetros; temp ≤38 °C y batería ≥30% o carga)", RiskLevel.AVANZADO, true, "Mantenimiento TRIM de almacenamiento flash."),
+        AllowlistRule("wl.device_config_lmkd", "device_config", "put", "lmkd_native", RiskLevel.EXPERTO, false, "Experimental / solo lectura si OEM o SELinux bloquean.")
     )
 
     val factoryBlacklist = listOf(
@@ -570,16 +447,21 @@ object AtlasDefaults {
         AtlasProfile("estudio", "Estudio", "0.5x, modo No Molestar y luz cálida.", AnimationScale.X05, true, dndEnabled = true, warmLightEnabled = true),
         AtlasProfile("viaje", "Viaje", "0.2x rápido con enfoque de autonomía.", AnimationScale.X02, true, targetHzLabel = "60 Hz"),
         AtlasProfile("noche", "Noche", "0.5x, descanso visual cálido y bajo consumo.", AnimationScale.X05, true, dndEnabled = true, warmLightEnabled = true),
+        AtlasProfile("privacidad", "Privacidad", "DNS protegido, menor escaneo Wi-Fi y revisión de permisos.", AnimationScale.X05, true),
+        AtlasProfile("rendimiento", "Rendimiento", "Animaciones 0.2x y respuesta ágil con guarda térmica.", AnimationScale.X02, true, targetHzLabel = "120 Hz"),
         AtlasProfile("personalizado", "Personalizado", "Ajustado manualmente según tus tarjetas.", AnimationScale.X05, true)
     )
 
     val defaultGames = listOf(
-        GameEntry("com.activision.callofduty.shooter", "Call of Duty: Mobile", "performance", AnimationScale.X02, "120 Hz", true),
-        GameEntry("com.tencent.ig", "PUBG Mobile", "performance", AnimationScale.X02, "90 Hz", true),
-        GameEntry("com.miHoYo.GenshinImpact", "Genshin Impact", "performance", AnimationScale.X02, "60 Hz", true),
-        GameEntry("com.dts.freefireth", "Free Fire", "performance", AnimationScale.X01, "90 Hz", true),
-        GameEntry("com.supercell.brawlstars", "Brawl Stars", "standard", AnimationScale.X05, "120 Hz", false),
-        GameEntry("com.mojang.minecraftpe", "Minecraft", "standard", AnimationScale.X05, "90 Hz", false)
+        GameEntry("com.activision.callofduty.shooter", "Call of Duty: Mobile", "Global", "performance", 1.0f, 120, AnimationScale.X02, "120 Hz", true),
+        GameEntry("com.garena.game.codm", "Call of Duty: Mobile (Garena)", "SEA", "performance", 1.0f, 120, AnimationScale.X02, "120 Hz", true),
+        GameEntry("com.tencent.ig", "PUBG Mobile", "Global", "performance", 0.9f, 90, AnimationScale.X02, "90 Hz", true),
+        GameEntry("com.pubg.krmobile", "PUBG Mobile (KR)", "KR", "performance", 0.9f, 90, AnimationScale.X02, "90 Hz", true),
+        GameEntry("com.miHoYo.GenshinImpact", "Genshin Impact", "Global", "performance", 0.85f, 60, AnimationScale.X02, "60 Hz", true),
+        GameEntry("com.dts.freefireth", "Free Fire", "Global", "performance", 1.0f, 90, AnimationScale.X01, "90 Hz", true),
+        GameEntry("com.dts.freefiremax", "Free Fire MAX", "Global", "performance", 0.9f, 90, AnimationScale.X01, "90 Hz", true),
+        GameEntry("com.supercell.brawlstars", "Brawl Stars", "Global", "standard", 1.0f, 120, AnimationScale.X05, "120 Hz", false),
+        GameEntry("com.mojang.minecraftpe", "Minecraft", "Global", "standard", 1.0f, 90, AnimationScale.X05, "90 Hz", false)
     )
 
     val defaultAutomationRules = listOf(
@@ -589,52 +471,123 @@ object AtlasDefaults {
     )
 
     val optionalAiRuntimes = listOf(
-        AiRuntimeSpec(
-            id = "rt.atlas_tiny_mlp",
-            name = "Atlas Neural Core (integrado)",
-            sizeLabel = "0 MB (nativo)",
-            ramRequiredLabel = "< 4 MB RAM",
-            license = "Apache-2.0",
-            sha256 = "integrado-sin-descarga",
-            installed = true
+        AiRuntimeSpec("rt.atlas_tiny_mlp", "Atlas Neural Core (integrado)", "0 MB (nativo)", "< 4 MB RAM", "Apache-2.0", "integrado-sin-descarga", true),
+        AiRuntimeSpec("rt.gemma_2b_int4", "Runtime local opcional (quantizado INT4)", "1.4 GB (solo bajo consentimiento)", "≥ 6 GB RAM recomendados", "Gemma Terms", "verificación-SHA256-requerida-al-descargar", false)
+    )
+
+    /**
+     * All 10 declarative modules from the v2.2 master specification.
+     */
+    val declarativeModules = listOf(
+        AtlasModuleSpec(
+            id = "atlas.lmkd_zram_control", version = "1.0.2", title = "LMKd y zRAM",
+            category = FeatureCategory.LABORATORIO, requiresUid2000 = true, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = true,
+            preconditions = "OEM/SELinux debe permitir device_config", snapshotKeys = listOf("lmkd_native"),
+            rollbackStrategy = "Restaurar valor original o mantener solo lectura",
+            sha256Hint = "sha256:1f99...c012",
+            note = "Experimental / solo lectura hasta demostrar efecto real en teléfono."
         ),
-        AiRuntimeSpec(
-            id = "rt.gemma_2b_int4",
-            name = "Runtime local opcional (quantizado INT4)",
-            sizeLabel = "1.4 GB (solo bajo consentimiento)",
-            ramRequiredLabel = "≥ 6 GB RAM recomendados",
-            license = "Gemma Terms",
-            sha256 = "verificación-SHA256-requerida-al-descargar",
-            installed = false
+        AtlasModuleSpec(
+            id = "atlas.animation_scale_override", version = "1.4.0", title = "Escalas de animación (3 claves)",
+            category = FeatureCategory.OPTIMIZACION, requiresUid2000 = true, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "Shizuku UID 2000 o WRITE_SECURE_SETTINGS",
+            snapshotKeys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale"),
+            rollbackStrategy = "Reescribir 3 claves previas vía settings put global",
+            sha256Hint = "sha256:a91c...f401"
+        ),
+        AtlasModuleSpec(
+            id = "atlas.voice_noise_suppression", version = "1.0.0", title = "Supresión de ruido de voz",
+            category = FeatureCategory.AUDIO, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = true,
+            preconditions = "NoiseSuppressor / AEC / AGC disponibles en hardware",
+            snapshotKeys = listOf("audio.ns_enabled", "audio.aec_enabled", "audio.agc_enabled"),
+            rollbackStrategy = "Liberar sesión de efectos nativos y restaurar estado",
+            sha256Hint = "sha256:6b10...8a09",
+            note = "Detección nativa real; exclusión de llamadas y accesibilidad. Experimental."
+        ),
+        AtlasModuleSpec(
+            id = "atlas.audio_management", version = "1.0.0", title = "Gestión de audio (Dolby/EQ/BassBoost/Virtualizer)",
+            category = FeatureCategory.AUDIO, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = true,
+            preconditions = "Salida activa compatible; excluye navegación/DND/llamadas",
+            snapshotKeys = listOf("audio.eq_preset", "audio.bass_boost", "audio.virtualizer"),
+            rollbackStrategy = "Snapshot atómico por salida activa",
+            sha256Hint = "sha256:41dc...0e31",
+            note = "Lectura real de salidas; efectos marcados experimentales hasta validar en OEM."
+        ),
+        AtlasModuleSpec(
+            id = "atlas.audio_reverb", version = "1.0.0", title = "Reverb (Environmental / Preset)",
+            category = FeatureCategory.AUDIO, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = true,
+            preconditions = "EnvironmentalReverb con respaldo PresetReverb",
+            snapshotKeys = listOf("audio.reverb_preset"),
+            rollbackStrategy = "Desactivar efecto y restaurar PresetReverb previo",
+            sha256Hint = "sha256:72aa...5c44",
+            note = "Excluye llamadas, accesibilidad, navegación y No Molestar."
+        ),
+        AtlasModuleSpec(
+            id = "atlas.telemetry_touch_storage_suite", version = "1.2.0", title = "Telemetría, tacto y almacenamiento (fstrim)",
+            category = FeatureCategory.ALMACENAMIENTO, requiresUid2000 = true, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "fstrim exige ≤38 °C y batería ≥30% o cargando",
+            snapshotKeys = listOf("wifi_scan_throttle_enabled", "show_touches"),
+            rollbackStrategy = "Revertir claves táctiles/red; fstrim es idempotente",
+            sha256Hint = "sha256:88a1...4d00"
+        ),
+        AtlasModuleSpec(
+            id = "atlas.autostart_boot_audit", version = "1.0.5", title = "Auditoría de autostart (BOOT_COMPLETED)",
+            category = FeatureCategory.APPS, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "PackageManager (sin permisos invasivos)",
+            snapshotKeys = listOf("audit.boot_receivers"),
+            rollbackStrategy = "Solo lectura / exclusión crítica garantizada",
+            sha256Hint = "sha256:2f77...b801"
+        ),
+        AtlasModuleSpec(
+            id = "atlas.trigger_engine", version = "1.1.0", title = "Motor de disparadores (histéresis 120 s)",
+            category = FeatureCategory.AUTOMATIZACION, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "Histéresis 120 s + pausa global + paso por AllowlistExecutor",
+            snapshotKeys = listOf("triggers.rules", "triggers.last_epoch"),
+            rollbackStrategy = "Pausa global o restauración de perfil anterior",
+            sha256Hint = "sha256:9d50...13fe"
+        ),
+        AtlasModuleSpec(
+            id = "atlas.doze_wakelock_control", version = "1.1.4", title = "Doze y wakelocks (dumpsys / App Ops)",
+            category = FeatureCategory.BATERIA, requiresUid2000 = true, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "Excluye mensajería, telefonía y accesibilidad activa",
+            snapshotKeys = listOf("doze.standby_bucket", "appops.run_in_bg"),
+            rollbackStrategy = "Restaurar standby bucket y App Ops allow",
+            sha256Hint = "sha256:7f02...31aa",
+            note = "dumpsys deviceidle/power/batterystats exige UID 2000."
+        ),
+        AtlasModuleSpec(
+            id = "atlas.permission_sensor_audit", version = "1.3.0", title = "Auditoría de permisos y sensores",
+            category = FeatureCategory.SEGURIDAD, requiresUid2000 = false, readOnlyFallback = true,
+            reversible = true, thermalLevel = ThermalZone.NORMAL, experimental = false,
+            preconditions = "PackageManager y SensorManager",
+            snapshotKeys = listOf("audit.dangerous_perms", "audit.sensors"),
+            rollbackStrategy = "Solo lectura sin modificaciones",
+            sha256Hint = "sha256:5b21...e702"
         )
     )
 
-    val declarativeModules = listOf(
-        AtlasModuleSpec("atlas.animation_scale_override", "1.3.0", "Escalas de animación (3 claves)", FeatureCategory.OPTIMIZACION, true, true, true, ThermalZone.NORMAL, false, "sha256:a91c...f401"),
-        AtlasModuleSpec("atlas.game_manager", "1.1.0", "GameManager oficial por paquete", FeatureCategory.JUEGOS, true, true, true, ThermalZone.NORMAL, false, "sha256:3d18...9b12"),
-        AtlasModuleSpec("atlas.wifi_scan_throttle", "1.1.0", "Escaneo Wi-Fi en segundo plano", FeatureCategory.RED, true, true, true, ThermalZone.NORMAL, false, "sha256:c04e...82d9"),
-        AtlasModuleSpec("atlas.doze_wakelock_control", "1.1.4", "Doze y standby buckets", FeatureCategory.BATERIA, true, true, true, ThermalZone.NORMAL, false, "sha256:7f02...31aa", "Requiere UID 2000 para aplicar buckets."),
-        AtlasModuleSpec("atlas.permission_sensor_audit", "1.3.0", "Auditoría de permisos y rastreadores", FeatureCategory.APPS, false, true, true, ThermalZone.NORMAL, false, "sha256:5b21...e702"),
-        AtlasModuleSpec("atlas.telemetry_touch_storage_suite", "1.2.0", "Almacenamiento y sm fstrim", FeatureCategory.ALMACENAMIENTO, true, true, true, ThermalZone.NORMAL, false, "sha256:88a1...4d00"),
-        AtlasModuleSpec("atlas.display_density_aod", "1.0.4", "DPI, AOD, luz cálida y toques", FeatureCategory.PANTALLA, true, true, true, ThermalZone.NORMAL, false, "sha256:9c44...10f8"),
-        AtlasModuleSpec("atlas.art_profile_compile", "1.0.2", "Compilación ART speed-profile", FeatureCategory.LABORATORIO, true, true, false, ThermalZone.CAUTION, false, "sha256:44e7...7a21"),
-        AtlasModuleSpec("atlas.lmkd_zram_control", "1.0.2", "LMKd y zRAM", FeatureCategory.LABORATORIO, true, true, true, ThermalZone.NORMAL, true, "sha256:1f99...c012", "Solo lectura / experimental hasta demostrar efecto OEM."),
-        AtlasModuleSpec("atlas.gpu_driver_optin", "0.9.0", "Driver GPU / ANGLE", FeatureCategory.JUEGOS, true, true, true, ThermalZone.CAUTION, true, "sha256:d208...00fe", "Experimental opt-in; depende de soporte OEM.")
-    )
-
-    val parityMatrixV23 = listOf(
-        ParityRow("Fase A", "Fix Shizuku 3 escalas + settings get global + causa exacta", "Optimizar / Diario", "Espejo", "Real (ShizukuBridge + PsevjEngine)", "Validar v2.3.0"),
-        ParityRow("Fase A", "Migración allowlist sin perder reglas wl.anim_*", "Listas / Datos", "Real", "Real (mergeFactoryRules)", "Validar v2.3.0"),
-        ParityRow("Fase A", "DNS privado redactado por defecto + toggle ver", "Inicio / Diagnóstico", "Real", "Real (maskPrivateDnsHost)", "Validar v2.3.0"),
-        ParityRow("Fase A", "Perfil activo coherente con escala real", "Inicio / Optimizar", "Real", "Real (profileIdForAnimationScale)", "Validar v2.3.0"),
-        ParityRow("Fase A", "Tarjetas FeatureCard universales + búsqueda + filtros", "Global", "Espejo", "Real (Compose M3)", "Validar v2.3.0"),
-        ParityRow("Fase A", "9 perfiles con snapshot y restauración exacta", "Inicio / Optimizar", "Real", "Real (DataStore)", "Validar v2.3.0"),
-        ParityRow("Fase A", "Temas día/noche + Material You + radio/fuente/tema propio", "Sistema", "Real", "Real (AtlasTheme)", "Validar v2.3.0"),
-        ParityRow("Fase B", "Juegos: biblioteca, personalizado, GameManager, ART", "Juegos", "Espejo", "Real UID 2000 / solo lectura", "Pendiente"),
-        ParityRow("Fase B", "Herramientas: Wi-Fi scan, fstrim, toques, AOD, luz cálida, DPI", "Herramientas", "Espejo", "Real UID 2000 + guardas", "Pendiente"),
-        ParityRow("Fase B", "Benchmark CPU/IO real + sensores hardware reales", "Herramientas", "Vista previa", "Real (SensorManager / JVM)", "Pendiente"),
-        ParityRow("Fase B", "Automatización con histéresis 120 s y pausa global", "Optimizar", "Vista previa", "Real (AutomationEngine)", "Pendiente"),
-        ParityRow("Fase C", "IA neuronal local dinámica + chat que delega", "IA", "Server Gemini", "Real (LocalAiEngine)", "Pendiente"),
-        ParityRow("Fase D", "Módulos declarativos SHA-256 + respaldo AES-GCM + canales", "Listas / Sistema", "Web Crypto", "Keystore + JSON cifrado", "Pendiente")
+    val parityMatrixV24 = listOf(
+        ParityRow("Adenda v2.4", "Sección propia Módulos (catálogo/instalados/updates/revocados)", "Módulos", "Espejo", "Real (Compose M3)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Accesos directos de Novedades en Inicio", "Inicio", "Espejo", "Real", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Perfiles Privacidad y Rendimiento (11 perfiles totales)", "Optimizar", "Real", "Real (DataStore)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Compatibilidad OEM honesta (Honor/Samsung/Xiaomi/Pixel/Moto)", "Inicio / Sistema", "N/A", "Real (OemCompatibility)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Guarda térmica inferencia pesada (39–41 °C)", "IA / ThermalGuard", "Real", "Real + JUnit", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Deshacer último cambio y Deshacer todo en Diario", "Diario", "Real", "Real (P-S-E-V-J)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Respaldo cifrado PBKDF2/AES-GCM + vista previa", "Sistema", "Web Crypto", "Real (BackupCrypto)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Exportar/importar tema propio por código QR payload", "Sistema", "Espejo", "Real (codec compacto)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "10 módulos declarativos con contrato AtlasModuleSpec", "Módulos", "Real", "Real (10 contratos)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Audio nativo real (NS/AEC/AGC + salidas activas)", "Módulos / Herramientas", "Vista previa", "Sonda real (experimental)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "IA con tendencia drenaje batería/disco + Esto ayudó/No ayudó", "IA", "Server Gemini", "Real (LocalAiEngine)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Juegos regionales + renderScale/FPS + HUD real + cronómetro", "Juegos", "Vista previa", "Real (RAM/Temp/Bat)", "No (validar v2.4.0)"),
+        ParityRow("Adenda v2.4", "Presupuesto de rendimiento medido en vivo", "Sistema", "N/A", "Real (JVM heap)", "No (validar v2.4.0)")
     )
 }

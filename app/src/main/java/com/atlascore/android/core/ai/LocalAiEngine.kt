@@ -5,6 +5,8 @@ import com.atlascore.android.core.model.AiChatMessage
 import com.atlascore.android.core.model.AiNeuralWeights
 import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.PrivilegeMode
+import com.atlascore.android.core.model.SnapshotSample
+import com.atlascore.android.core.security.ThermalGuard
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
@@ -15,7 +17,16 @@ data class AiInsight(
     val recommendedProfileId: String,
     val anomalyDetected: Boolean,
     val reason: String,
-    val suggestedAction: String?
+    val suggestedAction: String?,
+    val heavyInferenceAllowed: Boolean = true,
+    val trendSummary: String = "Recopilando historial local para estimar drenaje y almacenamiento."
+)
+
+data class TrendReport(
+    val batteryDrainPctPerHour: Float? = null,
+    val storageFillGbPerDay: Float? = null,
+    val tempDeltaC: Float? = null,
+    val summary: String
 )
 
 data class AiChatReply(
@@ -27,13 +38,51 @@ data class AiChatReply(
 /**
  * Pure Kotlin lightweight on-device neural engine.
  * Zero API keys, zero network calls, zero personal data.
- * Learns dynamically from P-S-E-V-J feedback outcomes and device snapshots.
+ * Learns dynamically from P-S-E-V-J feedback, explicit user votes ("Esto ayudó" / "No ayudó"),
+ * and anticipates battery/storage trends from local snapshot history.
  */
 object LocalAiEngine {
 
     private fun sigmoid(x: Double): Double = 1.0 / (1.0 + exp(-x))
 
-    fun evaluate(snap: DeviceSnapshot, weights: AiNeuralWeights): AiInsight {
+    fun analyzeTrends(history: List<SnapshotSample>): TrendReport {
+        if (history.size < 2) {
+            return TrendReport(summary = "Recopilando historial local (${history.size}/2 muestras mínimas).")
+        }
+        val sorted = history.sortedBy { it.epochMs }
+        val first = sorted.first()
+        val last = sorted.last()
+        val elapsedHours = ((last.epochMs - first.epochMs).toDouble() / 3_600_000.0).coerceAtLeast(0.05)
+
+        val drainPctPerHr = if (!last.charging && first.batteryPct >= last.batteryPct) {
+            ((first.batteryPct - last.batteryPct) / elapsedHours).toFloat()
+        } else null
+
+        val elapsedDays = (elapsedHours / 24.0).coerceAtLeast(0.01)
+        val diskDelta = last.storageUsedGb - first.storageUsedGb
+        val fillGbPerDay = if (diskDelta >= 0) (diskDelta / elapsedDays).toFloat() else 0f
+        val tempDelta = last.tempCelsius - first.tempCelsius
+
+        val parts = mutableListOf<String>()
+        drainPctPerHr?.let { parts += "Drenaje est.: ${String.format(Locale.US, "%.1f", it)} %/h" }
+        parts += "Llenado disco: ${String.format(Locale.US, "%.2f", fillGbPerDay)} GB/día"
+        parts += "ΔTemp: ${String.format(Locale.US, "%+.1f", tempDelta)} °C"
+        return TrendReport(
+            batteryDrainPctPerHour = drainPctPerHr,
+            storageFillGbPerDay = fillGbPerDay,
+            tempDeltaC = tempDelta,
+            summary = parts.joinToString(" · ")
+        )
+    }
+
+    fun evaluate(
+        snap: DeviceSnapshot,
+        weights: AiNeuralWeights,
+        history: List<SnapshotSample> = emptyList()
+    ): AiInsight {
+        val heavyGuard = ThermalGuard.checkHeavyAiAllowed(snap.tempCelsius)
+        val trend = analyzeTrends(history)
+
         val thermalNorm = ((snap.tempCelsius - 30f) / 15f).coerceIn(0f, 1.5f)
         val batteryNorm = (snap.batteryPct / 100f).coerceIn(0f, 1f)
         val ramNorm = if (snap.ramTotalMb > 0) (snap.ramUsedMb.toFloat() / snap.ramTotalMb.toFloat()).coerceIn(0f, 1f) else 0.5f
@@ -47,7 +96,8 @@ object LocalAiEngine {
             (if (weights.samplesSeen > 0) 0.1f * weights.wSuccessFeedback else 0f)
 
         val score = (sigmoid(logit.toDouble()) * 100.0).toInt().coerceIn(0, 100)
-        val anomaly = snap.tempCelsius >= 41.5f || ramNorm > 0.90f || diskNorm > 0.92f
+        val anomaly = snap.tempCelsius >= 41.5f || ramNorm > 0.90f || diskNorm > 0.92f ||
+            (trend.batteryDrainPctPerHour != null && trend.batteryDrainPctPerHour > 25f)
 
         val recommendedProfile = when {
             snap.tempCelsius >= 40f || (snap.batteryPct in 1..20 && !snap.charging) -> "ahorro"
@@ -61,11 +111,11 @@ object LocalAiEngine {
             append(" · Bat ${snap.batteryPct}%")
             if (snap.ramTotalMb > 0) append(" · RAM ${(ramNorm * 100).toInt()}%")
             if (snap.storageTotalGb > 0) append(" · Disco ${(diskNorm * 100).toInt()}%")
-            append(" (aprendizaje local: ${weights.samplesSeen} eventos)")
+            append(" (aprendizaje: ${weights.samplesSeen} ev. · 👍${weights.helpfulVotes} 👎${weights.unhelpfulVotes})")
         }
 
         val suggested = when {
-            snap.tempCelsius >= 42f -> "Guarda térmica activa: conviene esperar antes de escribir ajustes."
+            !heavyGuard.allowed -> heavyGuard.reason
             snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU -> "Autoriza Shizuku UID 2000 para habilitar cambios reales verificables."
             kotlin.math.abs(snap.windowAnimationScale - 0.5f) > 0.05f -> "Ejecutar Todo listo (0.5x reversible)"
             else -> null
@@ -76,7 +126,9 @@ object LocalAiEngine {
             recommendedProfileId = recommendedProfile,
             anomalyDetected = anomaly,
             reason = reason,
-            suggestedAction = suggested
+            suggestedAction = suggested,
+            heavyInferenceAllowed = heavyGuard.allowed,
+            trendSummary = trend.summary
         )
     }
 
@@ -100,18 +152,36 @@ object LocalAiEngine {
         )
     }
 
+    /**
+     * Explicit user reinforcement: "Esto ayudó" / "No ayudó".
+     */
+    fun recordUserVote(current: AiNeuralWeights, helpful: Boolean): AiNeuralWeights {
+        val delta = if (helpful) 0.05f else -0.05f
+        return current.copy(
+            wSuccessFeedback = (current.wSuccessFeedback + delta).coerceIn(0.05f, 1.2f),
+            bias = (current.bias + delta * 0.4f).coerceIn(-0.6f, 0.6f),
+            helpfulVotes = current.helpfulVotes + if (helpful) 1 else 0,
+            unhelpfulVotes = current.unhelpfulVotes + if (!helpful) 1 else 0,
+            samplesSeen = current.samplesSeen + 1
+        )
+    }
+
     fun respondToChat(
         userText: String,
         snap: DeviceSnapshot,
         weights: AiNeuralWeights,
-        autonomy: AiAutonomyLevel
+        autonomy: AiAutonomyLevel,
+        history: List<SnapshotSample> = emptyList()
     ): AiChatReply {
         val q = userText.trim().lowercase(Locale.ROOT)
-        val insight = evaluate(snap, weights)
+        val insight = evaluate(snap, weights, history)
         val now = Instant.now().toString()
         val msgId = "ai_${UUID.randomUUID().toString().take(8)}"
 
         return when {
+            "tendencia" in q || "drenaje" in q || "disco" in q -> AiChatReply(
+                assistantMessage = AiChatMessage(msgId, "assistant", "Tendencias reales locales: ${insight.trendSummary}.", now)
+            )
             "todo listo" in q || "optimiz" in q -> {
                 val canAct = autonomy != AiAutonomyLevel.SOLO_AVISAR && snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
                 AiChatReply(
@@ -119,10 +189,9 @@ object LocalAiEngine {
                         id = msgId,
                         role = "assistant",
                         text = if (canAct) {
-                            "Delegando Todo listo (0.5x seguro, reversible y verificado). Diagnóstico: ${insight.reason}."
+                            "Delegando Todo listo (0.5x seguro, reversible y verificado). ${insight.reason}."
                         } else {
-                            "Diagnóstico: ${insight.reason}. Autonomía actual: ${autonomy.label}. " +
-                                "Pulsa Todo listo para aplicar 0.5x con snapshot y verificación."
+                            "Diagnóstico: ${insight.reason}. Autonomía: ${autonomy.label}. Pulsa Todo listo para aplicar 0.5x."
                         },
                         timestampIso = now,
                         delegatedAction = if (canAct) "RUN_TODO_LISTO" else null
@@ -136,66 +205,63 @@ object LocalAiEngine {
                     assistantMessage = AiChatMessage(
                         id = msgId,
                         role = "assistant",
-                        text = "Perfil recomendado para jugar: «Jugar» (animaciones 0.2x). " +
-                            "Temperatura actual ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C. " +
-                            if (snap.tempCelsius >= 40f) "Precaución térmica: prioriza estabilidad." else "Rango térmico apto.",
+                        text = "Perfil sugerido: «Jugar» (0.2x). Temp real ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C.",
                         timestampIso = now,
                         delegatedAction = if (canAct) "APPLY_PROFILE:jugar" else null
                     ),
                     delegatedProfileId = if (canAct) "jugar" else null
                 )
             }
+            "privacidad" in q -> {
+                val canAct = autonomy != AiAutonomyLevel.SOLO_AVISAR
+                AiChatReply(
+                    assistantMessage = AiChatMessage(
+                        msgId, "assistant",
+                        "Perfil sugerido: «Privacidad» (DNS protegido, menor escaneo Wi-Fi y revisión de permisos).",
+                        now, delegatedAction = if (canAct) "APPLY_PROFILE:privacidad" else null
+                    ),
+                    delegatedProfileId = if (canAct) "privacidad" else null
+                )
+            }
+            "rendimiento" in q -> {
+                val canAct = autonomy != AiAutonomyLevel.SOLO_AVISAR
+                AiChatReply(
+                    assistantMessage = AiChatMessage(
+                        msgId, "assistant",
+                        "Perfil sugerido: «Rendimiento» (0.2x y respuesta ágil bajo guarda térmica).",
+                        now, delegatedAction = if (canAct) "APPLY_PROFILE:rendimiento" else null
+                    ),
+                    delegatedProfileId = if (canAct) "rendimiento" else null
+                )
+            }
             "ahorr" in q || "bater" in q -> {
                 val canAct = autonomy != AiAutonomyLevel.SOLO_AVISAR
                 AiChatReply(
                     assistantMessage = AiChatMessage(
-                        id = msgId,
-                        role = "assistant",
-                        text = "Batería real: ${snap.batteryPct}% (${if (snap.charging) "cargando" else "en descarga"}). " +
-                            "Recomiendo perfil «Ahorro» (0.1x y límite de escaneo Wi-Fi).",
-                        timestampIso = now,
-                        delegatedAction = if (canAct) "APPLY_PROFILE:ahorro" else null
+                        msgId, "assistant",
+                        "Batería real: ${snap.batteryPct}% (${if (snap.charging) "cargando" else "en descarga"}). ${insight.trendSummary}.",
+                        now, delegatedAction = if (canAct) "APPLY_PROFILE:ahorro" else null
                     ),
                     delegatedProfileId = if (canAct) "ahorro" else null
                 )
             }
-            "temp" in q || "calor" in q || "calient" in q -> {
-                AiChatReply(
-                    assistantMessage = AiChatMessage(
-                        id = msgId,
-                        role = "assistant",
-                        text = "Temperatura real: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C (${snap.thermalStatusLabel}). " +
-                            if (snap.tempCelsius >= 42f) "Zona crítica: escrituras bloqueadas por seguridad."
-                            else if (snap.tempCelsius > 38f) "Zona precaución: fstrim bloqueado hasta ≤38 °C."
-                            else "Zona normal: seguro para ajustes verificables.",
-                        timestampIso = now
-                    )
+            "temp" in q || "calor" in q || "calient" in q -> AiChatReply(
+                assistantMessage = AiChatMessage(
+                    msgId, "assistant",
+                    "Temp real: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C (${snap.thermalStatusLabel}). " +
+                        if (!insight.heavyInferenceAllowed) "Inferencia pesada y fstrim en pausa (>38 °C)."
+                        else "Zona normal (≤38 °C).",
+                    now
                 )
-            }
-            "shizuku" in q || "permiso" in q -> {
-                AiChatReply(
-                    assistantMessage = AiChatMessage(
-                        id = msgId,
-                        role = "assistant",
-                        text = "Modo actual: ${snap.privilegeMode}. " +
-                            if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) "Shizuku UID 2000 activo y listo para comandos de Lista Blanca."
-                            else "Sin Shizuku autorizado: funciones de escritura global quedan en solo lectura honesta.",
-                        timestampIso = now
-                    )
+            )
+            else -> AiChatReply(
+                assistantMessage = AiChatMessage(
+                    msgId, "assistant",
+                    "Índice local (${insight.score}/100): ${insight.reason}. Tendencias: ${insight.trendSummary}. " +
+                        "Puedes pedirme: «optimiza», «tendencia», «perfil privacidad», «perfil rendimiento» o «temperatura».",
+                    now
                 )
-            }
-            else -> {
-                AiChatReply(
-                    assistantMessage = AiChatMessage(
-                        id = msgId,
-                        role = "assistant",
-                        text = "Estado neuronal local (${insight.score}/100): ${insight.reason}. " +
-                            "Perfil sugerido: «${insight.recommendedProfileId}». " +
-                            "Puedes pedirme: «optimiza», «perfil jugar», «ahorro batería», «temperatura» o «shizuku».",
-                        timestampIso = now
-                    )
-                )
-            }
+            )
         }
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -84,6 +85,7 @@ private enum class AtlasTab(val label: String) {
     OPTIMIZAR("Optimizar"),
     JUEGOS("Juegos"),
     HERRAMIENTAS("Herramientas"),
+    MODULOS("Módulos"),
     IA("IA"),
     LISTAS("Listas"),
     AUDITORIA("Auditoría"),
@@ -184,6 +186,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                             AtlasTab.OPTIMIZAR -> Icons.Rounded.Tune
                             AtlasTab.JUEGOS -> Icons.Rounded.SportsEsports
                             AtlasTab.HERRAMIENTAS -> Icons.Rounded.Build
+                            AtlasTab.MODULOS -> Icons.Rounded.Extension
                             AtlasTab.IA -> Icons.Rounded.AutoAwesome
                             AtlasTab.LISTAS -> Icons.Rounded.Shield
                             AtlasTab.AUDITORIA -> Icons.Rounded.VerifiedUser
@@ -212,6 +215,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 AtlasTab.OPTIMIZAR -> OptimizarScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
                 AtlasTab.JUEGOS -> JuegosScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
                 AtlasTab.HERRAMIENTAS -> HerramientasScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
+                AtlasTab.MODULOS -> ModulosCatalogScreen(viewModel)
                 AtlasTab.IA -> IaScreen(viewModel)
                 AtlasTab.LISTAS -> ModulosListasScreen(viewModel)
                 AtlasTab.AUDITORIA -> AuditoriaScreen(viewModel)
@@ -449,6 +453,28 @@ private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
         }
 
         item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Compatibilidad OEM: ${vm.oemProfile.vendor} (${vm.oemProfile.skin})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text("Shizuku: ${vm.oemProfile.shizukuStability}", style = MaterialTheme.typography.bodySmall)
+                    Text("Límites honestos: ${vm.oemProfile.readOnlyCaveats}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(vm.oemProfile.recommendedNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        item {
+            Text("Novedades v2.4.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { onNavigate(AtlasTab.MODULOS) }) { Text("10 Módulos") }
+                OutlinedButton(onClick = { onNavigate(AtlasTab.OPTIMIZAR) }) { Text("Privacidad/Rend.") }
+                OutlinedButton(onClick = { onNavigate(AtlasTab.IA) }) { Text("Tendencias IA") }
+                OutlinedButton(onClick = { onNavigate(AtlasTab.DIARIO) }) { Text("Deshacer todo") }
+                OutlinedButton(onClick = { onNavigate(AtlasTab.JUEGOS) }) { Text("HUD Juegos") }
+            }
+        }
+
+        item {
             Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { onNavigate(AtlasTab.OPTIMIZAR) }, modifier = Modifier.weight(1f)) { Text("Optimizar") }
@@ -621,12 +647,36 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 }
             }
         }
+        item {
+            var hudRunning by remember { mutableStateOf(false) }
+            var hudSeconds by remember { mutableIntStateOf(0) }
+            LaunchedEffect(hudRunning) {
+                while (hudRunning) {
+                    kotlinx.coroutines.delay(1000L)
+                    hudSeconds += 1
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("HUD real de sesión (sin simulación)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Temp: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C · Bat: ${snap.batteryPct}% · RAM: ${snap.ramUsedMb}/${snap.ramTotalMb} MB · Cronómetro: ${hudSeconds / 60}:${"%02d".format(hudSeconds % 60)}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { hudRunning = !hudRunning }) { Text(if (hudRunning) "Pausar" else "Iniciar") }
+                        TextButton(onClick = { hudRunning = false; hudSeconds = 0 }) { Text("Reiniciar") }
+                    }
+                }
+            }
+        }
         items(filteredGames, key = { it.packageName }) { game ->
             FeatureCard(
                 id = "feat.game_${game.packageName}",
-                title = game.name,
-                description = "Paquete: ${game.packageName}. Aplica GameManager oficial o compilación ART speed-profile.",
-                currentValue = "Modo objetivo: ${game.mode} · ${game.targetHzLabel}",
+                title = "${game.name} (${game.region})",
+                description = "Paquete: ${game.packageName}. Render: ${(game.renderScale * 100).toInt()}% · Objetivo: ${game.targetFps} FPS.",
+                currentValue = "Modo: ${game.mode} · ${game.targetHzLabel} · ${game.targetFps} FPS",
                 normalParam = "standard",
                 optimalParam = "performance",
                 risk = RiskLevel.NORMAL,
@@ -914,11 +964,20 @@ private fun IaScreen(vm: AtlasViewModel) {
                     insight?.let {
                         Text("Índice local: ${it.score}/100 · Perfil sugerido: «${it.recommendedProfileId}»", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                         Text(it.reason, style = MaterialTheme.typography.bodySmall)
+                        Text("Tendencias: ${it.trendSummary}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        if (!it.heavyInferenceAllowed) {
+                            Text("Guarda térmica: inferencia local pesada en pausa (>38 °C).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                         if (it.anomalyDetected) {
-                            Text("Anomalía detectada: revisa temperatura, RAM o almacenamiento.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Text("Anomalía detectada: revisa temperatura, RAM, drenaje o disco.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    Text("Pesos dinámicos: ${state.aiWeights.samplesSeen} muestras P-S-E-V-J aprendidas localmente.", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { vm.recordAiHelpfulVote(true) }) { Text("Esto ayudó") }
+                        OutlinedButton(onClick = { vm.recordAiHelpfulVote(false) }) { Text("No ayudó") }
+                        TextButton(onClick = { vm.resetAiWeights() }) { Text("Borrar pesos") }
+                    }
+                    Text("Pesos locales: ${state.aiWeights.samplesSeen} muestras · 👍${state.aiWeights.helpfulVotes} 👎${state.aiWeights.unhelpfulVotes}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -1186,6 +1245,10 @@ private fun DiarioScreen(vm: AtlasViewModel) {
                 Text("Diario Keystore AES-256-GCM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedButton(onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar SHA-256") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último") }
+                OutlinedButton(onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo") }
+            }
             decryptedPreview?.let {
                 Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -1296,24 +1359,62 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 Text("Modo seguro (desactiva módulos experimentales)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 Switch(checked = state.safeModeEnabled, onCheckedChange = { vm.setSafeMode(it) })
             }
+            var backupPwd by remember { mutableStateOf("") }
+            var importRaw by remember { mutableStateOf("") }
+            var previewSummary by remember { mutableStateOf<String?>(null) }
+            var verifiedRestoreJson by remember { mutableStateOf<String?>(null) }
+            var qrPayloadText by remember { mutableStateOf("") }
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Presupuesto de rendimiento en vivo", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(vm.getMemoryBudgetSummary(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Respaldo automático programado", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Switch(checked = state.autoBackupEnabled, onCheckedChange = { vm.setAutoBackup(it) })
+            }
+            OutlinedTextField(value = backupPwd, onValueChange = { backupPwd = it }, label = { Text("Contraseña respaldo AES-GCM (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedButton(onClick = {
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
-                    putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo local")
-                    putExtra(Intent.EXTRA_TEXT, vm.exportFullBackupJson())
+                    putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo v2.4")
+                    putExtra(Intent.EXTRA_TEXT, vm.exportEncryptedBackup(backupPwd))
                 }
-                runCatching { context.startActivity(Intent.createChooser(share, "Exportar respaldo JSON")) }
+                runCatching { context.startActivity(Intent.createChooser(share, "Exportar respaldo")) }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text("Exportar respaldo JSON de configuración")
+                Text(if (backupPwd.isBlank()) "Exportar respaldo JSON" else "Exportar respaldo cifrado AES-256-GCM")
+            }
+            OutlinedTextField(value = importRaw, onValueChange = { importRaw = it }, label = { Text("Pegar respaldo para vista previa") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val p = vm.previewBackup(importRaw, backupPwd)
+                    previewSummary = p.summary
+                    verifiedRestoreJson = if (p.valid) p.payloadJson else null
+                }) { Text("Vista previa") }
+                Button(enabled = verifiedRestoreJson != null, onClick = {
+                    verifiedRestoreJson?.let { vm.restoreFromBackupJson(it) }
+                    previewSummary = null; verifiedRestoreJson = null; importRaw = ""
+                }) { Text("Restaurar") }
+            }
+            previewSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text("Tema propio por código QR (payload)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = qrPayloadText, onValueChange = { qrPayloadText = it }, label = { Text("atlascore-theme://v1/…") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { qrPayloadText = vm.exportActiveThemeQrPayload() }) { Text("Generar QR") }
+                Button(onClick = { if (vm.importThemeQrPayload(qrPayloadText)) qrPayloadText = "" }) { Text("Importar QR") }
             }
         }
 
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
 
         item {
-            Text("Tabla de paridad Web / APK (v2.3.0)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Tabla de paridad Web / APK (v2.4.0)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
-        items(AtlasDefaults.parityMatrixV23) { row ->
+        items(AtlasDefaults.parityMatrixV24) { row ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(12.dp)) {
                     Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)

@@ -848,23 +848,23 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
-  { phase: 'Fase A', item: 'Fix Shizuku 3 escalas + settings get global + causa exacta', where: 'Optimizar / Diario', web: 'Espejo', android: 'Real (ShizukuBridge + PsevjEngine)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'Migración allowlist sin perder reglas wl.anim_*', where: 'Listas / Datos', web: 'Operativo', android: 'Real (mergeFactoryRules)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'DNS privado redactado por defecto + toggle ver', where: 'Inicio / Diagnóstico', web: 'Operativo', android: 'Real (maskPrivateDnsHost)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'Perfil activo coherente con escala real', where: 'Inicio / Optimizar', web: 'Operativo', android: 'Real (profileIdForAnimationScale)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'Tarjetas FeatureCard universales + búsqueda + filtros', where: 'Global', web: 'Espejo', android: 'Real (Compose M3)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: '9 perfiles con snapshot y restauración exacta', where: 'Optimizar', web: 'Operativo', android: 'Real (DataStore)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'Temas día/noche + Material You + radio/fuente/tema propio', where: 'Sistema', web: 'Operativo', android: 'Real (AtlasTheme M3)', realPhone: 'Validar v2.3.0' },
-  { phase: 'Fase A', item: 'GitHub Actions CI (atlas-core-debug.apk)', where: '.github/workflows', web: 'N/A', android: 'android.yml v2.3.0', realPhone: 'Ejecutar en GitHub' },
-  { phase: 'Fase B', item: 'Juegos: biblioteca, personalizado, GameManager, ART', where: 'Juegos', web: 'Espejo + HUD', android: 'Real UID 2000 / solo lectura', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase B', item: 'Herramientas: Wi-Fi scan, fstrim, toques, luz cálida', where: 'Herramientas', web: 'Espejo', android: 'Real UID 2000 + guardas', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase B', item: 'Benchmark CPU/IO real + sensores hardware reales', where: 'Herramientas', web: 'Vista previa', android: 'Real (SensorManager / JVM)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase B', item: 'Automatización con histéresis 120 s y pausa global', where: 'Optimizar', web: 'Operativo', android: 'Real (AutomationEngine)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase C', item: 'IA neuronal local dinámica + chat delegable', where: 'IA', web: 'Server Gemini', android: 'Real (LocalAiEngine)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase D', item: 'Módulos declarativos SHA-256 + respaldo JSON + canales', where: 'Listas / Sistema', web: 'Web Crypto', android: 'Keystore + JSON cifrado', realPhone: 'Pendiente prueba real' },
+  { phase: 'Adenda v2.4', item: 'Sección propia Módulos (catálogo/instalados/updates/revocados)', where: 'Módulos', web: 'Operativo', android: 'Real (ModulosScreen)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Accesos directos de Novedades en Inicio', where: 'Inicio', web: 'Espejo', android: 'Real (Compose M3)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Perfiles Privacidad y Rendimiento (11 perfiles)', where: 'Optimizar', web: 'Operativo', android: 'Real (DataStore)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Compatibilidad OEM honesta (Honor/Samsung/Xiaomi/Pixel/Moto)', where: 'Inicio / Sistema', web: 'N/A', android: 'Real (OemCompatibility)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Guarda térmica inferencia pesada (39–41 °C)', where: 'IA / ThermalGuard', web: 'Operativo', android: 'Real + JUnit', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Deshacer último y Deshacer todo en Diario', where: 'Diario', web: 'Operativo', android: 'Real (P-S-E-V-J)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Respaldo cifrado PBKDF2/AES-GCM + vista previa', where: 'Sistema', web: 'Web Crypto', android: 'Real (BackupCrypto)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Exportar/importar tema propio por QR payload', where: 'Sistema', web: 'Espejo', android: 'Real (codec compacto)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: '10 módulos declarativos con contrato AtlasModuleSpec', where: 'Módulos', web: 'Operativo', android: 'Real (10 contratos)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Audio nativo real (NS/AEC/AGC + salidas activas)', where: 'Módulos', web: 'Vista previa', android: 'Sonda real (experimental)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'IA con tendencia drenaje batería/disco + Esto ayudó/No ayudó', where: 'IA', web: 'Server Gemini', android: 'Real (LocalAiEngine)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Juegos regionales + renderScale/FPS + HUD real + cronómetro', where: 'Juegos', web: 'Vista previa', android: 'Real (RAM/Temp/Bat)', realPhone: 'No (validar v2.4.0)' },
+  { phase: 'Adenda v2.4', item: 'Presupuesto de rendimiento medido en vivo', where: 'Sistema', web: 'N/A', android: 'Real (JVM heap)', realPhone: 'No (validar v2.4.0)' },
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.4.0', code: 2400, date: '2026-12-22', sha256: 'd19c4a2e...88f0', notes: 'Adenda completa v2.4.0: pestaña propia Módulos con los 10 contratos v2.2 y sonda real de audio (NS/AEC/AGC), accesos Novedades, perfiles Privacidad y Rendimiento (11), matriz OEM honesta, guarda térmica inferencia pesada (39–41 °C), tendencias IA + Esto ayudó/No ayudó, Deshacer último/todo en Diario, respaldo PBKDF2/AES-GCM con vista previa, QR tema propio, HUD real de juegos y presupuesto JVM.' },
   { channel: 'Beta' as const, version: '2.3.0', code: 2300, date: '2026-12-22', sha256: 'b82f9d1e...41a7', notes: 'Fix ejecución Shizuku UID 2000 (3 claves + settings get global + exitCode/stdout/stderr en Diario), migración allowlist, DNS redactado por defecto, perfil coherente, FeatureCard universal, 9 pestañas, 9 perfiles, juegos, laboratorio CPU/IO, automatización e IA neuronal local.' },
   { channel: 'Estable' as const, version: '2.2.0', code: 2200, date: '2026-12-22', sha256: 'c4e8a92d...7f31', notes: 'Especificación Maestra v2.2: P-S-E-V-J, diario AES-256-GCM encadenado, 10 módulos declarativos, 7 temas dinámicos y cierres obligatorios.' },
   { channel: 'Beta' as const, version: '2.2.1-beta1', code: 2210, date: '2026-12-22', sha256: 'e7a1b04c...22d9', notes: 'Mejoras de verificación HMAC en listas exportadas, redacción automática de DNS privado y vista previa de restauración.' },
