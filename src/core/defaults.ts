@@ -848,6 +848,12 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'Paridad v2.5', item: 'Paleta Carbon (#0E1113/#161B1F) + acento menta #34BFA4 por defecto', where: 'Global', web: 'Referencia', android: '1:1 Compose', realPhone: 'No (validar v2.5.0)' },
+  { phase: 'Paridad v2.5', item: 'Cabecera AtlasMark + Atlas Core + Buscar + Todo listo', where: 'TopBar', web: 'Referencia', android: '1:1 Compose', realPhone: 'No (validar v2.5.0)' },
+  { phase: 'Paridad v2.5', item: 'Barra inferior fija 5 ítems + hoja Más (ModalBottomSheet)', where: 'BottomBar', web: 'Referencia', android: '1:1 Compose + Sheet', realPhone: 'No (validar v2.5.0)' },
+  { phase: 'Paridad v2.5', item: 'Inicio: anillo Salud + Deducciones + rejilla 2×2 métricas reales', where: 'Inicio', web: 'Referencia', android: '1:1 Compose + Canvas', realPhone: 'No (validar v2.5.0)' },
+  { phase: 'Paridad v2.5', item: 'Perfiles (11) y Novedades en rejilla de 2 columnas', where: 'Inicio', web: 'Referencia', android: 'Real (DataStore)', realPhone: 'No (validar v2.5.0)' },
+  { phase: 'Paridad v2.5', item: '10 módulos declarativos deduplicados (distinctBy id)', where: 'Módulos', web: 'Operativo', android: 'Real (ModulosScreen)', realPhone: 'No (validar v2.5.0)' },
   { phase: 'Adenda v2.4', item: 'Sección propia Módulos (catálogo/instalados/updates/revocados)', where: 'Módulos', web: 'Operativo', android: 'Real (ModulosScreen)', realPhone: 'No (validar v2.4.0)' },
   { phase: 'Adenda v2.4', item: 'Accesos directos de Novedades en Inicio', where: 'Inicio', web: 'Espejo', android: 'Real (Compose M3)', realPhone: 'No (validar v2.4.0)' },
   { phase: 'Adenda v2.4', item: 'Perfiles Privacidad y Rendimiento (11 perfiles)', where: 'Optimizar', web: 'Operativo', android: 'Real (DataStore)', realPhone: 'No (validar v2.4.0)' },
@@ -864,6 +870,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.5.0', code: 2500, date: '2026-12-22', sha256: 'e52b1c9f...7d14', notes: 'Paridad visual 1:1 con la web de referencia en la app nativa: tema Carbon (#0E1113/#161B1F/#34BFA4) por defecto, cabecera con AtlasMark + Buscar + Todo listo, barra inferior fija de 5 ítems con hoja Más (ModalBottomSheet), Inicio con anillo Salud, Deducciones explicadas, rejilla 2×2 de métricas reales, Privilegios y conexión, Guardas térmicas, 11 perfiles en 2 columnas, Novedades en 2 columnas y 10 módulos deduplicados.' },
   { channel: 'Beta' as const, version: '2.4.0', code: 2400, date: '2026-12-22', sha256: 'd19c4a2e...88f0', notes: 'Adenda completa v2.4.0: pestaña propia Módulos con los 10 contratos v2.2 y sonda real de audio (NS/AEC/AGC), accesos Novedades, perfiles Privacidad y Rendimiento (11), matriz OEM honesta, guarda térmica inferencia pesada (39–41 °C), tendencias IA + Esto ayudó/No ayudó, Deshacer último/todo en Diario, respaldo PBKDF2/AES-GCM con vista previa, QR tema propio, HUD real de juegos y presupuesto JVM.' },
   { channel: 'Beta' as const, version: '2.3.0', code: 2300, date: '2026-12-22', sha256: 'b82f9d1e...41a7', notes: 'Fix ejecución Shizuku UID 2000 (3 claves + settings get global + exitCode/stdout/stderr en Diario), migración allowlist, DNS redactado por defecto, perfil coherente, FeatureCard universal, 9 pestañas, 9 perfiles, juegos, laboratorio CPU/IO, automatización e IA neuronal local.' },
   { channel: 'Estable' as const, version: '2.2.0', code: 2200, date: '2026-12-22', sha256: 'c4e8a92d...7f31', notes: 'Especificación Maestra v2.2: P-S-E-V-J, diario AES-256-GCM encadenado, 10 módulos declarativos, 7 temas dinámicos y cierres obligatorios.' },

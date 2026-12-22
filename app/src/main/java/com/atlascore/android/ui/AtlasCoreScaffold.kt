@@ -2,57 +2,76 @@ package com.atlascore.android.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,10 +82,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.model.AiAutonomyLevel
 import com.atlascore.android.core.model.AnimationScale
@@ -77,21 +101,43 @@ import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.security.DiagnosticSanitizer
+import com.atlascore.android.ui.components.AtlasCard
+import com.atlascore.android.ui.components.AtlasMark
+import com.atlascore.android.ui.components.AtlasMetricTile
+import com.atlascore.android.ui.components.AtlasPillLabel
 import com.atlascore.android.ui.components.FeatureCard
+import com.atlascore.android.ui.components.HealthScoreRing
+import com.atlascore.android.ui.theme.LocalAtlasColors
 import java.util.Locale
 
-private enum class AtlasTab(val label: String) {
-    INICIO("Inicio"),
-    OPTIMIZAR("Optimizar"),
-    JUEGOS("Juegos"),
-    HERRAMIENTAS("Herramientas"),
-    MODULOS("Módulos"),
-    IA("IA"),
-    LISTAS("Listas"),
-    AUDITORIA("Auditoría"),
-    DIARIO("Diario"),
-    SISTEMA("Sistema")
+private enum class AtlasTab(val label: String, val icon: ImageVector) {
+    INICIO("Inicio", Icons.Rounded.Home),
+    JUEGOS("Juegos", Icons.Rounded.SportsEsports),
+    HERRAMIENTAS("Herramientas", Icons.Rounded.Build),
+    MODULOS("Módulos", Icons.Rounded.Extension),
+    AUDITORIA("Auditoría", Icons.Rounded.VerifiedUser),
+    DIARIO("Diario", Icons.Rounded.Lock),
+    IA("IA", Icons.Rounded.AutoAwesome),
+    SISTEMA("Sistema", Icons.Rounded.Settings),
+    OPTIMIZAR("Optimizar", Icons.Rounded.Tune),
+    LISTAS("Listas", Icons.Rounded.Shield)
 }
+
+private val PRIMARY_BOTTOM_TABS = listOf(
+    AtlasTab.INICIO,
+    AtlasTab.JUEGOS,
+    AtlasTab.HERRAMIENTAS,
+    AtlasTab.MODULOS
+)
+
+private val MORE_SHEET_TABS = listOf(
+    AtlasTab.AUDITORIA to "Permisos y BOOT",
+    AtlasTab.DIARIO to "AES-256-GCM y rollback",
+    AtlasTab.IA to "Tendencias y chat local",
+    AtlasTab.SISTEMA to "7 temas, respaldo y QR",
+    AtlasTab.OPTIMIZAR to "Animaciones y reglas",
+    AtlasTab.LISTAS to "Lista blanca / negra"
+)
 
 private data class SearchableFeatureItem(
     val title: String,
@@ -103,32 +149,33 @@ private data class SearchableFeatureItem(
 private val GLOBAL_SEARCH_CATALOG = listOf(
     SearchableFeatureItem("Escalas de animación (3 claves)", "window, transition y animator via Shizuku", RiskLevel.SEGURO, AtlasTab.OPTIMIZAR),
     SearchableFeatureItem("Todo listo autónomo", "Diagnóstico + 0.5x seguro idempotente", RiskLevel.SEGURO, AtlasTab.INICIO),
-    SearchableFeatureItem("Perfiles (9 modos)", "Diario, Jugar, Ahorro, Equilibrado, Trabajo, Estudio, Viaje, Noche", RiskLevel.SEGURO, AtlasTab.OPTIMIZAR),
+    SearchableFeatureItem("Perfiles (11 modos)", "Diario, Jugar, Ahorro, Privacidad, Rendimiento y más", RiskLevel.SEGURO, AtlasTab.INICIO),
+    SearchableFeatureItem("Módulos declarativos (10)", "Contrato SHA-256 y sonda real de audio", RiskLevel.SEGURO, AtlasTab.MODULOS),
     SearchableFeatureItem("Escaneo Wi-Fi segundo plano", "wifi_scan_throttle_enabled", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
     SearchableFeatureItem("Mostrar toques", "Indicador visual de pulsaciones", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
-    SearchableFeatureItem("Always On Display (AOD)", "doze_always_on reversible", RiskLevel.NORMAL, AtlasTab.HERRAMIENTAS),
     SearchableFeatureItem("Luz cálida", "night_display_activated", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
-    SearchableFeatureItem("Brillo adaptativo", "screen_brightness_mode", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
     SearchableFeatureItem("Mantenimiento fstrim", "sm fstrim con guardas térmicas ≤38 °C", RiskLevel.AVANZADO, AtlasTab.HERRAMIENTAS),
-    SearchableFeatureItem("Densidad DPI reversible", "wm density 200..640 o reset", RiskLevel.NORMAL, AtlasTab.HERRAMIENTAS),
     SearchableFeatureItem("GameManager / Juegos", "Modo rendimiento, estándar o ahorro por paquete", RiskLevel.NORMAL, AtlasTab.JUEGOS),
     SearchableFeatureItem("Compilación ART speed-profile", "cmd package compile -m speed-profile", RiskLevel.AVANZADO, AtlasTab.JUEGOS),
     SearchableFeatureItem("Benchmark CPU/IO real", "Medición local sin simulación", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
-    SearchableFeatureItem("IA neuronal local", "Aprendizaje dinámico, autonomía y chat", RiskLevel.SEGURO, AtlasTab.IA),
+    SearchableFeatureItem("IA neuronal local", "Tendencias, votos y chat local", RiskLevel.SEGURO, AtlasTab.IA),
     SearchableFeatureItem("Automatización y reglas", "Disparadores con histéresis 120 s", RiskLevel.NORMAL, AtlasTab.OPTIMIZAR),
     SearchableFeatureItem("Lista blanca / negra", "Anti-inyección y doble confirmación", RiskLevel.RIESGO, AtlasTab.LISTAS),
     SearchableFeatureItem("Auditoría de permisos", "PackageManager + BOOT_COMPLETED", RiskLevel.SEGURO, AtlasTab.AUDITORIA),
     SearchableFeatureItem("Diario Keystore AES-256-GCM", "Cadena SHA-256 y rollback", RiskLevel.SEGURO, AtlasTab.DIARIO),
-    SearchableFeatureItem("Temas día/noche y respaldo", "Material 3 Expressive, radio, fuente, JSON", RiskLevel.SEGURO, AtlasTab.SISTEMA)
+    SearchableFeatureItem("Temas día/noche y respaldo", "Carbon por defecto, Material You, PBKDF2, QR", RiskLevel.SEGURO, AtlasTab.SISTEMA)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     var currentTab by remember { mutableStateOf(AtlasTab.INICIO) }
     var showSearch by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMsg by viewModel.statusMessage.collectAsState()
+    val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
@@ -137,90 +184,214 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
         }
     }
 
+    val isMoreTabActive = currentTab !in PRIMARY_BOTTOM_TABS
+
     Scaffold(
+        containerColor = ac.bg,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Atlas Core", fontWeight = FontWeight.Bold)
-                        Text(
-                            "v${BuildConfig.VERSION_NAME} · ${currentTab.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            Column(Modifier.background(ac.surface)) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = ac.surface,
+                        titleContentColor = ac.ink
+                    ),
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AtlasMark(sizeDp = 30.dp)
+                            Column {
+                                Text(
+                                    text = "Atlas Core",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = ac.ink,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME} · ${currentTab.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            onClick = { showSearch = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.border)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = "Buscar funciones",
+                                    tint = ac.inkMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Buscar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = ac.ink,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = { viewModel.runTodoListo() },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ac.accent,
+                                contentColor = ac.accentInk
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(end = 8.dp)
+                        ) {
+                            Text(
+                                text = "Todo listo",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { showSearch = true }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Buscar funciones")
-                    }
-                    IconButton(onClick = { viewModel.refreshDevice() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Actualizar lectura")
-                    }
-                }
-            )
-        },
-        floatingActionButton = {
-            if (currentTab == AtlasTab.INICIO || currentTab == AtlasTab.OPTIMIZAR) {
-                ExtendedFloatingActionButton(
-                    onClick = { viewModel.runTodoListo() },
-                    icon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
-                    text = { Text("Todo listo") }
                 )
+                HorizontalDivider(color = ac.border)
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            Surface(tonalElevation = 3.dp, shadowElevation = 4.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AtlasTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        val icon = when (tab) {
-                            AtlasTab.INICIO -> Icons.Rounded.Home
-                            AtlasTab.OPTIMIZAR -> Icons.Rounded.Tune
-                            AtlasTab.JUEGOS -> Icons.Rounded.SportsEsports
-                            AtlasTab.HERRAMIENTAS -> Icons.Rounded.Build
-                            AtlasTab.MODULOS -> Icons.Rounded.Extension
-                            AtlasTab.IA -> Icons.Rounded.AutoAwesome
-                            AtlasTab.LISTAS -> Icons.Rounded.Shield
-                            AtlasTab.AUDITORIA -> Icons.Rounded.VerifiedUser
-                            AtlasTab.DIARIO -> Icons.Rounded.Lock
-                            AtlasTab.SISTEMA -> Icons.Rounded.Settings
+            Surface(color = ac.surface) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(color = ac.border)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PRIMARY_BOTTOM_TABS.forEach { tab ->
+                            AtlasBottomNavItem(
+                                label = tab.label,
+                                icon = tab.icon,
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        FilterChip(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            leadingIcon = { Icon(icon, contentDescription = null) },
-                            label = { Text(tab.label, maxLines = 1) },
-                            modifier = Modifier.widthIn(min = 84.dp)
+                        AtlasBottomNavItem(
+                            label = "Más",
+                            icon = Icons.Rounded.MoreHoriz,
+                            selected = isMoreTabActive,
+                            onClick = { showMoreSheet = true },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(ac.bg)
                 .padding(padding)
         ) {
             when (currentTab) {
                 AtlasTab.INICIO -> InicioScreen(viewModel, onNavigate = { currentTab = it })
                 AtlasTab.OPTIMIZAR -> OptimizarScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
                 AtlasTab.JUEGOS -> JuegosScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
-                AtlasTab.HERRAMIENTAS -> HerramientasScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
+                AtlasTab.HERRAMIENTAS -> HerramientasScreen(
+                    viewModel,
+                    onOpenJournal = { currentTab = AtlasTab.DIARIO },
+                    onOpenModules = { currentTab = AtlasTab.MODULOS }
+                )
                 AtlasTab.MODULOS -> ModulosCatalogScreen(viewModel)
                 AtlasTab.IA -> IaScreen(viewModel)
                 AtlasTab.LISTAS -> ModulosListasScreen(viewModel)
                 AtlasTab.AUDITORIA -> AuditoriaScreen(viewModel)
                 AtlasTab.DIARIO -> DiarioScreen(viewModel)
                 AtlasTab.SISTEMA -> SistemaScreen(viewModel)
+            }
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            sheetState = moreSheetState,
+            containerColor = ac.surface,
+            contentColor = ac.ink
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Más secciones",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ac.ink
+                    )
+                    AtlasPillLabel("Atlas Core v${BuildConfig.VERSION_NAME}", color = ac.accent, bgColor = ac.accentSoft)
+                }
+                MORE_SHEET_TABS.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { (tab, subtitle) ->
+                            val selected = currentTab == tab
+                            AtlasCard(
+                                modifier = Modifier.weight(1f),
+                                highlighted = selected,
+                                onClick = {
+                                    currentTab = tab
+                                    showMoreSheet = false
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = null,
+                                    tint = if (selected) ac.accent else ac.inkMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.ink,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -237,10 +408,52 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
 }
 
 @Composable
+private fun AtlasBottomNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ac = LocalAtlasColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .background(if (selected) ac.accentSoft else Color.Transparent, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) ac.accent else ac.inkMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) ac.accent else ac.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun GlobalSearchDialog(
     onDismiss: () -> Unit,
     onSelectTab: (AtlasTab) -> Unit
 ) {
+    val ac = LocalAtlasColors.current
     var query by remember { mutableStateOf("") }
     var selectedRisk by remember { mutableStateOf<RiskLevel?>(null) }
     val filtered = GLOBAL_SEARCH_CATALOG.filter { item ->
@@ -252,6 +465,9 @@ private fun GlobalSearchDialog(
     }
 
     AlertDialog(
+        containerColor = ac.surface,
+        titleContentColor = ac.ink,
+        textContentColor = ac.inkMuted,
         onDismissRequest = onDismiss,
         title = { Text("Buscar funciones") },
         text = {
@@ -270,31 +486,40 @@ private fun GlobalSearchDialog(
                     FilterChip(
                         selected = selectedRisk == null,
                         onClick = { selectedRisk = null },
-                        label = { Text("Todos") }
+                        label = { Text("Todos") },
+                        colors = atlasChipColors()
                     )
                     listOf(RiskLevel.SEGURO, RiskLevel.NORMAL, RiskLevel.AVANZADO, RiskLevel.RIESGO).forEach { r ->
                         FilterChip(
                             selected = selectedRisk == r,
                             onClick = { selectedRisk = r },
-                            label = { Text(r.label) }
+                            label = { Text(r.label) },
+                            colors = atlasChipColors()
                         )
                     }
                 }
                 LazyColumn(
-                    modifier = Modifier.height(220.dp),
+                    modifier = Modifier.height(230.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filtered) { item ->
-                        Card(
+                        Surface(
                             onClick = { onSelectTab(item.targetTab) },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            shape = RoundedCornerShape(12.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.border)
                         ) {
-                            Column(Modifier.padding(10.dp)) {
-                                Text(item.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(item.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                                 Text(
                                     "${item.targetTab.label} · ${item.risk.label} · ${item.description}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = ac.inkMuted
                                 )
                             }
                         }
@@ -303,23 +528,54 @@ private fun GlobalSearchDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cerrar") }
+            TextButton(onClick = onDismiss) { Text("Cerrar", color = ac.accent) }
         }
     )
 }
 
 @Composable
+private fun atlasChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = LocalAtlasColors.current.accentSoft,
+    selectedLabelColor = LocalAtlasColors.current.accent,
+    containerColor = LocalAtlasColors.current.surface2,
+    labelColor = LocalAtlasColors.current.inkMuted
+)
+
+@Composable
 private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
+    val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
     val sz by vm.shizukuStatus.collectAsState()
     val warnings by vm.startupWarnings.collectAsState()
+    val journal by vm.journal.collectAsState()
     val context = LocalContext.current
     var revealDns by remember { mutableStateOf(false) }
+    var showAdbGuide by remember { mutableStateOf(false) }
 
-    val (healthScore, healthReason) = remember(snap) { AtlasDefaults.calculateHealthScore(snap) }
+    val report = remember(snap) { AtlasDefaults.calculateHealthReport(snap) }
     val dnsDisplay = if (revealDns) snap.privateDnsHost else DiagnosticSanitizer.maskPrivateDnsHost(snap.privateDnsHost)
     val canRevealDns = !DiagnosticSanitizer.isSystemDnsLabel(snap.privateDnsHost)
+
+    val tempZoneColor = when {
+        snap.tempCelsius >= 42f -> ac.danger
+        snap.tempCelsius > 38f -> ac.warn
+        else -> ac.ok
+    }
+
+    val ramPct = if (snap.ramTotalMb > 0) ((snap.ramUsedMb * 100) / snap.ramTotalMb).toInt() else 0
+    val diskPct = if (snap.storageTotalGb > 0) ((snap.storageUsedGb * 100) / snap.storageTotalGb).toInt() else 0
+
+    val novedades = remember {
+        listOf(
+            Triple("10 Módulos", "Contrato SHA-256 deduplicado", AtlasTab.MODULOS),
+            Triple("Optimizar", "Escalas y reglas 120 s", AtlasTab.OPTIMIZAR),
+            Triple("Tendencias IA", "Análisis local y votos", AtlasTab.IA),
+            Triple("Deshacer todo", "Rollback en Diario", AtlasTab.DIARIO),
+            Triple("HUD Juegos", "Temp, RAM y cronómetro", AtlasTab.JUEGOS),
+            Triple("Sistema y temas", "Carbon, día/noche y QR", AtlasTab.SISTEMA)
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -327,117 +583,293 @@ private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Spacer(Modifier.height(4.dp)) }
+        item { Spacer(Modifier.height(2.dp)) }
 
+        // 1. Hero Salud card matching InicioView.tsx
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tu equipo, en su mejor punto.", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Salud real del equipo", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text("$healthScore/100", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    LinearProgressIndicator(
-                        progress = { healthScore / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(healthReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    HorizontalDivider()
-                    Text(
-                        "Batería: ${snap.batteryPct}% (${if (snap.charging) "Cargando" else "En descarga"}) · " +
-                            "Temp: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C (${snap.thermalStatusLabel})",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        "RAM: ${snap.ramUsedMb}/${snap.ramTotalMb} MB · Disco: ${snap.storageUsedGb}/${snap.storageTotalGb} GB",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        "Pantalla: ${snap.densityDpi} dpi · ${snap.refreshRateHz.toInt()} Hz · Red: ${snap.networkTransport}${if (snap.vpnActive) " (VPN)" else ""}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "Animaciones reales: w=${snap.windowAnimationScale}x · t=${snap.transitionAnimationScale}x · a=${snap.animatorDurationScale}x",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HealthScoreRing(score = report.score, sizeDp = 108.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            "DNS privado: $dnsDisplay",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f)
+                            text = "Tu equipo, en su mejor punto.",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ac.accent
                         )
-                        if (canRevealDns) {
-                            TextButton(onClick = { revealDns = !revealDns }) {
-                                Text(if (revealDns) "Ocultar" else "Ver")
-                            }
-                        }
-                    }
-                    Text(
-                        "Privilegio: ${
-                            when (snap.privilegeMode) {
-                                PrivilegeMode.SHIZUKU_UID2000 -> "Shizuku UID ${sz.uid} (autorizado)"
-                                PrivilegeMode.WRITE_SECURE_SETTINGS -> "WRITE_SECURE_SETTINGS"
-                                PrivilegeMode.AXMANAGER_UID2000 -> "AxManager UID 2000"
-                                PrivilegeMode.READ_ONLY_NO_SHIZUKU -> "Sin Shizuku (solo lectura UID 2000)"
-                            }
-                        } · Perfil activo: ${state.activeProfileId}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    state.lastTodoListoMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = "Salud del equipo",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ac.ink
+                        )
+                        Text(
+                            text = report.explanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted
+                        )
                     }
                 }
+                HorizontalDivider(color = ac.border)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { vm.runTodoListo() },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Todo listo", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { onNavigate(AtlasTab.DIARIO) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Ver diario (${journal.size})", color = ac.ink, maxLines = 1)
+                    }
+                }
+                state.lastTodoListoMessage?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                }
+            }
+        }
+
+        // 2. Deducciones explicadas
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Deducciones explicadas",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ac.ink
+                    )
+                    AtlasPillLabel(
+                        text = if (report.deductions.isEmpty()) "Sin penalizaciones" else "${report.deductions.size} activas",
+                        color = if (report.deductions.isEmpty()) ac.ok else ac.warn,
+                        bgColor = if (report.deductions.isEmpty()) ac.okSoft else ac.warnSoft
+                    )
+                }
+                if (report.deductions.isEmpty()) {
+                    Text(
+                        "No hay alertas térmicas, de memoria, almacenamiento ni privilegios ahora mismo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                } else {
+                    report.deductions.forEach { d ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
+                                Text(d.fixHint, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                            }
+                            AtlasPillLabel("${d.points} pts", color = ac.warn, bgColor = ac.warnSoft)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. 2x2 Hardware Metrics Grid (100% real data)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AtlasMetricTile(
+                        label = "Batería",
+                        value = "${snap.batteryPct}%",
+                        subtext = if (snap.charging) "Cargando" else "En descarga",
+                        icon = if (snap.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
+                        subtextColor = if (snap.batteryPct <= 20 && !snap.charging) ac.warn else ac.ok,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AtlasMetricTile(
+                        label = "Temperatura",
+                        value = "${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C",
+                        subtext = snap.thermalStatusLabel,
+                        icon = Icons.Rounded.Thermostat,
+                        subtextColor = tempZoneColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AtlasMetricTile(
+                        label = "RAM · Disco",
+                        value = "$ramPct% RAM",
+                        subtext = "${snap.ramUsedMb}/${snap.ramTotalMb} MB · $diskPct% disco",
+                        icon = Icons.Rounded.Memory,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AtlasMetricTile(
+                        label = "Red y DNS privado",
+                        value = snap.networkTransport + if (snap.vpnActive) " · VPN" else "",
+                        subtext = dnsDisplay,
+                        icon = Icons.Rounded.Wifi,
+                        modifier = Modifier.weight(1f),
+                        action = if (canRevealDns) {
+                            {
+                                Text(
+                                    text = if (revealDns) "Ocultar" else "Ver",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { revealDns = !revealDns }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else null
+                    )
+                }
+            }
+        }
+
+        // Real Display & Animation readout strip
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Animaciones reales · ${snap.densityDpi} dpi · ${snap.refreshRateHz.toInt()} Hz",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Actualizar lectura",
+                        tint = ac.accent,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { vm.refreshDevice() }
+                    )
+                }
+                Text(
+                    text = "w=${snap.windowAnimationScale}x · t=${snap.transitionAnimationScale}x · a=${snap.animatorDurationScale}x",
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = ac.ink
+                )
             }
         }
 
         if (warnings.isNotEmpty()) {
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Avisos de lectura segura", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        warnings.forEach { w -> Text(w, style = MaterialTheme.typography.bodySmall) }
-                    }
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Avisos de lectura segura", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ac.warn)
+                    warnings.forEach { w -> Text("• $w", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted) }
                 }
             }
         }
 
+        // 4. Privilegios y conexión (Shizuku / AxManager / Sin Shizuku + ADB inalámbrico)
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shizuku / AxManager y ADB inalámbrico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Shizuku instalado: ${if (snap.shizukuInstalled) "Sí" else "No"} · AxManager: ${if (snap.axManagerInstalled) "Sí" else "No"} · " +
-                            "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"}",
-                        style = MaterialTheme.typography.bodySmall
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Privilegios y conexión",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ac.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val modes = listOf(
+                        Triple("Shizuku", snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000, ac.accent),
+                        Triple("AxManager", snap.privilegeMode == PrivilegeMode.AXMANAGER_UID2000, ac.accent),
+                        Triple("Sin Shizuku", snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU, ac.warn)
                     )
-                    if (sz.binderAlive && !sz.permissionGranted) {
-                        Button(onClick = { vm.requestShizukuAuthorization() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Autorizar en Shizuku")
+                    modes.forEach { (label, active, color) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (active) ac.accentSoft else ac.surface2, RoundedCornerShape(10.dp))
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) color else ac.inkMuted,
+                                maxLines = 1
+                            )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
+                }
+                Text(
+                    "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"} · Shizuku instalado: ${if (snap.shizukuInstalled) "Sí" else "No"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                if (sz.binderAlive && !sz.permissionGranted) {
+                    Button(
+                        onClick = { vm.requestShizukuAuthorization() },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Autorizar en Shizuku", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api")))
                             }
-                        }) { Text("Play Store") }
-                        OutlinedButton(onClick = {
+                        }
+                    ) { Text("Play Store", color = ac.ink, fontSize = 11.sp, maxLines = 1) }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases")))
                             }
-                        }) { Text("GitHub") }
-                        OutlinedButton(onClick = {
+                        }
+                    ) { Text("GitHub", color = ac.ink, fontSize = 11.sp, maxLines = 1) }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        onClick = {
                             val share = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Diagnóstico redactado")
@@ -446,49 +878,199 @@ private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
                             runCatching {
                                 context.startActivity(Intent.createChooser(share, "Exportar diagnóstico redactado"))
                             }
-                        }) { Text("Diagnóstico") }
+                        }
+                    ) { Text("Diagnóstico", color = ac.ink, fontSize = 11.sp, maxLines = 1) }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showAdbGuide = !showAdbGuide }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Guía ADB inalámbrico", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ac.accent)
+                    Icon(
+                        if (showAdbGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = ac.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (showAdbGuide) {
+                    Text(
+                        "1. Activa Opciones de desarrollador y Depuración inalámbrica.\n" +
+                            "2. Abre Shizuku → Emparejamiento → introduce el código de 6 dígitos.\n" +
+                            "3. Pulsa Iniciar en Shizuku y vuelve a Atlas Core para autorizar API_V23.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                }
+            }
+        }
+
+        // 5. Guardas térmicas (3 zonas)
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Guardas térmicas",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ac.ink
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isNormal = snap.tempCelsius <= 38f
+                    val isCaution = snap.tempCelsius > 38f && snap.tempCelsius < 42f
+                    val isCritical = snap.tempCelsius >= 42f
+                    listOf(
+                        Triple("Normal", "≤38 °C", Triple(isNormal, ac.ok, ac.okSoft)),
+                        Triple("Precaución", "39–41 °C", Triple(isCaution, ac.warn, ac.warnSoft)),
+                        Triple("Crítico", "≥42 °C", Triple(isCritical, ac.danger, ac.dangerSoft))
+                    ).forEach { (title, range, style) ->
+                        val (active, fg, bg) = style
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) bg else ac.surface2,
+                            border = BorderStroke(1.dp, if (active) fg else ac.border)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) fg else ac.inkMuted, maxLines = 1)
+                                Text(range, fontSize = 11.sp, color = ac.inkMuted, fontFamily = FontFamily.Monospace)
+                            }
+                        }
                     }
                 }
             }
         }
 
+        // 6. Perfiles para cada situación (2-column grid, 11 profiles)
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Compatibilidad OEM: ${vm.oemProfile.vendor} (${vm.oemProfile.skin})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text("Shizuku: ${vm.oemProfile.shizukuStability}", style = MaterialTheme.typography.bodySmall)
-                    Text("Límites honestos: ${vm.oemProfile.readOnlyCaveats}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(vm.oemProfile.recommendedNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Perfiles para cada situación",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ac.ink
+                )
+                AtlasPillLabel("${AtlasDefaults.builtInProfiles.size} modos", color = ac.accent, bgColor = ac.accentSoft)
+            }
+        }
+        items(AtlasDefaults.builtInProfiles.chunked(2)) { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { profile ->
+                    val active = state.activeProfileId == profile.id
+                    AtlasCard(
+                        modifier = Modifier.weight(1f),
+                        highlighted = active,
+                        onClick = { vm.applyProfile(profile.id) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = profile.name,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AtlasPillLabel(
+                                text = if (active) "Activo" else "${profile.animationScale.value}x",
+                                color = if (active) ac.accent else ac.inkMuted,
+                                bgColor = if (active) ac.accentSoft else ac.surface2
+                            )
+                        }
+                        Text(
+                            text = profile.description,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (state.savedExitAnimationScale != null) {
+            item {
+                OutlinedButton(
+                    onClick = { vm.exitProfileAndRestore() },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Salir de perfil y restaurar (${state.savedExitAnimationScale}x)", color = ac.accent)
                 }
             }
         }
 
+        // 7. Compatibilidad OEM honesta
         item {
-            Text("Novedades v2.4.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { onNavigate(AtlasTab.MODULOS) }) { Text("10 Módulos") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.OPTIMIZAR) }) { Text("Privacidad/Rend.") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.IA) }) { Text("Tendencias IA") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.DIARIO) }) { Text("Deshacer todo") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.JUEGOS) }) { Text("HUD Juegos") }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Compatibilidad OEM: ${vm.oemProfile.vendor} (${vm.oemProfile.skin})",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ac.ink
+                )
+                Text("Shizuku: ${vm.oemProfile.shizukuStability}", style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                Text("Límites honestos: ${vm.oemProfile.readOnlyCaveats}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text(vm.oemProfile.recommendedNote, style = MaterialTheme.typography.labelSmall, color = ac.accent)
             }
         }
 
+        // 8. Novedades y accesos directos (2-column grid)
         item {
-            Text("Accesos rápidos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { onNavigate(AtlasTab.OPTIMIZAR) }, modifier = Modifier.weight(1f)) { Text("Optimizar") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.JUEGOS) }, modifier = Modifier.weight(1f)) { Text("Juegos") }
-                OutlinedButton(onClick = { onNavigate(AtlasTab.IA) }, modifier = Modifier.weight(1f)) { Text("IA local") }
+            Text(
+                "Novedades y accesos directos",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ac.ink
+            )
+        }
+        items(novedades.chunked(2)) { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { (title, desc, target) ->
+                    AtlasCard(
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(target) }
+                    ) {
+                        Text(title, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
+                        Text(desc, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
-        item { Spacer(Modifier.height(84.dp)) }
+        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
 private fun OptimizarScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
+    val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
@@ -499,7 +1081,7 @@ private fun OptimizarScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Spacer(Modifier.height(4.dp)) }
+        item { Spacer(Modifier.height(2.dp)) }
 
         item {
             FeatureCard(
@@ -525,10 +1107,11 @@ private fun OptimizarScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                         AnimationScale.entries.forEach { scale ->
                             OutlinedButton(
                                 enabled = canWrite,
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = { vm.applyAnimationScale(scale) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("${scale.value}x", maxLines = 1)
+                                Text("${scale.value}x", maxLines = 1, color = ac.ink)
                             }
                         }
                     }
@@ -537,74 +1120,91 @@ private fun OptimizarScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         }
 
         item {
-            Text("Perfiles completos (restauración exacta)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Perfiles completos (restauración exacta)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
         items(AtlasDefaults.builtInProfiles) { profile ->
             val active = state.activeProfileId == profile.id
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                ),
+            AtlasCard(
+                modifier = Modifier.fillMaxWidth(),
+                highlighted = active,
                 onClick = { vm.applyProfile(profile.id) }
             ) {
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(profile.name, fontWeight = FontWeight.SemiBold)
-                        Text("${profile.description} · Hz: ${profile.targetHzLabel}", style = MaterialTheme.typography.bodySmall)
+                        Text(profile.name, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text("${profile.description} · Hz: ${profile.targetHzLabel}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
-                    Text(if (active) "Activo" else "${profile.animationScale.value}x", fontFamily = FontFamily.Monospace)
+                    AtlasPillLabel(
+                        text = if (active) "Activo" else "${profile.animationScale.value}x",
+                        color = if (active) ac.accent else ac.inkMuted,
+                        bgColor = if (active) ac.accentSoft else ac.surface2
+                    )
                 }
             }
         }
         if (state.savedExitAnimationScale != null) {
             item {
-                OutlinedButton(onClick = { vm.exitProfileAndRestore() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Salir de perfil y restaurar snapshot (${state.savedExitAnimationScale}x)")
+                OutlinedButton(
+                    onClick = { vm.exitProfileAndRestore() },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Salir de perfil y restaurar snapshot (${state.savedExitAnimationScale}x)", color = ac.accent)
                 }
             }
         }
 
         item {
-            HorizontalDivider()
+            HorizontalDivider(color = ac.border)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Automatización (histéresis 120 s)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (state.automationsPaused) "Pausa" else "Activa", style = MaterialTheme.typography.labelSmall)
-                    Switch(checked = !state.automationsPaused, onCheckedChange = { vm.toggleAutomationsPaused(!it) })
+                Text("Automatización (histéresis 120 s)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (state.automationsPaused) "Pausa" else "Activa", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    Switch(
+                        checked = !state.automationsPaused,
+                        colors = atlasSwitchColors(),
+                        onCheckedChange = { vm.toggleAutomationsPaused(!it) }
+                    )
                 }
             }
         }
         items(state.automationRules, key = { it.id }) { rule ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(rule.name, fontWeight = FontWeight.SemiBold)
-                            Text("${rule.trigger.label}: ${rule.threshold} → ${rule.actionSummary}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = rule.enabled, onCheckedChange = { vm.toggleAutomationRule(rule.id, it) })
+            AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = rule.enabled) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(rule.name, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text("${rule.trigger.label}: ${rule.threshold} → ${rule.actionSummary}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
-                    TextButton(onClick = { vm.testAutomationRule(rule) }) { Text("Probar condición actual") }
+                    Switch(checked = rule.enabled, colors = atlasSwitchColors(), onCheckedChange = { vm.toggleAutomationRule(rule.id, it) })
                 }
+                TextButton(onClick = { vm.testAutomationRule(rule) }) { Text("Probar condición actual", color = ac.accent) }
             }
         }
 
-        item { Spacer(Modifier.height(84.dp)) }
+        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
+private fun atlasSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LocalAtlasColors.current.accentInk,
+    checkedTrackColor = LocalAtlasColors.current.accent,
+    uncheckedThumbColor = LocalAtlasColors.current.inkMuted,
+    uncheckedTrackColor = LocalAtlasColors.current.surface2,
+    uncheckedBorderColor = LocalAtlasColors.current.borderStrong
+)
+
+@Composable
 private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
+    val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
     val snap by vm.snapshot.collectAsState()
     val apps by vm.auditedApps.collectAsState()
@@ -621,11 +1221,11 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Spacer(Modifier.height(4.dp))
-            Text("Biblioteca y GameManager", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text("Biblioteca y GameManager", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -633,19 +1233,6 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.ejemplo.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(onClick = {
-                        vm.addCustomGame(newGameName, newGamePkg)
-                        newGameName = ""; newGamePkg = ""
-                    }) { Text("Añadir") }
-                }
-            }
         }
         item {
             var hudRunning by remember { mutableStateOf(false) }
@@ -656,19 +1243,44 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                     hudSeconds += 1
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("HUD real de sesión (sin simulación)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Temp: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C · Bat: ${snap.batteryPct}% · RAM: ${snap.ramUsedMb}/${snap.ramTotalMb} MB · Cronómetro: ${hudSeconds / 60}:${"%02d".format(hudSeconds % 60)}",
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { hudRunning = !hudRunning }) { Text(if (hudRunning) "Pausar" else "Iniciar") }
-                        TextButton(onClick = { hudRunning = false; hudSeconds = 0 }) { Text("Reiniciar") }
-                    }
+            AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = hudRunning) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("HUD real de sesión", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
+                    AtlasPillLabel("${hudSeconds / 60}:${"%02d".format(hudSeconds % 60)}", color = ac.accent, bgColor = ac.accentSoft)
                 }
+                Text(
+                    "Temp: ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C · Bat: ${snap.batteryPct}% · RAM: ${snap.ramUsedMb}/${snap.ramTotalMb} MB",
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.ink
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { hudRunning = !hudRunning },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
+                    ) { Text(if (hudRunning) "Pausar" else "Iniciar") }
+                    TextButton(onClick = { hudRunning = false; hudSeconds = 0 }) { Text("Reiniciar", color = ac.inkMuted) }
+                }
+            }
+        }
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
+                OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.ejemplo.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.addCustomGame(newGameName, newGamePkg)
+                        newGameName = ""; newGamePkg = ""
+                    }
+                ) { Text("Añadir juego") }
             }
         }
         items(filteredGames, key = { it.packageName }) { game ->
@@ -692,8 +1304,8 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 enabled = canWrite,
                 extraContent = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(enabled = canWrite, onClick = { vm.applyGameMode(game, "battery") }) { Text("Ahorro") }
-                        OutlinedButton(enabled = canWrite, onClick = { vm.compileGameArt(game) }) { Text("ART") }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { vm.applyGameMode(game, "battery") }) { Text("Ahorro", color = ac.ink) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", color = ac.ink) }
                     }
                 }
             )
@@ -701,26 +1313,33 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         val detectedGames = apps.filter { it.isLikelyGame }
         if (detectedGames.isNotEmpty()) {
             item {
-                Text("Detectados en este dispositivo (CATEGORY_GAME)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Detectados en este dispositivo (CATEGORY_GAME)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             }
             items(detectedGames, key = { it.packageName }) { app ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(app.label, fontWeight = FontWeight.SemiBold)
-                            Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                            Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                         }
-                        OutlinedButton(onClick = { vm.addCustomGame(app.label, app.packageName) }) { Text("Añadir") }
+                        OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.addCustomGame(app.label, app.packageName) }) {
+                            Text("Añadir", color = ac.accent)
+                        }
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
+        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
-private fun HerramientasScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
+private fun HerramientasScreen(
+    vm: AtlasViewModel,
+    onOpenJournal: () -> Unit,
+    onOpenModules: () -> Unit
+) {
+    val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
     val bench by vm.benchmarkReport.collectAsState()
@@ -733,7 +1352,10 @@ private fun HerramientasScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { Spacer(Modifier.height(4.dp)) }
+        item {
+            Spacer(Modifier.height(2.dp))
+            Text("Herramientas del sistema", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+        }
 
         item {
             FeatureCard(
@@ -894,58 +1516,57 @@ private fun HerramientasScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         }
 
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Laboratorio CPU / IO (medición real)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        bench?.summary ?: "Pulsa Ejecutar para medir rendimiento real en JVM y caché privada.",
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Button(onClick = { vm.runMicroBenchmark() }) { Text("Ejecutar benchmark") }
-                }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Laboratorio CPU / IO (medición real)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text(
+                    bench?.summary ?: "Pulsa Ejecutar para medir rendimiento real en JVM y caché privada.",
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Button(
+                    onClick = { vm.runMicroBenchmark() },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
+                ) { Text("Ejecutar benchmark") }
             }
         }
 
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Sensores hardware reales (${sensors.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (sensors.isEmpty()) {
-                        Text("No expuestos por el dispositivo.", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        sensors.forEach { s ->
-                            Text("• $s", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                        }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Sensores hardware reales (${sensors.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                if (sensors.isEmpty()) {
+                    Text("No expuestos por el dispositivo.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                } else {
+                    sensors.forEach { s ->
+                        Text("• $s", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
                     }
                 }
             }
         }
 
         item {
-            Text("Módulos declarativos (${AtlasDefaults.declarativeModules.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        items(AtlasDefaults.declarativeModules) { mod ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${mod.title} · v${mod.version}", fontWeight = FontWeight.SemiBold)
-                    Text("${mod.id} · ${mod.sha256Hint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-                    if (mod.experimental || mod.note.isNotEmpty()) {
-                        Text(
-                            mod.note.ifEmpty { "Experimental / solo lectura" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            AtlasCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenModules) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Catálogo de módulos declarativos", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text("Consulta los 10 contratos SHA-256 deduplicados en la pestaña Módulos.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
+                    AtlasPillLabel("Abrir", color = ac.accent, bgColor = ac.accentSoft)
                 }
             }
+            Spacer(Modifier.height(20.dp))
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun IaScreen(vm: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
     val insight by vm.aiInsight.collectAsState()
     var input by remember { mutableStateOf("") }
@@ -954,36 +1575,34 @@ private fun IaScreen(vm: AtlasViewModel) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Spacer(Modifier.height(4.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("IA neuronal local (sin API key)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    insight?.let {
-                        Text("Índice local: ${it.score}/100 · Perfil sugerido: «${it.recommendedProfileId}»", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                        Text(it.reason, style = MaterialTheme.typography.bodySmall)
-                        Text("Tendencias: ${it.trendSummary}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                        if (!it.heavyInferenceAllowed) {
-                            Text("Guarda térmica: inferencia local pesada en pausa (>38 °C).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        if (it.anomalyDetected) {
-                            Text("Anomalía detectada: revisa temperatura, RAM, drenaje o disco.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
+            Spacer(Modifier.height(2.dp))
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("IA neuronal local (sin API key)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                insight?.let {
+                    Text("Índice local: ${it.score}/100 · Perfil sugerido: «${it.recommendedProfileId}»", fontWeight = FontWeight.Medium, color = ac.accent)
+                    Text(it.reason, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("Tendencias: ${it.trendSummary}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = ac.ink)
+                    if (!it.heavyInferenceAllowed) {
+                        Text("Guarda térmica: inferencia local pesada en pausa (>38 °C).", style = MaterialTheme.typography.bodySmall, color = ac.danger)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { vm.recordAiHelpfulVote(true) }) { Text("Esto ayudó") }
-                        OutlinedButton(onClick = { vm.recordAiHelpfulVote(false) }) { Text("No ayudó") }
-                        TextButton(onClick = { vm.resetAiWeights() }) { Text("Borrar pesos") }
+                    if (it.anomalyDetected) {
+                        Text("Anomalía detectada: revisa temperatura, RAM, drenaje o disco.", style = MaterialTheme.typography.bodySmall, color = ac.warn)
                     }
-                    Text("Pesos locales: ${state.aiWeights.samplesSeen} muestras · 👍${state.aiWeights.helpfulVotes} 👎${state.aiWeights.unhelpfulVotes}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(true) }) { Text("Esto ayudó", color = ac.ink) }
+                    OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(false) }) { Text("No ayudó", color = ac.ink) }
+                    TextButton(onClick = { vm.resetAiWeights() }) { Text("Borrar pesos", color = ac.inkMuted) }
+                }
+                Text("Pesos locales: ${state.aiWeights.samplesSeen} muestras · +${state.aiWeights.helpfulVotes} / -${state.aiWeights.unhelpfulVotes}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
             }
         }
 
         item {
-            Text("Nivel de autonomía", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Nivel de autonomía", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -992,74 +1611,74 @@ private fun IaScreen(vm: AtlasViewModel) {
                     FilterChip(
                         selected = state.aiAutonomy == lvl,
                         onClick = { vm.setAiAutonomy(lvl) },
-                        label = { Text(lvl.label) }
+                        label = { Text(lvl.label) },
+                        colors = atlasChipColors()
                     )
                 }
             }
-            Text(state.aiAutonomy.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state.aiAutonomy.description, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
         }
 
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Chat persistente local", fontWeight = FontWeight.SemiBold)
-                    if (state.aiChatHistory.isEmpty()) {
-                        Text("Prueba escribir: «optimiza», «perfil jugar», «ahorro batería», «temperatura» o «shizuku».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        state.aiChatHistory.takeLast(8).forEach { msg ->
-                            Text(
-                                "${if (msg.role == "user") "Tú" else "Atlas IA"}: ${msg.text}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (msg.role == "user") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            label = { Text("Mensaje") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Chat persistente local", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                if (state.aiChatHistory.isEmpty()) {
+                    Text("Prueba escribir: «optimiza», «perfil jugar», «ahorro batería», «temperatura» o «shizuku».", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                } else {
+                    state.aiChatHistory.takeLast(8).forEach { msg ->
+                        Text(
+                            "${if (msg.role == "user") "Tú" else "Atlas IA"}: ${msg.text}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (msg.role == "user") ac.ink else ac.accent
                         )
-                        Button(onClick = {
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        label = { Text("Mensaje") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    Button(
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        onClick = {
                             vm.sendAiChat(input)
                             input = ""
-                        }) { Text("Enviar") }
-                    }
+                        }
+                    ) { Text("Enviar") }
                 }
             }
         }
 
         item {
-            Text("Runtimes locales opcionales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Runtimes locales opcionales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
         items(AtlasDefaults.optionalAiRuntimes) { rt ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${rt.name} (${if (rt.installed) "Integrado" else "Opcional"})", fontWeight = FontWeight.SemiBold)
-                    Text("${rt.sizeLabel} · ${rt.ramRequiredLabel} · Licencia: ${rt.license}", style = MaterialTheme.typography.bodySmall)
-                    Text(rt.sha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("${rt.name} (${if (rt.installed) "Integrado" else "Opcional"})", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("${rt.sizeLabel} · ${rt.ramRequiredLabel} · Licencia: ${rt.license}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text(rt.sha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("IA online opcional (3 pasos)", fontWeight = FontWeight.SemiBold)
-                    Text("1. Elegir proveedor: Gemini / Groq / OpenAI / compatible.", style = MaterialTheme.typography.bodySmall)
-                    Text("2. Guardar clave cifrada en Android Keystore (nunca en texto plano ni enviada sin confirmar).", style = MaterialTheme.typography.bodySmall)
-                    Text("3. Confirmación explícita antes de cada envío, sin datos personales.", style = MaterialTheme.typography.bodySmall)
-                    Text("Actual: ${state.onlineAiConfig.provider} · Confirmar siempre: ${if (state.onlineAiConfig.confirmBeforeEverySend) "Sí" else "No"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("IA online opcional (3 pasos)", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("1. Elegir proveedor: Gemini / Groq / OpenAI / compatible.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("2. Guardar clave cifrada en Android Keystore (nunca en texto plano ni enviada sin confirmar).", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("3. Confirmación explícita antes de cada envío, sin datos personales.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("Actual: ${state.onlineAiConfig.provider} · Confirmar siempre: ${if (state.onlineAiConfig.confirmBeforeEverySend) "Sí" else "No"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.accent)
             }
+            Spacer(Modifier.height(20.dp))
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun ModulosListasScreen(vm: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
     var subTab by remember { mutableIntStateOf(0) }
     var newPrefix by remember { mutableStateOf("settings put global") }
@@ -1071,15 +1690,15 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (subTab == 0) {
-                Button(onClick = { subTab = 0 }, modifier = Modifier.weight(1f)) { Text("Lista blanca") }
-                OutlinedButton(onClick = { subTab = 1 }, modifier = Modifier.weight(1f)) { Text("Lista negra") }
+                Button(onClick = { subTab = 0 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Lista blanca") }
+                OutlinedButton(onClick = { subTab = 1 }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Lista negra", color = ac.ink) }
             } else {
-                OutlinedButton(onClick = { subTab = 0 }, modifier = Modifier.weight(1f)) { Text("Lista blanca") }
-                Button(onClick = { subTab = 1 }, modifier = Modifier.weight(1f)) { Text("Lista negra") }
+                OutlinedButton(onClick = { subTab = 0 }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Lista blanca", color = ac.ink) }
+                Button(onClick = { subTab = 1 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text("Lista negra") }
             }
         }
 
@@ -1088,91 +1707,91 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    OutlinedTextField(value = newPrefix, onValueChange = { newPrefix = it }, label = { Text("Prefijo exacto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(value = newSub, onValueChange = { newSub = it }, label = { Text("Subcomando") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            if (newSub.isNotBlank()) {
-                                vm.addAllowlistRule(newPrefix, newSub, "validado")
-                                newSub = ""
-                            }
-                        }) { Text("Añadir regla") }
-                        OutlinedButton(onClick = { vm.restoreFactoryAllowlist() }) { Text("Fábrica") }
-                    }
-                }
-                items(state.allowlist, key = { it.id }) { rule ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${rule.prefix} ${rule.subcommand}".trim(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                Text("${rule.risk.label} · ${rule.allowedValues}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(checked = rule.enabled, onCheckedChange = { vm.toggleAllowlistRule(rule.id, it) })
+                    AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(value = newPrefix, onValueChange = { newPrefix = it }, label = { Text("Prefijo exacto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(value = newSub, onValueChange = { newSub = it }, label = { Text("Subcomando") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                                onClick = {
+                                    if (newSub.isNotBlank()) {
+                                        vm.addAllowlistRule(newPrefix, newSub, "validado")
+                                        newSub = ""
+                                    }
+                                }
+                            ) { Text("Añadir regla") }
+                            OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.restoreFactoryAllowlist() }) { Text("Fábrica", color = ac.ink) }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                items(state.allowlist, key = { it.id }) { rule ->
+                    AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = rule.enabled) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${rule.prefix} ${rule.subcommand}".trim(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                Text("${rule.risk.label} · ${rule.allowedValues}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                            }
+                            Switch(checked = rule.enabled, colors = atlasSwitchColors(), onCheckedChange = { vm.toggleAllowlistRule(rule.id, it) })
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(20.dp)) }
             }
         } else {
             LazyColumn(
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(state.blacklist, key = { it.id }) { entry ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(entry.target, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                                Text(entry.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(entry.target, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                Text(entry.reason, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                             }
                             if (entry.protected) {
-                                OutlinedButton(onClick = {
+                                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = {
                                     confirmChecked = false
                                     pendingUnlock = entry
-                                }) { Text("Desbloquear") }
+                                }) { Text("Desbloquear", color = ac.warn) }
                             } else {
-                                OutlinedButton(onClick = { vm.protectBlacklistEntry(entry.id) }) { Text("Proteger") }
+                                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.protectBlacklistEntry(entry.id) }) { Text("Proteger", color = ac.accent) }
                             }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                item { Spacer(Modifier.height(20.dp)) }
             }
         }
     }
 
     pendingUnlock?.let { target ->
         AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
             onDismissRequest = { pendingUnlock = null },
             title = { Text("Doble confirmación (Riesgo)") },
             text = {
                 Column {
-                    Text("Desbloquear «${target.target}» queda registrado en el estado local.")
+                    Text("Desbloquear «${target.target}» queda registrado en el estado local.", color = ac.ink)
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmChecked, onCheckedChange = { confirmChecked = it })
-                        Text("Entiendo el riesgo y deseo desbloquearlo.")
+                        Text("Entiendo el riesgo y deseo desbloquearlo.", color = ac.ink)
                     }
                 }
             },
             confirmButton = {
                 Button(
                     enabled = confirmChecked,
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                     onClick = {
                         vm.unlockBlacklistEntry(target)
                         pendingUnlock = null
@@ -1180,7 +1799,7 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                 ) { Text("Confirmar") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingUnlock = null }) { Text("Cancelar") }
+                TextButton(onClick = { pendingUnlock = null }) { Text("Cancelar", color = ac.inkMuted) }
             }
         )
     }
@@ -1188,6 +1807,7 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
 
 @Composable
 private fun AuditoriaScreen(vm: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     val apps by vm.auditedApps.collectAsState()
     var filter by remember { mutableStateOf("") }
     val filtered = apps.filter {
@@ -1197,105 +1817,123 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
     LazyColumn(
         Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("Auditoría real de paquetes (PackageManager)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Permisos sensibles y BOOT_COMPLETED reales sin permisos invasivos.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(4.dp))
+            Text("Auditoría real de paquetes (PackageManager)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Permisos sensibles y BOOT_COMPLETED reales sin permisos invasivos.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("Filtrar app o paquete") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         }
         items(filtered, key = { it.packageName }) { app ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(app.label + if (app.isLikelyGame) " [Juego]" else "", fontWeight = FontWeight.SemiBold)
-                    Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "Permisos sensibles: ${app.requestedDangerousCount} · BOOT_COMPLETED: ${if (app.hasBootCompleted) "Sí" else "No"}" +
-                            if (app.criticalExcluded) " · Excluida por seguridad" else "",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+                    if (app.isLikelyGame) AtlasPillLabel("Juego", color = ac.accent, bgColor = ac.accentSoft)
                 }
+                Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text(
+                    "Permisos sensibles: ${app.requestedDangerousCount} · BOOT_COMPLETED: ${if (app.hasBootCompleted) "Sí" else "No"}" +
+                        if (app.criticalExcluded) " · Excluida por seguridad" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
             }
         }
+        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
 private fun DiarioScreen(vm: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     val entries by vm.journal.collectAsState()
     var decryptedPreview by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
+            Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Diario Keystore AES-256-GCM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedButton(onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar SHA-256") }
+                Text("Diario Keystore AES-256-GCM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar SHA-256", color = ac.accent) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último") }
-                OutlinedButton(onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo") }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último", color = ac.ink) }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo", color = ac.ink) }
             }
             decryptedPreview?.let {
-                Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                }
             }
         }
 
         if (entries.isEmpty()) {
             item {
-                Text(
-                    "Sin transacciones aún. Ejecuta un ajuste P-S-E-V-J para crear la primera entrada cifrada.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Sin transacciones aún. Ejecuta un ajuste P-S-E-V-J para crear la primera entrada cifrada.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ac.inkMuted
+                    )
+                }
             }
         } else {
             items(entries, key = { it.id }) { entry ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("#${entry.seq} · ${entry.status.name} · ${entry.risk.label}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-                        Text(entry.action, fontWeight = FontWeight.SemiBold)
-                        Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                        if (entry.diagnosticDetail.isNotBlank()) {
-                            Text(
-                                "Causa / detalle: ${entry.diagnosticDetail}",
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (entry.status.name.contains("OK")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                            )
-                        }
-                        entry.steps.forEach { st ->
-                            Text("• [${st.phase}:${st.status}] ${st.detail}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("SHA-256: ${entry.hash.take(24)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { decryptedPreview = vm.decryptJournalPayload(entry) }) { Text("Descifrar") }
-                            if (entry.reversible && !entry.rolledBack) {
-                                TextButton(onClick = { vm.rollbackEntry(entry) }) { Text("Revertir") }
-                            }
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("#${entry.seq} · ${entry.risk.label}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        val isOk = entry.status.name.contains("OK")
+                        AtlasPillLabel(entry.status.name, color = if (isOk) ac.ok else ac.danger, bgColor = if (isOk) ac.okSoft else ac.dangerSoft)
+                    }
+                    Text(entry.action, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    if (entry.diagnosticDetail.isNotBlank()) {
+                        Text(
+                            "Causa / detalle: ${entry.diagnosticDetail}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (entry.status.name.contains("OK")) ac.accent else ac.danger
+                        )
+                    }
+                    entry.steps.forEach { st ->
+                        Text("• [${st.phase}:${st.status}] ${st.detail}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    }
+                    Text("SHA-256: ${entry.hash.take(24)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { decryptedPreview = vm.decryptJournalPayload(entry) }) { Text("Descifrar", color = ac.accent) }
+                        if (entry.reversible && !entry.rolledBack) {
+                            TextButton(onClick = { vm.rollbackEntry(entry) }) { Text("Revertir", color = ac.warn) }
                         }
                     }
                 }
             }
         }
+        item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
 @Composable
 private fun SistemaScreen(vm: AtlasViewModel) {
+    val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
     val context = LocalContext.current
     var themeName by remember { mutableStateOf("") }
@@ -1303,61 +1941,81 @@ private fun SistemaScreen(vm: AtlasViewModel) {
     LazyColumn(
         Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("Temas Material 3 Expressive (día / noche)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text("Temas Material 3 Expressive (día / noche)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = state.darkModeOverride == null, onClick = { vm.setDarkModeOverride(null) }, label = { Text("Auto tema") })
-                FilterChip(selected = state.darkModeOverride == false, onClick = { vm.setDarkModeOverride(false) }, label = { Text("Día") })
-                FilterChip(selected = state.darkModeOverride == true, onClick = { vm.setDarkModeOverride(true) }, label = { Text("Noche") })
+                FilterChip(selected = state.darkModeOverride == null, onClick = { vm.setDarkModeOverride(null) }, label = { Text("Auto tema") }, colors = atlasChipColors())
+                FilterChip(selected = state.darkModeOverride == false, onClick = { vm.setDarkModeOverride(false) }, label = { Text("Día") }, colors = atlasChipColors())
+                FilterChip(selected = state.darkModeOverride == true, onClick = { vm.setDarkModeOverride(true) }, label = { Text("Noche") }, colors = atlasChipColors())
             }
-            Text("Radio de esquinas: ${state.cornerRadiusDp} dp", style = MaterialTheme.typography.bodySmall)
-            Slider(value = state.cornerRadiusDp.toFloat(), onValueChange = { vm.setCornerRadius(it.toInt()) }, valueRange = 6f..28f)
-            Text("Escala de fuente: ${String.format(Locale.US, "%.2f", state.fontScale)}x", style = MaterialTheme.typography.bodySmall)
-            Slider(value = state.fontScale, onValueChange = { vm.setFontScale(it) }, valueRange = 0.85f..1.3f)
+            Text("Radio de esquinas: ${state.cornerRadiusDp} dp", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            Slider(
+                value = state.cornerRadiusDp.toFloat(),
+                onValueChange = { vm.setCornerRadius(it.toInt()) },
+                valueRange = 6f..28f,
+                colors = SliderDefaults.colors(thumbColor = ac.accent, activeTrackColor = ac.accent)
+            )
+            Text("Escala de fuente: ${String.format(Locale.US, "%.2f", state.fontScale)}x", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            Slider(
+                value = state.fontScale,
+                onValueChange = { vm.setFontScale(it) },
+                valueRange = 0.85f..1.3f,
+                colors = SliderDefaults.colors(thumbColor = ac.accent, activeTrackColor = ac.accent)
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = themeName, onValueChange = { themeName = it }, label = { Text("Guardar tema propio") }, modifier = Modifier.weight(1f), singleLine = true)
-                Button(onClick = { vm.saveCustomTheme(themeName); themeName = "" }) { Text("Guardar") }
+                Button(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = { vm.saveCustomTheme(themeName); themeName = "" }
+                ) { Text("Guardar") }
             }
         }
         items(ThemePreset.entries) { preset ->
             val selected = state.themePreset == preset
-            Card(
-                colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+            AtlasCard(
+                modifier = Modifier.fillMaxWidth(),
+                highlighted = selected,
                 onClick = { vm.setTheme(preset) }
             ) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(preset.displayName, fontWeight = FontWeight.Medium)
-                    Text(if (selected) "Activo" else if (preset.isDark) "Oscuro" else "Claro", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(preset.displayName, fontWeight = FontWeight.Medium, color = ac.ink)
+                    AtlasPillLabel(
+                        text = if (selected) "Activo" else if (preset.isDark) "Oscuro" else "Claro",
+                        color = if (selected) ac.accent else ac.inkMuted,
+                        bgColor = if (selected) ac.accentSoft else ac.surface2
+                    )
                 }
             }
         }
         if (state.customThemes.isNotEmpty()) {
-            item { Text("Temas propios guardados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+            item { Text("Temas propios guardados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink) }
             items(state.customThemes, key = { it.id }) { custom ->
-                Card(onClick = { vm.applyCustomTheme(custom) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(custom.name, fontWeight = FontWeight.SemiBold)
-                        Text("${custom.basePreset.displayName} · ${custom.cornerRadiusDp}dp", style = MaterialTheme.typography.bodySmall)
+                AtlasCard(modifier = Modifier.fillMaxWidth(), onClick = { vm.applyCustomTheme(custom) }) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(custom.name, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text("${custom.basePreset.displayName} · ${custom.cornerRadiusDp}dp", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
                 }
             }
         }
 
-        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
-            Text("Canales, respaldo y modo seguro", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Canales, respaldo y modo seguro", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 UpdateChannel.entries.forEach { ch ->
-                    FilterChip(selected = state.updateChannel == ch, onClick = { vm.setUpdateChannel(ch) }, label = { Text(ch.label) })
+                    FilterChip(selected = state.updateChannel == ch, onClick = { vm.setUpdateChannel(ch) }, label = { Text(ch.label) }, colors = atlasChipColors())
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Modo seguro (desactiva módulos experimentales)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Switch(checked = state.safeModeEnabled, onCheckedChange = { vm.setSafeMode(it) })
+                Text("Modo seguro (desactiva módulos experimentales)", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
+                Switch(checked = state.safeModeEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setSafeMode(it) })
             }
             var backupPwd by remember { mutableStateOf("") }
             var importRaw by remember { mutableStateOf("") }
@@ -1365,77 +2023,85 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             var verifiedRestoreJson by remember { mutableStateOf<String?>(null) }
             var qrPayloadText by remember { mutableStateOf("") }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Presupuesto de rendimiento en vivo", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(vm.getMemoryBudgetSummary(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Presupuesto de rendimiento en vivo", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text(vm.getMemoryBudgetSummary(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Respaldo automático programado", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Switch(checked = state.autoBackupEnabled, onCheckedChange = { vm.setAutoBackup(it) })
+                Text("Respaldo automático programado", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
+                Switch(checked = state.autoBackupEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setAutoBackup(it) })
             }
             OutlinedTextField(value = backupPwd, onValueChange = { backupPwd = it }, label = { Text("Contraseña respaldo AES-GCM (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedButton(onClick = {
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo v2.4")
-                    putExtra(Intent.EXTRA_TEXT, vm.exportEncryptedBackup(backupPwd))
-                }
-                runCatching { context.startActivity(Intent.createChooser(share, "Exportar respaldo")) }
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (backupPwd.isBlank()) "Exportar respaldo JSON" else "Exportar respaldo cifrado AES-256-GCM")
+            OutlinedButton(
+                shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo v${BuildConfig.VERSION_NAME}")
+                        putExtra(Intent.EXTRA_TEXT, vm.exportEncryptedBackup(backupPwd))
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(share, "Exportar respaldo")) }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (backupPwd.isBlank()) "Exportar respaldo JSON" else "Exportar respaldo cifrado AES-256-GCM", color = ac.accent)
             }
             OutlinedTextField(value = importRaw, onValueChange = { importRaw = it }, label = { Text("Pegar respaldo para vista previa") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = {
                     val p = vm.previewBackup(importRaw, backupPwd)
                     previewSummary = p.summary
                     verifiedRestoreJson = if (p.valid) p.payloadJson else null
-                }) { Text("Vista previa") }
-                Button(enabled = verifiedRestoreJson != null, onClick = {
-                    verifiedRestoreJson?.let { vm.restoreFromBackupJson(it) }
-                    previewSummary = null; verifiedRestoreJson = null; importRaw = ""
-                }) { Text("Restaurar") }
+                }) { Text("Vista previa", color = ac.ink) }
+                Button(
+                    enabled = verifiedRestoreJson != null,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        verifiedRestoreJson?.let { vm.restoreFromBackupJson(it) }
+                        previewSummary = null; verifiedRestoreJson = null; importRaw = ""
+                    }
+                ) { Text("Restaurar") }
             }
-            previewSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+            previewSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ac.accent) }
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text("Tema propio por código QR (payload)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = ac.border)
+            Text("Tema propio por código QR (payload)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             OutlinedTextField(value = qrPayloadText, onValueChange = { qrPayloadText = it }, label = { Text("atlascore-theme://v1/…") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { qrPayloadText = vm.exportActiveThemeQrPayload() }) { Text("Generar QR") }
-                Button(onClick = { if (vm.importThemeQrPayload(qrPayloadText)) qrPayloadText = "" }) { Text("Importar QR") }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { qrPayloadText = vm.exportActiveThemeQrPayload() }) { Text("Generar QR", color = ac.ink) }
+                Button(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = { if (vm.importThemeQrPayload(qrPayloadText)) qrPayloadText = "" }
+                ) { Text("Importar QR") }
             }
         }
 
-        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
-            Text("Tabla de paridad Web / APK (v2.4.0)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV24) { row ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        items(AtlasDefaults.parityMatrixV25) { row ->
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             }
         }
 
-        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Créditos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Desarrollado por John · Price627-SAS", style = MaterialTheme.typography.bodyMedium)
-                    Text("Co-creado con Lilith — arquitectura, IA y diseño.", style = MaterialTheme.typography.bodyMedium)
-                    Text("«Tu equipo, en su mejor punto.»", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    Text("com.atlascore.android · v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Licencia OSS: Kotlin, Jetpack Compose, Material 3, DataStore, Shizuku API (Apache-2.0).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Créditos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Desarrollado por John · Price627-SAS", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Co-creado con Lilith — arquitectura, IA y diseño.", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("«Tu equipo, en su mejor punto.»", style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                Text("com.atlascore.android · v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("Licencia OSS: Kotlin, Jetpack Compose, Material 3, DataStore, Shizuku API (Apache-2.0).", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

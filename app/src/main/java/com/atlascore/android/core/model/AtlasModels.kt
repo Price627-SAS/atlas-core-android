@@ -324,7 +324,7 @@ data class DeviceSnapshot(
 
 @Serializable
 data class AtlasPersistedState(
-    val themePreset: ThemePreset = ThemePreset.SINFONIA,
+    val themePreset: ThemePreset = ThemePreset.CARBON,
     val darkModeOverride: Boolean? = null,
     val cornerRadiusDp: Int = 18,
     val fontScale: Float = 1.0f,
@@ -356,6 +356,18 @@ data class AtlasPersistedState(
     val lastTodoListoMessage: String? = null
 )
 
+data class HealthDeduction(
+    val label: String,
+    val fixHint: String,
+    val points: Int
+)
+
+data class HealthReport(
+    val score: Int,
+    val explanation: String,
+    val deductions: List<HealthDeduction>
+)
+
 data class ParityRow(
     val phase: String,
     val feature: String,
@@ -366,7 +378,7 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_4"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_5"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.1f) < 0.03f -> "ahorro"
@@ -375,33 +387,53 @@ object AtlasDefaults {
         else -> "equilibrado"
     }
 
-    fun calculateHealthScore(snap: DeviceSnapshot): Pair<Int, String> {
+    fun calculateHealthReport(snap: DeviceSnapshot): HealthReport {
         var score = 100
-        val reasons = mutableListOf<String>()
+        val deductions = mutableListOf<HealthDeduction>()
         if (snap.tempCelsius >= 42f) {
-            score -= 28; reasons += "Temperatura crítica"
+            score -= 28
+            deductions += HealthDeduction("Temperatura crítica (≥42 °C)", "Deja reposar el equipo; escrituras bloqueadas.", -28)
         } else if (snap.tempCelsius > 38f) {
-            score -= 12; reasons += "Temperatura elevada"
+            score -= 12
+            deductions += HealthDeduction("Temperatura elevada (39–41 °C)", "fstrim e inferencia pesada en pausa.", -12)
         }
         if (snap.batteryPct in 1..20 && !snap.charging) {
-            score -= 15; reasons += "Batería baja"
+            score -= 15
+            deductions += HealthDeduction("Batería baja (${snap.batteryPct}%)", "Activa perfil Ahorro o conecta el cargador.", -15)
         }
         if (snap.ramTotalMb > 0) {
             val ramRatio = snap.ramUsedMb.toFloat() / snap.ramTotalMb.toFloat()
-            if (ramRatio > 0.88f) { score -= 14; reasons += "RAM muy ocupada" }
-            else if (ramRatio > 0.78f) { score -= 6; reasons += "RAM moderada" }
+            if (ramRatio > 0.88f) {
+                score -= 14
+                deductions += HealthDeduction("RAM muy ocupada (${(ramRatio * 100).toInt()}%)", "Cierra apps pesadas en segundo plano.", -14)
+            } else if (ramRatio > 0.78f) {
+                score -= 6
+                deductions += HealthDeduction("RAM moderada (${(ramRatio * 100).toInt()}%)", "Monitorea apps con autostart.", -6)
+            }
         }
         if (snap.storageTotalGb > 0) {
             val diskRatio = snap.storageUsedGb.toFloat() / snap.storageTotalGb.toFloat()
-            if (diskRatio > 0.90f) { score -= 14; reasons += "Disco casi lleno" }
-            else if (diskRatio > 0.80f) { score -= 6; reasons += "Disco >80%" }
+            if (diskRatio > 0.90f) {
+                score -= 14
+                deductions += HealthDeduction("Almacenamiento casi lleno", "Libera espacio antes de ejecutar fstrim.", -14)
+            } else if (diskRatio > 0.80f) {
+                score -= 6
+                deductions += HealthDeduction("Almacenamiento >80%", "Revisa descargas o archivos grandes.", -6)
+            }
         }
         if (snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
-            score -= 5; reasons += "Solo lectura (sin Shizuku)"
+            score -= 5
+            deductions += HealthDeduction("Sin Shizuku autorizado", "Modo solo lectura UID 2000 activo.", -5)
         }
         val finalScore = score.coerceIn(0, 100)
-        val explanation = if (reasons.isEmpty()) "Equilibrio térmico, memoria y energía óptimos." else reasons.joinToString(" · ")
-        return finalScore to explanation
+        val explanation = if (deductions.isEmpty()) "Equilibrio térmico, memoria y energía óptimos."
+        else deductions.joinToString(" · ") { it.label }
+        return HealthReport(finalScore, explanation, deductions)
+    }
+
+    fun calculateHealthScore(snap: DeviceSnapshot): Pair<Int, String> {
+        val r = calculateHealthReport(snap)
+        return r.score to r.explanation
     }
 
     val factoryAllowlist = listOf(
@@ -575,19 +607,19 @@ object AtlasDefaults {
         )
     )
 
-    val parityMatrixV24 = listOf(
-        ParityRow("Adenda v2.4", "Sección propia Módulos (catálogo/instalados/updates/revocados)", "Módulos", "Espejo", "Real (Compose M3)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Accesos directos de Novedades en Inicio", "Inicio", "Espejo", "Real", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Perfiles Privacidad y Rendimiento (11 perfiles totales)", "Optimizar", "Real", "Real (DataStore)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Compatibilidad OEM honesta (Honor/Samsung/Xiaomi/Pixel/Moto)", "Inicio / Sistema", "N/A", "Real (OemCompatibility)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Guarda térmica inferencia pesada (39–41 °C)", "IA / ThermalGuard", "Real", "Real + JUnit", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Deshacer último cambio y Deshacer todo en Diario", "Diario", "Real", "Real (P-S-E-V-J)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Respaldo cifrado PBKDF2/AES-GCM + vista previa", "Sistema", "Web Crypto", "Real (BackupCrypto)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Exportar/importar tema propio por código QR payload", "Sistema", "Espejo", "Real (codec compacto)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "10 módulos declarativos con contrato AtlasModuleSpec", "Módulos", "Real", "Real (10 contratos)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Audio nativo real (NS/AEC/AGC + salidas activas)", "Módulos / Herramientas", "Vista previa", "Sonda real (experimental)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "IA con tendencia drenaje batería/disco + Esto ayudó/No ayudó", "IA", "Server Gemini", "Real (LocalAiEngine)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Juegos regionales + renderScale/FPS + HUD real + cronómetro", "Juegos", "Vista previa", "Real (RAM/Temp/Bat)", "No (validar v2.4.0)"),
-        ParityRow("Adenda v2.4", "Presupuesto de rendimiento medido en vivo", "Sistema", "N/A", "Real (JVM heap)", "No (validar v2.4.0)")
+    val parityMatrixV25 = listOf(
+        ParityRow("Paridad v2.5", "Sistema visual Carbon (#0E1113/#161B1F) + acento menta #34BFA4", "Global", "Referencia", "1:1 Compose", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Cabecera Atlas Core + AtlasMark + Buscar + Todo listo", "TopBar", "Referencia", "1:1 Compose", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Barra inferior 5 ítems: Inicio/Juegos/Herramientas/Módulos/Más", "BottomBar", "Referencia", "1:1 Compose + Sheet", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Hoja Más: Auditoría, Diario, IA, Sistema, Optimizar, Listas", "Más Sheet", "Referencia", "Real (ModalBottomSheet)", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Inicio: Salud ring + Deducciones + 2×2 métricas reales", "Inicio", "Referencia", "1:1 Compose + Canvas", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Privilegios y conexión + Guardas térmicas + Guía ADB", "Inicio", "Referencia", "Real (Shizuku UID 2000)", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Perfiles para cada situación en rejilla 2 columnas (11)", "Inicio", "Referencia", "Real (DataStore)", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Novedades y accesos directos en rejilla 2 columnas", "Inicio", "Referencia", "Real", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "10 módulos declarativos deduplicados + contrato SHA-256", "Módulos", "Referencia", "Real (distinctBy id)", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "DNS privado redactado por defecto + botón Ver/Ocultar", "Inicio / Diag.", "Referencia", "Real (maskPrivateDnsHost)", "Validar v2.5.0"),
+        ParityRow("Paridad v2.5", "Material 3 Expressive día/noche + Material You", "Sistema", "Referencia", "Real (7 temas)", "Validar v2.5.0")
     )
+
+    val parityMatrixV24 = parityMatrixV25
 }
