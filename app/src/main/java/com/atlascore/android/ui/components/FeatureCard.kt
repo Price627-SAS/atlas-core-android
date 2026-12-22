@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
@@ -38,9 +37,9 @@ import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.ui.theme.LocalAtlasColors
 
 /**
- * Universal FeatureCard contract for Atlas Core styled 1:1 with the web reference UI:
- * dark rounded surface (#161B1F), crisp 1dp border, mint accent (#34BFA4),
- * toggle switch, real/normal/optimal readouts, risk badge, Apply/Restore/Journal,
+ * Universal FeatureCard contract for Atlas Core v2.6.0:
+ * toggle switch, title, plain-Spanish description, real/normal/optimal readouts,
+ * risk badge, "Explícamelo" plain-language dialog, Apply/Restore/Journal,
  * and confirm/double-confirm dialogs for Avanzado/Experto/Riesgo.
  */
 @Composable
@@ -61,12 +60,14 @@ fun FeatureCard(
     onApply: () -> Unit,
     onRestore: (() -> Unit)? = null,
     onOpenJournal: (() -> Unit)? = null,
+    onExplain: (() -> String)? = null,
     enabled: Boolean = true,
     extraContent: @Composable (() -> Unit)? = null
 ) {
     val ac = LocalAtlasColors.current
     var showConfirmDialog by remember { mutableStateOf(false) }
     var doubleConfirmChecked by remember { mutableStateOf(false) }
+    var explainText by remember { mutableStateOf<String?>(null) }
 
     val (riskColor, riskBg) = when (risk) {
         RiskLevel.SEGURO -> ac.ok to ac.okSoft
@@ -162,7 +163,7 @@ fun FeatureCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Button(
@@ -196,12 +197,37 @@ fun FeatureCard(
                     Text("Restaurar", maxLines = 1, color = ac.ink)
                 }
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onExplain != null) {
+                TextButton(onClick = { explainText = onExplain() }) {
+                    Text("Explícamelo", maxLines = 1, color = ac.accent)
+                }
+            }
             if (onOpenJournal != null) {
                 TextButton(onClick = onOpenJournal) {
-                    Text("Diario", maxLines = 1, color = ac.accent)
+                    Text("Ver diario", maxLines = 1, color = ac.inkMuted)
                 }
             }
         }
+    }
+
+    explainText?.let { msg ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { explainText = null },
+            title = { Text("Explicación en lenguaje claro") },
+            text = { Text(msg, style = MaterialTheme.typography.bodySmall, color = ac.ink) },
+            confirmButton = {
+                TextButton(onClick = { explainText = null }) { Text("Entendido", color = ac.accent) }
+            }
+        )
     }
 
     if (showConfirmDialog) {

@@ -848,6 +848,18 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v2.6 Operativo', item: 'ProcessRunner (daemon stdout/stderr + waitFor + retry exitValue)', where: 'ShizukuBridge', web: 'N/A', android: 'Real + JUnit', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Migración automática a Carbon oscuro (#0E1113/#161B1F/#34BFA4)', where: 'Global', web: 'Referencia', android: 'Real (schemaVersion 26)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Auditoría con acciones por app (Standby, App Ops, Congelar)', where: 'Auditoría', web: 'Operativo', android: 'Real (P-S-E-V-J)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: '10 módulos con interruptor activar/desactivar + revocar', where: 'Módulos', web: 'Operativo', android: 'Real (distinctBy id)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'DNS por situación/perfil (10) con latencia TCP real medida', where: 'Herramientas', web: 'Espejo', android: 'Real (DoT 853)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Liberar RAM / Impulsar / Reiniciar Wi-Fi / Restablecer cortina', where: 'Herramientas', web: 'Espejo', android: 'Real (confirmación)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Gobernadores CPU/GPU/zRAM y renderer HWUI lectura honesta', where: 'Herramientas', web: 'Espejo', android: 'Sonda real (solo lectura)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Compatibilidad universal API 29–36 + ABIs + OEM/GPU', where: 'Sistema', web: 'Espejo', android: 'Real (OemCompatibility)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Selector de protocolo granular + modo Principiante/Avanzado', where: 'Tarjetas', web: 'Espejo', android: 'Real (DataStore)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Temas parejos: 4 oscuros + 4 claros + Material You', where: 'Sistema', web: 'Espejo', android: 'Real (día/noche)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Botón «Explícamelo» en lenguaje claro con IA local', where: 'Tarjetas / IA', web: 'Espejo', android: 'Real (sin API key)', realPhone: 'No (validar v2.6.0)' },
+  { phase: 'v2.6 Operativo', item: 'Idioma Es/En operable + respaldo AES-GCM + QR tema', where: 'Sistema', web: 'Espejo', android: 'Real (DataStore)', realPhone: 'No (validar v2.6.0)' },
   { phase: 'Paridad v2.5', item: 'Paleta Carbon (#0E1113/#161B1F) + acento menta #34BFA4 por defecto', where: 'Global', web: 'Referencia', android: '1:1 Compose', realPhone: 'No (validar v2.5.0)' },
   { phase: 'Paridad v2.5', item: 'Cabecera AtlasMark + Atlas Core + Buscar + Todo listo', where: 'TopBar', web: 'Referencia', android: '1:1 Compose', realPhone: 'No (validar v2.5.0)' },
   { phase: 'Paridad v2.5', item: 'Barra inferior fija 5 ítems + hoja Más (ModalBottomSheet)', where: 'BottomBar', web: 'Referencia', android: '1:1 Compose + Sheet', realPhone: 'No (validar v2.5.0)' },
@@ -870,6 +882,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.6.0', code: 2600, date: '2026-12-22', sha256: 'f62d8a4b...9e01', notes: 'Atlas Core v2.6.0 — Accionable y operativo: ProcessRunner concurrente (fix IllegalArgumentException: process hasn\'t exited en Shizuku UID 2000), migración a Carbon oscuro (schemaVersion 26), 10 perfiles DNS con latencia TCP DoT real, acciones por app en Auditoría, interruptores reales por módulo, Liberar RAM/Wi-Fi/Datos/SystemUI con confirmación, sonda CPU/GPU/zRAM/HWUI solo lectura, botón Explícamelo, modo Principiante/Avanzado, Es/En, 4 temas oscuros + 4 claros + Material You, matriz universal API 29–36/ABI/OEM/GPU, ProGuard R8 y tests JUnit V26OperationalTest.' },
   { channel: 'Beta' as const, version: '2.5.0', code: 2500, date: '2026-12-22', sha256: 'e52b1c9f...7d14', notes: 'Paridad visual 1:1 con la web de referencia en la app nativa: tema Carbon (#0E1113/#161B1F/#34BFA4) por defecto, cabecera con AtlasMark + Buscar + Todo listo, barra inferior fija de 5 ítems con hoja Más (ModalBottomSheet), Inicio con anillo Salud, Deducciones explicadas, rejilla 2×2 de métricas reales, Privilegios y conexión, Guardas térmicas, 11 perfiles en 2 columnas, Novedades en 2 columnas y 10 módulos deduplicados.' },
   { channel: 'Beta' as const, version: '2.4.0', code: 2400, date: '2026-12-22', sha256: 'd19c4a2e...88f0', notes: 'Adenda completa v2.4.0: pestaña propia Módulos con los 10 contratos v2.2 y sonda real de audio (NS/AEC/AGC), accesos Novedades, perfiles Privacidad y Rendimiento (11), matriz OEM honesta, guarda térmica inferencia pesada (39–41 °C), tendencias IA + Esto ayudó/No ayudó, Deshacer último/todo en Diario, respaldo PBKDF2/AES-GCM con vista previa, QR tema propio, HUD real de juegos y presupuesto JVM.' },
   { channel: 'Beta' as const, version: '2.3.0', code: 2300, date: '2026-12-22', sha256: 'b82f9d1e...41a7', notes: 'Fix ejecución Shizuku UID 2000 (3 claves + settings get global + exitCode/stdout/stderr en Diario), migración allowlist, DNS redactado por defecto, perfil coherente, FeatureCard universal, 9 pestañas, 9 perfiles, juegos, laboratorio CPU/IO, automatización e IA neuronal local.' },

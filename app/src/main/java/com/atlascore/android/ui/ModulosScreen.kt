@@ -20,6 +20,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -64,6 +66,7 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
         subTab = subTab,
         onSelectSubTab = { subTab = it },
         modules = modules,
+        enabledIds = state.enabledModuleIds,
         revokedIds = state.revokedModuleIds,
         sources = state.communitySources,
         newSourceUrl = newSourceUrl,
@@ -72,6 +75,7 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
             vm.addCommunitySource(newSourceUrl)
             newSourceUrl = ""
         },
+        onToggleEnabled = { id, enabled -> vm.toggleModuleEnabled(id, enabled) },
         onToggleRevoke = { id, revoke -> vm.toggleModuleRevoked(id, revoke) },
         audioSummary = "NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}",
         audioOutputs = audio.activeOutputs.joinToString(", ").ifEmpty { "Sin salidas detectadas" },
@@ -85,11 +89,13 @@ private fun LazyColumnModulos(
     subTab: Int,
     onSelectSubTab: (Int) -> Unit,
     modules: List<AtlasModuleSpec>,
+    enabledIds: Set<String>,
     revokedIds: Set<String>,
     sources: List<String>,
     newSourceUrl: String,
     onSourceChange: (String) -> Unit,
     onAddSource: () -> Unit,
+    onToggleEnabled: (String, Boolean) -> Unit,
     onToggleRevoke: (String, Boolean) -> Unit,
     audioSummary: String,
     audioOutputs: String,
@@ -113,7 +119,7 @@ private fun LazyColumnModulos(
                     color = ac.ink
                 )
                 Text(
-                    "Contrato SHA-256 sin código arbitrario ni shell libre. Catálogo deduplicado.",
+                    "Activa, desactiva o revoca cada contrato SHA-256. Sin código arbitrario ni shell libre.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
@@ -170,9 +176,10 @@ private fun LazyColumnModulos(
             items(modules.size, key = { modules[it].id }) { idx ->
                 val mod = modules[idx]
                 val isRevoked = mod.revoked || mod.id in revokedIds
+                val isEnabled = !isRevoked && mod.id in enabledIds
                 AtlasCard(
                     modifier = Modifier.fillMaxWidth(),
-                    highlighted = !isRevoked && mod.installed && !mod.experimental
+                    highlighted = isEnabled && !mod.experimental
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -193,12 +200,30 @@ private fun LazyColumnModulos(
                                 color = ac.inkMuted
                             )
                         }
+                        Switch(
+                            checked = isEnabled,
+                            enabled = !isRevoked,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ac.accentInk,
+                                checkedTrackColor = ac.accent,
+                                uncheckedThumbColor = ac.inkMuted,
+                                uncheckedTrackColor = ac.surface2,
+                                uncheckedBorderColor = ac.borderStrong
+                            ),
+                            onCheckedChange = { onToggleEnabled(mod.id, it) }
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (isRevoked) {
                             AtlasPillLabel("Revocado", color = ac.danger, bgColor = ac.dangerSoft)
-                        } else if (mod.experimental) {
-                            AtlasPillLabel("Experimental", color = ac.warn, bgColor = ac.warnSoft)
+                        } else if (isEnabled) {
+                            AtlasPillLabel("Activo", color = ac.ok, bgColor = ac.okSoft)
                         } else {
-                            AtlasPillLabel("Verificado", color = ac.ok, bgColor = ac.okSoft)
+                            AtlasPillLabel("Desactivado", color = ac.inkMuted, bgColor = ac.surface2)
+                        }
+                        if (mod.experimental) {
+                            AtlasPillLabel("Experimental", color = ac.warn, bgColor = ac.warnSoft)
                         }
                     }
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.atlascore.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2500
-        versionName = "2.5.0"
+        versionCode = 2600
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -36,7 +36,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

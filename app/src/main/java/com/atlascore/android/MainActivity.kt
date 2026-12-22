@@ -1,8 +1,10 @@
 package com.atlascore.android
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -33,12 +36,31 @@ import com.atlascore.android.ui.theme.AtlasTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0E1113")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#161B1F"))
+        )
         setContent {
             val vm: AtlasViewModel = viewModel()
             val persisted by vm.persistedState.collectAsState()
             val startupError by vm.startupError.collectAsState()
             val context = LocalContext.current
+            val useDark = persisted.darkModeOverride ?: persisted.themePreset.isDark
+
+            LaunchedEffect(useDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.parseColor("#0E1113"))
+                    } else {
+                        SystemBarStyle.light(AndroidColor.parseColor("#F4F6F3"), AndroidColor.parseColor("#141D18"))
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.parseColor("#161B1F"))
+                    } else {
+                        SystemBarStyle.light(AndroidColor.parseColor("#FFFFFF"), AndroidColor.parseColor("#141D18"))
+                    }
+                )
+            }
 
             AtlasTheme(
                 preset = persisted.themePreset,

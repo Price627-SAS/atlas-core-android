@@ -19,14 +19,55 @@ enum class PrivilegeMode { SHIZUKU_UID2000, AXMANAGER_UID2000, WRITE_SECURE_SETT
 
 @Serializable
 enum class ThemePreset(val displayName: String, val isDark: Boolean) {
+    CARBON("Carbon", true),
+    AMOLED("AMOLED", true),
+    BOSQUE("Bosque nocturno", true),
+    GRAFITO("Grafito", true),
     SINFONIA("Sinfonía Orgánica", false),
     CLARO("Auto claro expresivo", false),
-    CARBON("Carbon", true),
     LAB("Lab", false),
     CANDY("Candy", false),
-    MATERIAL_YOU("Material You", false),
-    AMOLED("AMOLED", true)
+    MATERIAL_YOU("Material You", false)
 }
+
+@Serializable
+enum class UxMode(val label: String) {
+    PRINCIPIANTE("Principiante"),
+    AVANZADO("Avanzado")
+}
+
+@Serializable
+enum class ProtocolMode(val label: String) {
+    SOLO_LECTURA("Solo lectura"),
+    SEGURO("Seguro"),
+    NORMAL("Normal"),
+    AVANZADO("Avanzado"),
+    RIESGO("Riesgo")
+}
+
+@Serializable
+enum class ExecutionMode(val label: String) {
+    MANUAL("Manual"),
+    AUTOMATICO("Automático"),
+    DISPARADOR("Disparador"),
+    IA_LOCAL("IA local")
+}
+
+@Serializable
+enum class ProtocolScope(val label: String) {
+    GLOBAL("Global"),
+    PERFIL("Perfil"),
+    JUEGO("Juego"),
+    APP("App")
+}
+
+@Serializable
+data class ProtocolConfig(
+    val mode: ProtocolMode = ProtocolMode.SEGURO,
+    val execution: ExecutionMode = ExecutionMode.MANUAL,
+    val scope: ProtocolScope = ProtocolScope.GLOBAL,
+    val paramPreset: String = "Óptimo"
+)
 
 @Serializable
 enum class AnimationScale(val value: String, val floatValue: Float) {
@@ -324,20 +365,32 @@ data class DeviceSnapshot(
 
 @Serializable
 data class AtlasPersistedState(
+    val schemaVersion: Int = 26,
     val themePreset: ThemePreset = ThemePreset.CARBON,
-    val darkModeOverride: Boolean? = null,
+    val darkModeOverride: Boolean? = true,
     val cornerRadiusDp: Int = 18,
     val fontScale: Float = 1.0f,
     val accentHex: String? = null,
     val customThemes: List<CustomThemeSpec> = emptyList(),
+    val uxMode: UxMode = UxMode.PRINCIPIANTE,
     val activeProfileId: String = "equilibrado",
     val savedExitAnimationScale: String? = null,
     val customProfiles: List<AtlasProfile> = emptyList(),
     val allowlist: List<AllowlistRule> = AtlasDefaults.factoryAllowlist,
     val blacklist: List<BlacklistEntry> = AtlasDefaults.factoryBlacklist,
     val enabledFeatureIds: Set<String> = emptySet(),
+    val enabledModuleIds: Set<String> = setOf(
+        "atlas.animation_scale_override",
+        "atlas.telemetry_touch_storage_suite",
+        "atlas.autostart_boot_audit",
+        "atlas.trigger_engine",
+        "atlas.doze_wakelock_control",
+        "atlas.permission_sensor_audit"
+    ),
     val favoriteFeatureIds: Set<String> = setOf("feat.anim_scales", "feat.wifi_throttle", "feat.fstrim"),
     val recentFeatureIds: List<String> = emptyList(),
+    val selectedDnsProfileId: String = "auto",
+    val protocolConfigs: Map<String, ProtocolConfig> = emptyMap(),
     val games: List<GameEntry> = AtlasDefaults.defaultGames,
     val automationRules: List<AutomationRule> = AtlasDefaults.defaultAutomationRules,
     val automationsPaused: Boolean = false,
@@ -353,7 +406,8 @@ data class AtlasPersistedState(
     val safeModeEnabled: Boolean = false,
     val autoBackupEnabled: Boolean = false,
     val keyInvalidationDetected: Boolean = false,
-    val lastTodoListoMessage: String? = null
+    val lastTodoListoMessage: String? = null,
+    val onboardingCompleted: Boolean = true
 )
 
 data class HealthDeduction(
@@ -378,7 +432,7 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_5"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_6"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.1f) < 0.03f -> "ahorro"
@@ -440,16 +494,26 @@ object AtlasDefaults {
         AllowlistRule("wl.anim_window", "settings put global", "window_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de animación de ventanas con snapshot previo."),
         AllowlistRule("wl.anim_transition", "settings put global", "transition_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de transición de pantallas."),
         AllowlistRule("wl.anim_animator", "settings put global", "animator_duration_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de duración de animadores."),
-        AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | zen_mode", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
-        AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
-        AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated", RiskLevel.SEGURO, true, "Lectura de AOD y luz cálida."),
+        AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | private_dns_specifier | disable_window_blurs | zen_mode", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
+        AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches | peak_refresh_rate | min_refresh_rate", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
+        AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated | navigation_mode", RiskLevel.SEGURO, true, "Lectura de AOD, luz cálida y modo de navegación."),
+        AllowlistRule("wl.getprop_safe", "getprop", "", "debug.hwui.renderer | ro.hardware.egl | ro.hardware.vulkan | ro.product.cpu.abilist", RiskLevel.SEGURO, true, "Lectura segura de propiedades hardware/GPU."),
         AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
+        AllowlistRule("wl.window_blur", "settings put global", "disable_window_blurs", "0 | 1", RiskLevel.SEGURO, true, "Desactivar o activar desenfoque de ventanas."),
         AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
+        AllowlistRule("wl.accel_rotation", "settings put system", "accelerometer_rotation", "0 | 1", RiskLevel.SEGURO, true, "Alternar rotación automática."),
+        AllowlistRule("wl.refresh_rate", "settings put system", "peak_refresh_rate", "60 | 90 | 120", RiskLevel.NORMAL, true, "Frecuencia máxima de pantalla según panel."),
         AllowlistRule("wl.brightness_mode", "settings put system", "screen_brightness_mode", "0 (manual) | 1 (adaptativo)", RiskLevel.SEGURO, true, "Alternar brillo adaptativo/manual."),
         AllowlistRule("wl.brightness_level", "settings put system", "screen_brightness", "1..255", RiskLevel.SEGURO, true, "Nivel de brillo manual seguro."),
         AllowlistRule("wl.screen_timeout", "settings put system", "screen_off_timeout", "15000 | 30000 | 60000 | 120000 | 300000 | 600000", RiskLevel.SEGURO, true, "Tiempo de espera de pantalla."),
         AllowlistRule("wl.doze_aod", "settings put secure", "doze_always_on", "0 | 1", RiskLevel.NORMAL, true, "Always On Display reversible."),
         AllowlistRule("wl.night_display", "settings put secure", "night_display_activated", "0 | 1", RiskLevel.SEGURO, true, "Luz cálida / descanso visual."),
+        AllowlistRule("wl.nav_mode", "settings put secure", "navigation_mode", "0 (3 botones) | 1 (2 botones) | 2 (gestos)", RiskLevel.NORMAL, true, "Modo de navegación reversible."),
+        AllowlistRule("wl.private_dns_mode", "settings put global", "private_dns_mode", "off | opportunistic | hostname", RiskLevel.NORMAL, true, "Modo de DNS privado protegido."),
+        AllowlistRule("wl.private_dns_specifier", "settings put global", "private_dns_specifier", "<hostname TLS válido>", RiskLevel.NORMAL, true, "Servidor DNS sobre TLS por perfil/situación."),
+        AllowlistRule("wl.svc_toggle", "svc", "", "(wifi|data) (enable|disable)", RiskLevel.AVANZADO, true, "Reinicio controlado de Wi-Fi o datos móviles con confirmación."),
+        AllowlistRule("wl.kill_all_bg", "am", "kill-all", "(sin parámetros)", RiskLevel.NORMAL, true, "Liberar apps en segundo plano sin tocar apps esenciales."),
+        AllowlistRule("wl.restart_systemui", "pkill", "-TERM com.android.systemui", "(sin parámetros; confirmación previa)", RiskLevel.AVANZADO, true, "Restablecer cortina y navegación sin reiniciar teléfono."),
         AllowlistRule("wl.standby_bucket", "am", "set-standby-bucket", "active | working_set | frequent | rare | restricted", RiskLevel.NORMAL, true, "Standby bucket reversible para Doze."),
         AllowlistRule("wl.game_mode", "cmd game", "mode", "(standard|performance|battery) <paquete>", RiskLevel.NORMAL, true, "GameManager oficial de Android."),
         AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
@@ -607,19 +671,21 @@ object AtlasDefaults {
         )
     )
 
-    val parityMatrixV25 = listOf(
-        ParityRow("Paridad v2.5", "Sistema visual Carbon (#0E1113/#161B1F) + acento menta #34BFA4", "Global", "Referencia", "1:1 Compose", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Cabecera Atlas Core + AtlasMark + Buscar + Todo listo", "TopBar", "Referencia", "1:1 Compose", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Barra inferior 5 ítems: Inicio/Juegos/Herramientas/Módulos/Más", "BottomBar", "Referencia", "1:1 Compose + Sheet", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Hoja Más: Auditoría, Diario, IA, Sistema, Optimizar, Listas", "Más Sheet", "Referencia", "Real (ModalBottomSheet)", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Inicio: Salud ring + Deducciones + 2×2 métricas reales", "Inicio", "Referencia", "1:1 Compose + Canvas", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Privilegios y conexión + Guardas térmicas + Guía ADB", "Inicio", "Referencia", "Real (Shizuku UID 2000)", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Perfiles para cada situación en rejilla 2 columnas (11)", "Inicio", "Referencia", "Real (DataStore)", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Novedades y accesos directos en rejilla 2 columnas", "Inicio", "Referencia", "Real", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "10 módulos declarativos deduplicados + contrato SHA-256", "Módulos", "Referencia", "Real (distinctBy id)", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "DNS privado redactado por defecto + botón Ver/Ocultar", "Inicio / Diag.", "Referencia", "Real (maskPrivateDnsHost)", "Validar v2.5.0"),
-        ParityRow("Paridad v2.5", "Material 3 Expressive día/noche + Material You", "Sistema", "Referencia", "Real (7 temas)", "Validar v2.5.0")
+    val parityMatrixV26 = listOf(
+        ParityRow("v2.6 Operativo", "ProcessRunner (daemon stdout/stderr + waitFor + retry exitValue)", "ShizukuBridge", "N/A", "Real + JUnit", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Migración automática a Carbon oscuro (#0E1113/#161B1F/#34BFA4)", "Global", "Referencia", "Real (schemaVersion 26)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Auditoría con acciones por app (Standby, App Ops, Congelar)", "Auditoría", "Operativo", "Real (P-S-E-V-J)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "10 módulos con interruptor activar/desactivar + revocar", "Módulos", "Operativo", "Real (distinctBy id)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "DNS por situación/perfil (10) con latencia TCP real medida", "Herramientas", "Espejo", "Real (DoT 853)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Liberar RAM / Impulsar / Reiniciar Wi-Fi / Restablecer cortina", "Herramientas", "Espejo", "Real (confirmación)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Gobernadores CPU/GPU/zRAM y renderer HWUI lectura honesta", "Herramientas", "Espejo", "Sonda real (solo lectura)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Compatibilidad universal API 29–36 + ABIs + OEM/GPU", "Sistema", "Espejo", "Real (OemCompatibility)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Selector de protocolo granular + modo Principiante/Avanzado", "Tarjetas", "Espejo", "Real (DataStore)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Temas parejos: 4 oscuros + 4 claros + Material You", "Sistema", "Espejo", "Real (día/noche)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Botón «Explícamelo» en lenguaje claro con IA local", "Tarjetas / IA", "Espejo", "Real (sin API key)", "No (validar v2.6.0)"),
+        ParityRow("v2.6 Operativo", "Idioma Es/En operable + respaldo AES-GCM + QR tema", "Sistema", "Espejo", "Real (DataStore)", "No (validar v2.6.0)")
     )
 
-    val parityMatrixV24 = parityMatrixV25
+    val parityMatrixV25 = parityMatrixV26
+    val parityMatrixV24 = parityMatrixV26
 }

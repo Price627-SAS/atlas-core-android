@@ -75,6 +75,24 @@ private val AmoledPalette = CarbonPalette.copy(
     accentInk = Color(0xFF042420)
 )
 
+private val BosquePalette = CarbonPalette.copy(
+    bg = Color(0xFF0B120E),
+    surface = Color(0xFF121C16),
+    surface2 = Color(0xFF1A2820),
+    accent = Color(0xFF34D399),
+    accentSoft = Color(0x2434D399),
+    accentInk = Color(0xFF052014)
+)
+
+private val GrafitoPalette = CarbonPalette.copy(
+    bg = Color(0xFF111214),
+    surface = Color(0xFF191B1F),
+    surface2 = Color(0xFF23262C),
+    accent = Color(0xFF5EEAD4),
+    accentSoft = Color(0x225EEAD4),
+    accentInk = Color(0xFF082320)
+)
+
 private val SinfoniaLightPalette = AtlasColors(
     bg = Color(0xFFF4F6F3),
     surface = Color(0xFFFFFFFF),
@@ -175,6 +193,8 @@ fun AtlasTheme(
     val palette = when (preset) {
         ThemePreset.CARBON -> if (darkModeOverride == false) SinfoniaLightPalette else CarbonPalette
         ThemePreset.AMOLED -> if (darkModeOverride == false) ClaroLightPalette else AmoledPalette
+        ThemePreset.BOSQUE -> if (darkModeOverride == false) SinfoniaLightPalette else BosquePalette
+        ThemePreset.GRAFITO -> if (darkModeOverride == false) LabLightPalette else GrafitoPalette
         ThemePreset.SINFONIA -> if (useDark) CarbonPalette else SinfoniaLightPalette
         ThemePreset.CLARO -> if (useDark) CarbonPalette.copy(accent = Color(0xFF60A5FA), accentSoft = Color(0x2460A5FA)) else ClaroLightPalette
         ThemePreset.LAB -> if (useDark) CarbonPalette.copy(accent = Color(0xFF60A5FA), accentSoft = Color(0x2460A5FA)) else LabLightPalette

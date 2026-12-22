@@ -100,7 +100,11 @@ import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
+import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.security.DiagnosticSanitizer
+import com.atlascore.android.core.system.DnsProfileSpec
+import com.atlascore.android.core.system.NetworkDnsProbe
+import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
@@ -1511,8 +1515,185 @@ private fun HerramientasScreen(
                     )
                 },
                 onOpenJournal = onOpenJournal,
+                onExplain = {
+                    vm.explainFeaturePlain("Mantenimiento TRIM (sm fstrim)", RiskLevel.AVANZADO, "${snap.tempCelsius}°C · ${snap.batteryPct}%", "Automático Android", "Periódico ≤38 °C")
+                },
                 enabled = canWrite
             )
+        }
+
+        // v2.6: Liberar / Impulsar / Restablecer cortina y navegación
+        item {
+            val netProto by vm.networkProtocols.collectAsState()
+            val lowLevel by vm.lowLevelReport.collectAsState()
+            val dnsLat by vm.dnsLatenciesMs.collectAsState()
+            var confirmWifiRestart by remember { mutableStateOf(false) }
+            var confirmDataRestart by remember { mutableStateOf(false) }
+            var confirmSystemUi by remember { mutableStateOf(false) }
+            var pendingDns by remember { mutableStateOf<DnsProfileSpec?>(null) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Liberar, impulsar y restablecer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text(
+                        "Acciones directas con verificación y sin cerrar apps esenciales. Si tu OEM bloquea una acción, se muestra la causa real.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                            onClick = { vm.freeBackgroundRam() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Liberar RAM", maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = { vm.executeValidatedFeatureCommand("feat.blur", "Reducir desenfoque ventanas", "atlas.display_density_aod", listOf("settings", "put", "global", "disable_window_blurs", "1"), RiskLevel.SEGURO, verifyArgv = listOf("settings", "get", "global", "disable_window_blurs"), expectedOutput = "1", rollbackArgv = listOf("settings", "put", "global", "disable_window_blurs", "0")) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Sin blur", color = ac.ink, maxLines = 1) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("60", "90", "120").forEach { hz ->
+                            OutlinedButton(
+                                enabled = canWrite,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    vm.executeValidatedFeatureCommand(
+                                        "feat.hz_$hz", "Frecuencia máxima → $hz Hz", "atlas.display_density_aod",
+                                        listOf("settings", "put", "system", "peak_refresh_rate", hz),
+                                        RiskLevel.NORMAL,
+                                        verifyArgv = listOf("settings", "get", "system", "peak_refresh_rate"),
+                                        expectedOutput = hz
+                                    )
+                                }
+                            ) { Text("$hz Hz", color = ac.ink, maxLines = 1) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { confirmWifiRestart = true }, modifier = Modifier.weight(1f)) {
+                            Text("Reiniciar Wi-Fi", color = ac.warn, maxLines = 1)
+                        }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { confirmDataRestart = true }, modifier = Modifier.weight(1f)) {
+                            Text("Reiniciar datos", color = ac.warn, maxLines = 1)
+                        }
+                    }
+                    OutlinedButton(
+                        enabled = canWrite,
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { confirmSystemUi = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Restablecer cortina y navegación (SystemUI)", color = ac.ink, maxLines = 1) }
+                }
+
+                // DNS por situación (10 perfiles) con latencia TCP real
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("DNS por situación (10 perfiles)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                            Text("Solo lectura si no hay Shizuku. Hostname redactado por defecto.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        }
+                        OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.measureAllDnsLatencies() }) {
+                            Text("Medir", color = ac.accent)
+                        }
+                    }
+                    NetworkDnsProbe.dnsProfiles.forEach { profile ->
+                        val active = state.selectedDnsProfileId == profile.id
+                        val lat = dnsLat[profile.id]
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) ac.accentSoft else ac.surface2,
+                            border = BorderStroke(1.dp, if (active) ac.accent else ac.border)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(profile.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                                    Text(
+                                        "${profile.situation}${if (lat != null) " · ${lat} ms" else ""} — ${profile.plainDescription}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.inkMuted
+                                    )
+                                }
+                                TextButton(enabled = canWrite, onClick = { pendingDns = profile }) {
+                                    Text(if (active) "Activo" else "Aplicar", color = ac.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Protocolos de red y Gobernadores CPU/GPU/zRAM (lectura honesta)
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Protocolos de red reales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text("Transporte: ${netProto.transport} · IPv4: ${if (netProto.ipv4List.isNotEmpty()) "Sí" else "No"} · IPv6: ${if (netProto.ipv6Present) "Sí" else "No"} · VPN: ${if (netProto.vpnActive) "Activa" else "No"}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("DNS DoT: ${netProto.privateDnsMode} · Servidores: ${netProto.dnsServersCount} · Medida: ${netProto.metered?.let { if (it) "Sí" else "No" } ?: "?"}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("Bluetooth: ${netProto.bluetoothEnabled?.let { if (it) "Encendido" else "Apagado" } ?: "No expuesto"} · NFC: ${if (netProto.nfcSupported) (if (netProto.nfcEnabled == true) "Encendido" else "Apagado") else "No disponible"}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                }
+
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Gobernadores CPU / GPU / zRAM (solo lectura)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text("CPU governor: ${lowLevel.cpuGovernor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    Text("Frecuencias CPU: ${lowLevel.cpuFreqRangeMhz}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("zRAM / Swap: ${lowLevel.zramStatus}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("Renderer GPU: ${lowLevel.gpuRenderer} · MemDisponible: ${lowLevel.memAvailableMb} MB", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("Sin root no se promete cambio de kernel; usa perfiles, GameManager, Hz y animaciones.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
+                }
+            }
+
+            if (confirmWifiRestart) {
+                AlertDialog(
+                    containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+                    onDismissRequest = { confirmWifiRestart = false },
+                    title = { Text("Reiniciar Wi-Fi") },
+                    text = { Text("Se desconectará Wi-Fi por ~1.2 segundos y volverá a encenderse mediante Shizuku.") },
+                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { confirmWifiRestart = false; vm.restartNetworkInterface("wifi") }) { Text("Confirmar") } },
+                    dismissButton = { TextButton(onClick = { confirmWifiRestart = false }) { Text("Cancelar", color = ac.inkMuted) } }
+                )
+            }
+            if (confirmDataRestart) {
+                AlertDialog(
+                    containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+                    onDismissRequest = { confirmDataRestart = false },
+                    title = { Text("Reiniciar datos móviles") },
+                    text = { Text("Se desconectarán los datos móviles por ~1.2 segundos y volverán a encenderse.") },
+                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { confirmDataRestart = false; vm.restartNetworkInterface("data") }) { Text("Confirmar") } },
+                    dismissButton = { TextButton(onClick = { confirmDataRestart = false }) { Text("Cancelar", color = ac.inkMuted) } }
+                )
+            }
+            if (confirmSystemUi) {
+                AlertDialog(
+                    containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+                    onDismissRequest = { confirmSystemUi = false },
+                    title = { Text("Restablecer cortina y navegación") },
+                    text = { Text("Habrá un parpadeo breve de 1–3 s y pérdida temporal de notificaciones en pantalla. ${vm.oemProfile.systemUiRestartNote}") },
+                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { confirmSystemUi = false; vm.resetSystemUiAndNavigation() }) { Text("Restablecer") } },
+                    dismissButton = { TextButton(onClick = { confirmSystemUi = false }) { Text("Cancelar", color = ac.inkMuted) } }
+                )
+            }
+            pendingDns?.let { target ->
+                AlertDialog(
+                    containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+                    onDismissRequest = { pendingDns = null },
+                    title = { Text("Cambiar DNS privado") },
+                    text = { Text("¿Sobrescribir el DNS privado actual por «${target.name}»? Se registrará en el Diario cifrado con opción de restaurar.") },
+                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { vm.applyDnsProfile(target); pendingDns = null }) { Text("Aplicar DNS") } },
+                    dismissButton = { TextButton(onClick = { pendingDns = null }) { Text("Cancelar", color = ac.inkMuted) } }
+                )
+            }
         }
 
         item {
@@ -1827,6 +2008,8 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
             OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("Filtrar app o paquete") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         }
         items(filtered, key = { it.packageName }) { app ->
+            val snap by vm.snapshot.collectAsState()
+            val canAct = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU && !app.criticalExcluded
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1835,6 +2018,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 ) {
                     Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
                     if (app.isLikelyGame) AtlasPillLabel("Juego", color = ac.accent, bgColor = ac.accentSoft)
+                    if (app.criticalExcluded) AtlasPillLabel("Protegida", color = ac.ok, bgColor = ac.okSoft)
                 }
                 Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 Text(
@@ -1843,6 +2027,31 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
+                if (!app.criticalExcluded) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            enabled = canAct,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.applyAppStandbyBucket(app.packageName, "rare") }
+                        ) { Text("Standby", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canAct,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.applyAppBgRestriction(app.packageName, allow = false) }
+                        ) { Text("Fondo Off", fontSize = 11.sp, color = ac.warn, maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canAct,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.toggleAppFrozen(app.packageName, freeze = true) }
+                        ) { Text("Congelar", fontSize = 11.sp, color = ac.danger, maxLines = 1) }
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(20.dp)) }
@@ -1946,7 +2155,13 @@ private fun SistemaScreen(vm: AtlasViewModel) {
     ) {
         item {
             Spacer(Modifier.height(4.dp))
-            Text("Temas Material 3 Expressive (día / noche)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Temas Material 3 Expressive (4 oscuros + 4 claros)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = state.uxMode == UxMode.PRINCIPIANTE, onClick = { vm.setUxMode(UxMode.PRINCIPIANTE) }, label = { Text("Principiante") }, colors = atlasChipColors())
+                FilterChip(selected = state.uxMode == UxMode.AVANZADO, onClick = { vm.setUxMode(UxMode.AVANZADO) }, label = { Text("Avanzado") }, colors = atlasChipColors())
+                FilterChip(selected = state.languageCode == "es", onClick = { vm.setLanguage("es") }, label = { Text("ES") }, colors = atlasChipColors())
+                FilterChip(selected = state.languageCode == "en", onClick = { vm.setLanguage("en") }, label = { Text("EN") }, colors = atlasChipColors())
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = state.darkModeOverride == null, onClick = { vm.setDarkModeOverride(null) }, label = { Text("Auto tema") }, colors = atlasChipColors())
                 FilterChip(selected = state.darkModeOverride == false, onClick = { vm.setDarkModeOverride(false) }, label = { Text("Día") }, colors = atlasChipColors())
@@ -2081,9 +2296,26 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
+            val hw = vm.hardwareCompat
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Compatibilidad universal (API 29–36 / ABI / OEM)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Este equipo: Android ${hw.androidRelease} (API ${hw.apiLevel}) · ABI ${hw.primaryAbi} · ${hw.cpuCores} núcleos", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                Text("SoC: ${hw.socHint} · GPU: ${hw.gpuFamily} (${hw.gpuRendererHint})", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("ABIs soportadas (APK universal): ${hw.supportedAbis.joinToString(", ").ifEmpty { "arm64-v8a / armeabi-v7a / x86_64" }}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Text("${hw.vulkanVersionHint} · OEM: ${hw.oem.vendor} (${hw.oem.skin})", style = MaterialTheme.typography.labelSmall, color = ac.accent)
+                HorizontalDivider(color = ac.border)
+                OemCompatibility.knownCompatMatrix.forEach { (oemName, note) ->
+                    Text("• $oemName: $note", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                }
+            }
+        }
+
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
+
+        item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV25) { row ->
+        items(AtlasDefaults.parityMatrixV26) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

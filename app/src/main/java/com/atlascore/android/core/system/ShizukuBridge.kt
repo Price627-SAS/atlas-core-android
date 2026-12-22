@@ -2,13 +2,9 @@ package com.atlascore.android.core.system
 
 import android.content.pm.PackageManager
 import com.atlascore.android.core.security.CommandExecutionResult
-import java.io.BufferedReader
 import java.io.IOException
-import java.io.InputStreamReader
 import java.lang.reflect.InvocationTargetException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
@@ -23,11 +19,9 @@ data class ShizukuStatus(
 
 /**
  * Real Shizuku API 13.x integration.
- * Registers listeners safely, requests API_V23 authorization on demand, and runs
- * AllowlistExecutor-validated commands via Shizuku.newProcess (invoked via reflection
- * because newProcess is private in dev.rikka.shizuku:api 13.1.5) with automatic
- * /system/bin fallback and full exitCode/stdout/stderr capture.
- * Always degrades cleanly to READ_ONLY_NO_SHIZUKU if unavailable.
+ * Uses ProcessRunner with dedicated daemon stdout/stderr threads and blocking waitFor()
+ * to avoid `IllegalArgumentException: process hasn't exited` on ShizukuRemoteProcess
+ * across Android 10-17.
  */
 class ShizukuBridge {
 
@@ -35,7 +29,7 @@ class ShizukuBridge {
         const val REQUEST_CODE_SHIZUKU = 2000
 
         private val SYSTEM_BIN_CANDIDATES = setOf(
-            "settings", "am", "cmd", "sm", "wm", "pm", "dumpsys", "logcat", "device_config"
+            "settings", "am", "cmd", "sm", "wm", "pm", "dumpsys", "logcat", "device_config", "getprop", "svc", "pkill"
         )
     }
 
@@ -49,8 +43,8 @@ class ShizukuBridge {
         onChangeCallback?.invoke()
     }
 
-    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-        if (requestCode == REQUEST_CODE_SHIZUKU && grantResult == PackageManager.PERMISSION_GRANTED) {
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
+        if (requestCode == REQUEST_CODE_SHIZUKU) {
             onChangeCallback?.invoke()
         } else {
             onChangeCallback?.invoke()
@@ -118,12 +112,21 @@ class ShizukuBridge {
     }
 
     /**
-     * Executes an already allowlist-validated argv command under Shizuku UID 2000
-     * with bounded timeout, concurrent stdout/stderr draining, and /system/bin fallback.
+     * Picks an appropriate bounded timeout for known long-running Android shell commands.
      */
+    fun recommendedTimeoutSeconds(argv: List<String>, defaultSeconds: Long = 15L): Long {
+        val joined = argv.joinToString(" ")
+        return when {
+            joined.startsWith("cmd package compile") || joined.startsWith("/system/bin/cmd package compile") -> 45L
+            joined.startsWith("sm fstrim") || joined.startsWith("/system/bin/sm fstrim") -> 35L
+            joined.startsWith("dumpsys") || joined.startsWith("/system/bin/dumpsys") -> 20L
+            else -> defaultSeconds
+        }
+    }
+
     suspend fun executeValidatedCommand(
         argv: List<String>,
-        timeoutSeconds: Long = 10L
+        timeoutSeconds: Long = recommendedTimeoutSeconds(argv)
     ): CommandExecutionResult = withContext(Dispatchers.IO) {
         if (argv.isEmpty()) {
             return@withContext CommandExecutionResult(-1, "", "Comando vacío.")
@@ -148,7 +151,7 @@ class ShizukuBridge {
                 (firstAttempt.stderr.contains("No such file", ignoreCase = true) ||
                     firstAttempt.stderr.contains("not found", ignoreCase = true) ||
                     firstAttempt.stderr.contains("IOException", ignoreCase = true) ||
-                    firstAttempt.stderr.contains("Permission denied", ignoreCase = true))
+                    firstAttempt.stderr.contains("Cannot run program", ignoreCase = true))
 
         if (needsFallbackPath) {
             val absArgv = listOf("/system/bin/$cmdName") + argv.drop(1)
@@ -163,13 +166,13 @@ class ShizukuBridge {
         firstAttempt
     }
 
-    private suspend fun invokeNewProcess(
+    private fun invokeNewProcess(
         argv: List<String>,
         timeoutSeconds: Long
-    ): CommandExecutionResult = withContext(Dispatchers.IO) {
+    ): CommandExecutionResult {
         val usedPath = argv.firstOrNull().orEmpty()
         val cmdLine = argv.joinToString(" ")
-        try {
+        return try {
             val newProcessMethod = Shizuku::class.java.getDeclaredMethod(
                 "newProcess",
                 Array<String>::class.java,
@@ -184,34 +187,9 @@ class ShizukuBridge {
                 null
             ) as Process
 
-            val outDeferred = async {
-                runCatching {
-                    BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
-                }.getOrDefault("")
-            }
-            val errDeferred = async {
-                runCatching {
-                    BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-                }.getOrDefault("")
-            }
-
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                runCatching { process.destroyForcibly() }
-                return@withContext CommandExecutionResult(
-                    exitCode = -1,
-                    stdout = outDeferred.await().trim(),
-                    stderr = "Tiempo límite agotado (${timeoutSeconds}s).",
-                    timedOut = true,
-                    usedPath = usedPath,
-                    commandLine = cmdLine
-                )
-            }
-
-            CommandExecutionResult(
-                exitCode = process.exitValue(),
-                stdout = outDeferred.await().trim(),
-                stderr = errDeferred.await().trim(),
+            ProcessRunner.executeProcess(
+                process = process,
+                timeoutMs = timeoutSeconds * 1_000L,
                 usedPath = usedPath,
                 commandLine = cmdLine
             )

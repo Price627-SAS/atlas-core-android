@@ -39,16 +39,24 @@ import com.atlascore.android.core.security.BackupPreview
 import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.security.EncryptedJournalStore
 import com.atlascore.android.core.security.Sha256ChainVerifier
+import com.atlascore.android.core.model.ProtocolConfig
+import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.system.AnimationController
 import com.atlascore.android.core.system.AudioCapabilitiesReport
 import com.atlascore.android.core.system.AudioEffectsProbe
 import com.atlascore.android.core.system.BenchmarkReport
 import com.atlascore.android.core.system.DeviceInspector
+import com.atlascore.android.core.system.DnsProfileSpec
+import com.atlascore.android.core.system.HardwareCompatProfile
 import com.atlascore.android.core.system.HardwareLab
+import com.atlascore.android.core.system.NetworkDnsProbe
+import com.atlascore.android.core.system.NetworkProtocolSnapshot
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.core.system.OemProfile
 import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
+import com.atlascore.android.core.system.SystemLowLevelReport
+import com.atlascore.android.core.system.SystemProbeLab
 import java.io.File
 import java.time.Instant
 import java.util.Locale
@@ -76,12 +84,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
     val oemProfile: OemProfile = OemCompatibility.detectCurrent()
+    val hardwareCompat: HardwareCompatProfile = OemCompatibility.detectHardware(application)
 
     val persistedState: StateFlow<AtlasPersistedState> = repository.stateFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AtlasPersistedState())
 
     private val _snapshot = MutableStateFlow(DeviceSnapshot())
     val snapshot: StateFlow<DeviceSnapshot> = _snapshot.asStateFlow()
+
+    private val _networkProtocols = MutableStateFlow(NetworkProtocolSnapshot())
+    val networkProtocols: StateFlow<NetworkProtocolSnapshot> = _networkProtocols.asStateFlow()
+
+    private val _lowLevelReport = MutableStateFlow(SystemLowLevelReport())
+    val lowLevelReport: StateFlow<SystemLowLevelReport> = _lowLevelReport.asStateFlow()
+
+    private val _dnsLatenciesMs = MutableStateFlow<Map<String, Long?>>(emptyMap())
+    val dnsLatenciesMs: StateFlow<Map<String, Long?>> = _dnsLatenciesMs.asStateFlow()
 
     private val _shizukuStatus = MutableStateFlow(ShizukuStatus())
     val shizukuStatus: StateFlow<ShizukuStatus> = _shizukuStatus.asStateFlow()
@@ -186,6 +204,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { warnings += "Auditoría: ${it.javaClass.simpleName}" }
             runCatching { _sensors.value = inspector.listHardwareSensors() }
             runCatching { _audioReport.value = AudioEffectsProbe.inspect(getApplication()) }
+            runCatching { _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication()) }
+            runCatching { _lowLevelReport.value = SystemProbeLab.inspectLowLevel() }
 
             runCatching {
                 val crashFile = File(getApplication<Application>().filesDir, "last_crash.log")
@@ -219,6 +239,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _snapshot.value = inspection.snapshot
             recordSnapshotSample(inspection.snapshot)
             _audioReport.value = AudioEffectsProbe.inspect(getApplication())
+            _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication())
+            _lowLevelReport.value = SystemProbeLab.inspectLowLevel()
             syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
             _aiInsight.value = LocalAiEngine.evaluate(
                 inspection.snapshot,
@@ -392,10 +414,206 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.update { st ->
                 val updated = if (revoked) st.revokedModuleIds + moduleId else st.revokedModuleIds - moduleId
-                st.copy(revokedModuleIds = updated)
+                val updatedEnabled = if (revoked) st.enabledModuleIds - moduleId else st.enabledModuleIds
+                st.copy(revokedModuleIds = updated, enabledModuleIds = updatedEnabled)
             }
             _statusMessage.value = if (revoked) "Módulo revocado localmente." else "Módulo restaurado al catálogo."
         }
+    }
+
+    fun toggleModuleEnabled(moduleId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val next = if (enabled) st.enabledModuleIds + moduleId else st.enabledModuleIds - moduleId
+                st.copy(enabledModuleIds = next)
+            }
+            if (moduleId == "atlas.animation_scale_override") {
+                applyAnimationScale(if (enabled) AnimationScale.X05 else AnimationScale.X10)
+            } else {
+                _statusMessage.value = if (enabled) "Módulo activado." else "Módulo desactivado."
+            }
+        }
+    }
+
+    fun setUxMode(mode: UxMode) {
+        viewModelScope.launch {
+            repository.update { it.copy(uxMode = mode) }
+            _statusMessage.value = "Modo de interfaz: ${mode.label}."
+        }
+    }
+
+    fun setLanguage(code: String) {
+        val clean = if (code == "en") "en" else "es"
+        viewModelScope.launch {
+            repository.update { it.copy(languageCode = clean) }
+            _statusMessage.value = if (clean == "en") "Language preference saved: English." else "Idioma guardado: Español."
+        }
+    }
+
+    fun setProtocolConfig(featureId: String, config: ProtocolConfig) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(protocolConfigs = st.protocolConfigs + (featureId to config))
+            }
+            _statusMessage.value = "Protocolo guardado (${config.mode.label} · ${config.execution.label} · ${config.scope.label})."
+        }
+    }
+
+    fun measureAllDnsLatencies() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _statusMessage.value = "Midiendo latencia TCP real (puerto 853 DoT)…"
+            val uniqueHosts = NetworkDnsProbe.dnsProfiles.map { it.testHost }.distinct()
+            val measured = mutableMapOf<String, Long?>()
+            for (h in uniqueHosts) {
+                measured[h] = NetworkDnsProbe.measureTcpLatencyMs(h, port = 853, timeoutMs = 1500)
+                    ?: NetworkDnsProbe.measureTcpLatencyMs(h, port = 443, timeoutMs = 1200)
+            }
+            _dnsLatenciesMs.value = NetworkDnsProbe.dnsProfiles.associate { it.id to measured[it.testHost] }
+            _statusMessage.value = "Latencias DNS actualizadas."
+        }
+    }
+
+    fun applyDnsProfile(profile: DnsProfileSpec, customHostOverride: String = "") {
+        viewModelScope.launch(Dispatchers.IO) {
+            val modeArg = profile.mode
+            val hostArg = customHostOverride.trim().ifBlank { profile.hostname }
+            executeValidatedFeatureCommand(
+                featureId = "feat.dns_mode",
+                title = "DNS privado → ${profile.name}",
+                moduleId = "atlas.telemetry_touch_storage_suite",
+                argv = listOf("settings", "put", "global", "private_dns_mode", modeArg),
+                risk = RiskLevel.NORMAL,
+                verifyArgv = listOf("settings", "get", "global", "private_dns_mode"),
+                expectedOutput = modeArg,
+                rollbackArgv = listOf("settings", "put", "global", "private_dns_mode", "opportunistic")
+            )
+            if (modeArg == "hostname" && hostArg.isNotBlank()) {
+                executeValidatedFeatureCommand(
+                    featureId = "feat.dns_specifier",
+                    title = "DNS servidor → [DNS_PRIVADO_CONFIGURADO]",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    argv = listOf("settings", "put", "global", "private_dns_specifier", hostArg),
+                    risk = RiskLevel.NORMAL,
+                    verifyArgv = listOf("settings", "get", "global", "private_dns_specifier"),
+                    expectedOutput = hostArg
+                )
+            }
+            repository.update { it.copy(selectedDnsProfileId = profile.id) }
+        }
+    }
+
+    fun freeBackgroundRam() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val before = inspector.captureSnapshotSafe(sz).snapshot
+            if (before.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) {
+                _statusMessage.value = "Requiere Shizuku UID 2000 para liberar procesos en segundo plano."
+                return@launch
+            }
+            val res = shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
+            kotlinx.coroutines.delay(450L)
+            val after = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = after
+            val freedMb = (before.ramUsedMb - after.ramUsedMb).coerceAtLeast(0L)
+            _statusMessage.value = if (res.exitCode == 0) {
+                "RAM liberada: ${freedMb} MB (${before.ramUsedMb}→${after.ramUsedMb} MB)."
+            } else {
+                "No se pudo ejecutar am kill-all: ${res.summary}"
+            }
+        }
+    }
+
+    fun restartNetworkInterface(target: String) {
+        if (target !in setOf("wifi", "data")) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Requiere Shizuku UID 2000 para reiniciar $target."
+                return@launch
+            }
+            _statusMessage.value = "Reiniciando $target…"
+            val down = shizukuBridge.executeValidatedCommand(listOf("svc", target, "disable"))
+            kotlinx.coroutines.delay(1200L)
+            val up = shizukuBridge.executeValidatedCommand(listOf("svc", target, "enable"))
+            refreshDevice()
+            _statusMessage.value = if (up.exitCode == 0 && down.exitCode == 0) {
+                "Interfaz $target reiniciada correctamente."
+            } else {
+                "Resultado $target: down=${down.exitCode} up=${up.exitCode} ${up.stderr.take(80)}"
+            }
+        }
+    }
+
+    fun resetSystemUiAndNavigation(restoreGestures: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Requiere Shizuku UID 2000 para restablecer SystemUI."
+                return@launch
+            }
+            if (restoreGestures) {
+                shizukuBridge.executeValidatedCommand(listOf("settings", "put", "secure", "navigation_mode", "2"))
+            }
+            executeValidatedFeatureCommand(
+                featureId = "feat.reset_systemui",
+                title = "Restablecer cortina y navegación (SystemUI)",
+                moduleId = "atlas.telemetry_touch_storage_suite",
+                argv = listOf("pkill", "-TERM", "com.android.systemui"),
+                risk = RiskLevel.AVANZADO
+            )
+        }
+    }
+
+    fun applyAppStandbyBucket(packageName: String, bucket: String) {
+        executeValidatedFeatureCommand(
+            featureId = "feat.bucket_$packageName",
+            title = "Standby $packageName → $bucket",
+            moduleId = "atlas.doze_wakelock_control",
+            argv = listOf("am", "set-standby-bucket", packageName, bucket),
+            risk = RiskLevel.NORMAL,
+            rollbackArgv = listOf("am", "set-standby-bucket", packageName, "active")
+        )
+    }
+
+    fun applyAppBgRestriction(packageName: String, allow: Boolean) {
+        val mode = if (allow) "allow" else "ignore"
+        executeValidatedFeatureCommand(
+            featureId = "feat.appops_$packageName",
+            title = "Segundo plano $packageName → $mode",
+            moduleId = "atlas.autostart_boot_audit",
+            argv = listOf("cmd", "appops", "set", packageName, "RUN_IN_BACKGROUND", mode),
+            risk = RiskLevel.AVANZADO,
+            rollbackArgv = listOf("cmd", "appops", "set", packageName, "RUN_IN_BACKGROUND", if (allow) "ignore" else "allow")
+        )
+    }
+
+    fun toggleAppFrozen(packageName: String, freeze: Boolean) {
+        val argv = if (freeze) listOf("pm", "disable-user", "--user", "0", packageName)
+        else listOf("pm", "enable", packageName)
+        executeValidatedFeatureCommand(
+            featureId = "feat.freeze_$packageName",
+            title = if (freeze) "Congelar $packageName" else "Reactivar $packageName",
+            moduleId = "atlas.autostart_boot_audit",
+            argv = argv,
+            risk = if (freeze) RiskLevel.AVANZADO else RiskLevel.NORMAL,
+            rollbackArgv = if (freeze) listOf("pm", "enable", packageName) else listOf("pm", "disable-user", "--user", "0", packageName)
+        )
+    }
+
+    fun explainFeaturePlain(title: String, risk: RiskLevel, currentVal: String, normalVal: String, optimalVal: String): String {
+        val semaforo = when (risk) {
+            RiskLevel.SEGURO -> "Verde (Seguro y reversible)"
+            RiskLevel.NORMAL -> "Turquesa (Normal, reversible con snapshot)"
+            RiskLevel.AVANZADO -> "Ámbar (Avanzado, pide confirmación)"
+            RiskLevel.EXPERTO, RiskLevel.RIESGO -> "Rojo (Riesgo, exige doble confirmación)"
+        }
+        return "$title\n\n" +
+            "• Semáforo: $semaforo\n" +
+            "• Estado actual real: $currentVal\n" +
+            "• Valor normal de fábrica: $normalVal\n" +
+            "• Recomendado (óptimo): $optimalVal\n" +
+            "• Qué pasa si lo activas: aplica el ajuste vía Shizuku/Android, lo verifica y guarda snapshot en el Diario.\n" +
+            "• Cómo revertir: pulsa Restaurar en la tarjeta o Deshacer en el Diario cifrado."
     }
 
     // --- Favorites / recents ---

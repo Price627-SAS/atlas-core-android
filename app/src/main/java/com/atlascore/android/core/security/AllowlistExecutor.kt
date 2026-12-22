@@ -2,11 +2,8 @@ package com.atlascore.android.core.security
 
 import com.atlascore.android.core.model.AllowlistRule
 import com.atlascore.android.core.model.BlacklistEntry
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
+import com.atlascore.android.core.system.ProcessRunner
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
 data class ValidationOutcome(
@@ -29,21 +26,37 @@ data class CommandExecutionResult(
             append("exit=$exitCode")
             if (usedPath.isNotEmpty()) append(" bin=$usedPath")
             if (timedOut) append(" [TIMEOUT]")
-            if (stdout.isNotEmpty()) append(" out=\"${stdout.take(120)}\"")
-            if (stderr.isNotEmpty()) append(" err=\"${stderr.take(140)}\"")
+            if (stdout.isNotEmpty()) append(" out=\"${stdout.take(140)}\"")
+            if (stderr.isNotEmpty()) append(" err=\"${stderr.take(160)}\"")
         }
 }
 
 class AllowlistExecutor(
-    private val timeoutSeconds: Long = 10L
+    private val timeoutSeconds: Long = 15L
 ) {
     private val injectionRegex = Regex("""[;&|`$<>\\!\n\r]""")
     private val whitespaceRegex = Regex("""\s+""")
 
     private val allowedAnimValues = setOf("0.1", "0.2", "0.5", "1.0")
     private val allowedBinaryValues = setOf("0", "1")
+    private val allowedRefreshRates = setOf("60", "90", "120", "60.0", "90.0", "120.0")
     private val allowedBuckets = setOf("active", "working_set", "frequent", "rare", "restricted")
     private val allowedGameModes = setOf("standard", "performance", "battery", "1", "2", "3")
+    private val allowedDnsModes = setOf("off", "opportunistic", "hostname")
+    private val allowedNavModes = setOf("0", "1", "2")
+    private val allowedSvcTargets = setOf("wifi", "data")
+    private val allowedSvcActions = setOf("enable", "disable")
+    private val dnsHostnameRegex = Regex("""^[a-zA-Z0-9.-]{3,120}$""")
+    private val allowedReadProps = setOf(
+        "debug.hwui.renderer",
+        "ro.hardware.egl",
+        "ro.hardware.vulkan",
+        "ro.board.platform",
+        "ro.soc.manufacturer",
+        "ro.soc.model",
+        "ro.product.cpu.abilist",
+        "ro.config.zram"
+    )
     private val allowedAnimKeys = setOf(
         "window_animation_scale",
         "transition_animation_scale",
@@ -52,6 +65,8 @@ class AllowlistExecutor(
     private val allowedReadGlobalKeys = allowedAnimKeys + setOf(
         "wifi_scan_throttle_enabled",
         "private_dns_mode",
+        "private_dns_specifier",
+        "disable_window_blurs",
         "development_settings_enabled",
         "adb_enabled",
         "zen_mode"
@@ -63,11 +78,14 @@ class AllowlistExecutor(
         "font_scale",
         "accelerometer_rotation",
         "show_touches",
-        "haptic_feedback_enabled"
+        "haptic_feedback_enabled",
+        "peak_refresh_rate",
+        "min_refresh_rate"
     )
     private val allowedReadSecureKeys = setOf(
         "doze_always_on",
-        "night_display_activated"
+        "night_display_activated",
+        "navigation_mode"
     )
     private val packageNameRegex = Regex("""^[a-zA-Z0-9._]+$""")
     private val coreAnimRuleIds = setOf("wl.anim_window", "wl.anim_transition", "wl.anim_animator")
@@ -100,13 +118,11 @@ class AllowlistExecutor(
         val merged = mutableListOf<AllowlistRule>()
         val factoryIds = factory.map { it.id }.toSet()
 
-        // Include every factory rule in canonical order
         for (f in factory) {
             val prev = existingById.remove(f.id)
             if (prev == null) {
                 merged += f
             } else if (f.id in coreAnimRuleIds) {
-                // Keep exact canonical prefix/subcommand/allowedValues for core animation rules
                 merged += f.copy(enabled = true)
             } else {
                 merged += prev.copy(
@@ -118,7 +134,6 @@ class AllowlistExecutor(
                 )
             }
         }
-        // Preserve any user-created custom rules
         existing.filter { it.id !in factoryIds }.forEach { merged += it }
         return merged
     }
@@ -145,6 +160,13 @@ class AllowlistExecutor(
             entry.protected && lower.contains(entry.target.lowercase())
         }
         if (blocked != null) {
+            // Allow safe restart of SystemUI ONLY via the dedicated allowlisted rule (`pkill -TERM com.android.systemui`)
+            if (clean == "pkill -TERM com.android.systemui") {
+                val sysuiRule = allowlist.firstOrNull { it.id == "wl.restart_systemui" && it.enabled }
+                if (sysuiRule != null) {
+                    return ValidationOutcome(true, "Autorizado por wl.restart_systemui (Avanzado, con confirmación).", sysuiRule, clean)
+                }
+            }
             return ValidationOutcome(
                 false,
                 "Protegido por Lista Negra: ${blocked.target} (${blocked.reason}).",
@@ -195,9 +217,37 @@ class AllowlistExecutor(
                 if (rest in allowedReadSecureKeys) true to ""
                 else false to "Clave secure de lectura no permitida: \"$rest\"."
             }
-            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display" -> {
+            "wl.getprop_safe" -> {
+                if (rest in allowedReadProps) true to ""
+                else false to "Propiedad getprop no permitida: \"$rest\"."
+            }
+            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display", "wl.window_blur", "wl.accel_rotation" -> {
                 if (rest in allowedBinaryValues) true to ""
                 else false to "Valor binario inválido: \"$rest\" (permitidos: 0, 1)."
+            }
+            "wl.refresh_rate" -> {
+                if (rest in allowedRefreshRates) true to ""
+                else false to "Frecuencia Hz inválida: \"$rest\" (permitidos: 60, 90, 120)."
+            }
+            "wl.private_dns_mode" -> {
+                if (rest in allowedDnsModes) true to ""
+                else false to "Modo DNS privado inválido: \"$rest\" (off | opportunistic | hostname)."
+            }
+            "wl.private_dns_specifier" -> {
+                if (dnsHostnameRegex.matches(rest) && "." in rest) true to ""
+                else false to "Hostname DNS TLS inválido: \"$rest\"."
+            }
+            "wl.nav_mode" -> {
+                if (rest in allowedNavModes) true to ""
+                else false to "Modo de navegación inválido: \"$rest\" (0=3 botones, 1=2 botones, 2=gestos)."
+            }
+            "wl.svc_toggle" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && parts[0] in allowedSvcTargets && parts[1] in allowedSvcActions) true to ""
+                else false to "Acción svc inválida: \"$rest\" (wifi|data enable|disable)."
+            }
+            "wl.kill_all_bg", "wl.restart_systemui" -> {
+                if (rest.isEmpty()) true to "" else false to "Este comando no acepta argumentos adicionales."
             }
             "wl.brightness_mode" -> {
                 if (rest in allowedBinaryValues) true to ""
@@ -258,32 +308,14 @@ class AllowlistExecutor(
     }
 
     /**
-     * Bounded-timeout runner with concurrent stdout/stderr drainage.
+     * Bounded-timeout runner delegating to ProcessRunner for concurrent stream draining
+     * and safe exit code handling.
      */
     suspend fun runValidatedShell(argv: List<String>): CommandExecutionResult = withContext(Dispatchers.IO) {
         val process = ProcessBuilder(argv).start()
-        val outDeferred = async {
-            BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
-        }
-        val errDeferred = async {
-            BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-        }
-        val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            return@withContext CommandExecutionResult(
-                exitCode = -1,
-                stdout = "",
-                stderr = "Tiempo límite agotado (${timeoutSeconds}s).",
-                timedOut = true,
-                usedPath = argv.firstOrNull().orEmpty(),
-                commandLine = argv.joinToString(" ")
-            )
-        }
-        CommandExecutionResult(
-            exitCode = process.exitValue(),
-            stdout = outDeferred.await().trim(),
-            stderr = errDeferred.await().trim(),
+        ProcessRunner.executeProcess(
+            process = process,
+            timeoutMs = timeoutSeconds * 1_000L,
             usedPath = argv.firstOrNull().orEmpty(),
             commandLine = argv.joinToString(" ")
         )

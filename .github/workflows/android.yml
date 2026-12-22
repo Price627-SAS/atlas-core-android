@@ -22,7 +22,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK (API 35)
+      - name: Configure Android SDK (API 35 + optional API 36 probe)
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -34,6 +34,8 @@ jobs:
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          # Probe API 36 availability without breaking AGP 8.7.3 builds
+          "$SDKMANAGER" "platforms;android-36" || echo "API 36 not installed yet; building with compileSdk 35 (AGP 8.7.3)."
 
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
