@@ -142,6 +142,8 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
 private fun InicioScreen(vm: AtlasViewModel) {
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
+    val sz by vm.shizukuStatus.collectAsState()
+    val warnings by vm.startupWarnings.collectAsState()
     val context = LocalContext.current
 
     LazyColumn(
@@ -173,9 +175,12 @@ private fun InicioScreen(vm: AtlasViewModel) {
                     )
                     Text(
                         "Modo: ${
-                            if (snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU)
-                                "Sin Shizuku (solo lectura UID 2000)"
-                            else snap.privilegeMode.name
+                            when (snap.privilegeMode) {
+                                PrivilegeMode.SHIZUKU_UID2000 -> "Shizuku UID ${sz.uid} (autorizado)"
+                                PrivilegeMode.WRITE_SECURE_SETTINGS -> "WRITE_SECURE_SETTINGS"
+                                PrivilegeMode.AXMANAGER_UID2000 -> "AxManager UID 2000"
+                                PrivilegeMode.READ_ONLY_NO_SHIZUKU -> "Sin Shizuku (solo lectura UID 2000)"
+                            }
                         }",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -192,29 +197,73 @@ private fun InicioScreen(vm: AtlasViewModel) {
             }
         }
 
+        if (warnings.isNotEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Avisos de lectura segura", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        warnings.forEach { w ->
+                            Text(w, style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Diagnóstico redactado")
+                                putExtra(Intent.EXTRA_TEXT, vm.buildRedactedDiagnostics())
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(share, "Exportar diagnóstico redactado"))
+                            }
+                        }) {
+                            Text("Exportar diagnóstico redactado")
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Shizuku y ADB inalámbrico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Shizuku instalado: ${if (snap.shizukuInstalled) "Sí" else "No"} · " +
-                            "AxManager instalado: ${if (snap.axManagerInstalled) "Sí" else "No"}",
+                        "Instalado: ${if (snap.shizukuInstalled) "Sí" else "No"} · Servicio: ${if (sz.binderAlive) "Activo" else "Detenido"} · " +
+                            "Permiso API_V23: ${if (sz.permissionGranted) "Concedido (UID ${sz.uid})" else "Pendiente"}",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (sz.binderAlive && !sz.permissionGranted) {
+                        Button(onClick = { vm.requestShizukuAuthorization() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Autorizar en Shizuku")
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"))
-                            )
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"))
+                                )
+                            }
                         }) { Text("Play Store") }
                         OutlinedButton(onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
-                            )
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
+                                )
+                            }
                         }) { Text("GitHub") }
+                        OutlinedButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Diagnóstico redactado")
+                                putExtra(Intent.EXTRA_TEXT, vm.buildRedactedDiagnostics())
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(share, "Exportar diagnóstico redactado"))
+                            }
+                        }) { Text("Diagnóstico") }
                     }
                     Text(
-                        "Guía rápida: Opciones de desarrollador → Depuración inalámbrica → Emparejar con Shizuku.",
+                        "Guía rápida: Opciones de desarrollador → Depuración inalámbrica → Emparejar con Shizuku → Tocar Autorizar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

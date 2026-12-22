@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.atlascore.android.core.model.AtlasPersistedState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -16,35 +17,33 @@ private val Context.atlasDataStore: DataStore<Preferences> by preferencesDataSto
 
 /**
  * Single source of truth persistence layer backed by Jetpack DataStore.
- * Every control persists in the same gesture and survives kill/reopen, reboot, and updates.
+ * Hardened against corrupted JSON or I/O errors so startup never crashes.
  */
 class AtlasRepository(private val context: Context) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val stateKey = stringPreferencesKey("persisted_state_json")
 
-    val stateFlow: Flow<AtlasPersistedState> = context.atlasDataStore.data.map { prefs ->
-        val raw = prefs[stateKey] ?: return@map AtlasPersistedState()
-        try {
-            json.decodeFromString<AtlasPersistedState>(raw)
-        } catch (_: Exception) {
-            AtlasPersistedState()
+    val stateFlow: Flow<AtlasPersistedState> = context.atlasDataStore.data
+        .catch {
+            emit(androidx.datastore.preferences.core.emptyPreferences())
         }
-    }
+        .map { prefs ->
+            val raw = prefs[stateKey] ?: return@map AtlasPersistedState()
+            runCatching { json.decodeFromString<AtlasPersistedState>(raw) }
+                .getOrElse { AtlasPersistedState() }
+        }
 
-    suspend fun save(state: AtlasPersistedState) {
+    suspend fun save(state: AtlasPersistedState): Result<Unit> = runCatching {
         context.atlasDataStore.edit { prefs ->
             prefs[stateKey] = json.encodeToString(state)
         }
     }
 
-    suspend fun update(transform: (AtlasPersistedState) -> AtlasPersistedState) {
+    suspend fun update(transform: (AtlasPersistedState) -> AtlasPersistedState): Result<Unit> = runCatching {
         context.atlasDataStore.edit { prefs ->
             val current = prefs[stateKey]?.let {
-                try {
-                    json.decodeFromString<AtlasPersistedState>(it)
-                } catch (_: Exception) {
-                    AtlasPersistedState()
-                }
+                runCatching { json.decodeFromString<AtlasPersistedState>(it) }
+                    .getOrElse { AtlasPersistedState() }
             } ?: AtlasPersistedState()
             prefs[stateKey] = json.encodeToString(transform(current))
         }

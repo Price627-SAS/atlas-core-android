@@ -11,44 +11,50 @@ import kotlinx.serialization.json.Json
 
 /**
  * Encrypted transactional journal using atomic temp + fsync + rename writes.
- * If the Keystore key is invalidated, existing journal file is preserved as a quarantine backup
- * instead of being silently overwritten.
+ * Keystore is initialized lazily and all I/O/crypto failures are caught without crashing startup.
  */
 class EncryptedJournalStore(
-    private val context: Context,
-    private val crypto: KeystoreCrypto = KeystoreCrypto(packageManager = context.packageManager)
+    private val context: Context
 ) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val crypto by lazy { KeystoreCrypto(packageManager = context.packageManager) }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val journalFile get() = File(context.filesDir, "atlas_journal.enc")
     private val tempFile get() = File(context.filesDir, "atlas_journal.enc.tmp")
 
     data class LoadResult(
         val entries: List<JournalEntry>,
-        val keyInvalidated: Boolean = false
+        val keyInvalidated: Boolean = false,
+        val errorMessage: String? = null
     )
 
     suspend fun load(): LoadResult = withContext(Dispatchers.IO) {
-        if (!journalFile.exists()) return@withContext LoadResult(emptyList())
-        return@withContext try {
+        try {
+            if (!journalFile.exists()) return@withContext LoadResult(emptyList())
             val raw = journalFile.readText(Charsets.UTF_8)
             val entries = json.decodeFromString<List<JournalEntry>>(raw)
             LoadResult(entries, keyInvalidated = false)
-        } catch (_: Exception) {
-            // Quarantine unreadable journal without destroying evidence
-            val quarantine = File(context.filesDir, "atlas_journal_quarantine_${System.currentTimeMillis()}.bak")
-            journalFile.copyTo(quarantine, overwrite = false)
-            LoadResult(emptyList(), keyInvalidated = true)
+        } catch (t: Throwable) {
+            runCatching {
+                if (journalFile.exists()) {
+                    val quarantine = File(context.filesDir, "atlas_journal_quarantine_${System.currentTimeMillis()}.bak")
+                    journalFile.copyTo(quarantine, overwrite = false)
+                }
+            }
+            LoadResult(
+                entries = emptyList(),
+                keyInvalidated = true,
+                errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "Error al cargar diario cifrado"}"
+            )
         }
     }
 
     suspend fun sealAndPersist(entries: List<JournalEntry>, newEntry: JournalEntry): List<JournalEntry> =
         withContext(Dispatchers.IO) {
             val plainPayload = "${newEntry.action}|${newEntry.command}|${newEntry.beforeValue}|${newEntry.afterValue}"
-            val env = try {
+            val env = runCatching {
                 crypto.encrypt(plainPayload, newEntry.id, newEntry.timestampIso)
-            } catch (_: Exception) {
-                null
-            }
+            }.getOrNull()
+
             val ct = env?.ciphertextBase64 ?: ""
             val hash = Sha256ChainVerifier.computeEntryHash(
                 prevHash = newEntry.prevHash,
@@ -60,17 +66,18 @@ class EncryptedJournalStore(
             )
             val sealed = newEntry.copy(encrypted = env, hash = hash)
             val updated = (listOf(sealed) + entries).take(200)
-            atomicWrite(json.encodeToString(updated))
+            runCatching { atomicWrite(json.encodeToString(updated)) }
             updated
         }
 
     suspend fun saveListAtomic(entries: List<JournalEntry>) = withContext(Dispatchers.IO) {
-        atomicWrite(json.encodeToString(entries))
+        runCatching { atomicWrite(json.encodeToString(entries)) }
     }
 
     fun decryptEntry(entry: JournalEntry): String {
         val env = entry.encrypted ?: return "Sin payload cifrado."
-        return crypto.decrypt(env)
+        return runCatching { crypto.decrypt(env) }
+            .getOrElse { "Error de Keystore: ${it.javaClass.simpleName}" }
     }
 
     private fun atomicWrite(content: String) {

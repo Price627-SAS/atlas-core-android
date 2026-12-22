@@ -8,6 +8,12 @@
         <package android:name="frb.axeron.manager" />
     </queries>
 
+    <!-- Normal install-time permission required by ConnectivityManager.getLinkProperties -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Required for real Shizuku authorization and UID 2000 binding -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <!-- Required only if user grants WRITE_SECURE_SETTINGS via ADB/Shizuku (never forced on launch) -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -23,6 +29,18 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.AtlasCore">
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
             android:name=".MainActivity"
