@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.AtlasPersistedState
+import com.atlascore.android.core.security.AllowlistExecutor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -17,25 +19,45 @@ private val Context.atlasDataStore: DataStore<Preferences> by preferencesDataSto
 
 /**
  * Single source of truth persistence layer backed by Jetpack DataStore.
- * Hardened against corrupted JSON or I/O errors so startup never crashes.
+ * Hardened against corrupted JSON, I/O errors, and stale allowlist schemas.
  */
 class AtlasRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val stateKey = stringPreferencesKey("persisted_state_json")
+    private val allowlistExecutor = AllowlistExecutor()
+
+    private fun migrate(state: AtlasPersistedState): AtlasPersistedState {
+        val mergedAllowlist = allowlistExecutor.mergeFactoryRules(
+            existing = state.allowlist,
+            factory = AtlasDefaults.factoryAllowlist
+        )
+        val mergedBlacklist = if (state.blacklist.isEmpty()) {
+            AtlasDefaults.factoryBlacklist
+        } else {
+            val existingIds = state.blacklist.map { it.id }.toSet()
+            state.blacklist + AtlasDefaults.factoryBlacklist.filter { it.id !in existingIds }
+        }
+        return state.copy(
+            allowlist = mergedAllowlist,
+            blacklist = mergedBlacklist
+        )
+    }
 
     val stateFlow: Flow<AtlasPersistedState> = context.atlasDataStore.data
         .catch {
             emit(androidx.datastore.preferences.core.emptyPreferences())
         }
         .map { prefs ->
-            val raw = prefs[stateKey] ?: return@map AtlasPersistedState()
-            runCatching { json.decodeFromString<AtlasPersistedState>(raw) }
+            val raw = prefs[stateKey] ?: return@map migrate(AtlasPersistedState())
+            val decoded = runCatching { json.decodeFromString<AtlasPersistedState>(raw) }
                 .getOrElse { AtlasPersistedState() }
+            migrate(decoded)
         }
 
     suspend fun save(state: AtlasPersistedState): Result<Unit> = runCatching {
+        val migrated = migrate(state)
         context.atlasDataStore.edit { prefs ->
-            prefs[stateKey] = json.encodeToString(state)
+            prefs[stateKey] = json.encodeToString(migrated)
         }
     }
 
@@ -45,7 +67,8 @@ class AtlasRepository(private val context: Context) {
                 runCatching { json.decodeFromString<AtlasPersistedState>(it) }
                     .getOrElse { AtlasPersistedState() }
             } ?: AtlasPersistedState()
-            prefs[stateKey] = json.encodeToString(transform(current))
+            val updated = migrate(transform(migrate(current)))
+            prefs[stateKey] = json.encodeToString(updated)
         }
     }
 }

@@ -12,42 +12,133 @@ import kotlinx.coroutines.withContext
 data class ValidationOutcome(
     val allowed: Boolean,
     val reason: String,
-    val matchedRule: AllowlistRule? = null
+    val matchedRule: AllowlistRule? = null,
+    val normalizedCommand: String = ""
 )
 
 data class CommandExecutionResult(
     val exitCode: Int,
     val stdout: String,
     val stderr: String,
-    val timedOut: Boolean = false
-)
+    val timedOut: Boolean = false,
+    val usedPath: String = "",
+    val commandLine: String = ""
+) {
+    val summary: String
+        get() = buildString {
+            append("exit=$exitCode")
+            if (usedPath.isNotEmpty()) append(" bin=$usedPath")
+            if (timedOut) append(" [TIMEOUT]")
+            if (stdout.isNotEmpty()) append(" out=\"${stdout.take(120)}\"")
+            if (stderr.isNotEmpty()) append(" err=\"${stderr.take(140)}\"")
+        }
+}
 
 class AllowlistExecutor(
     private val timeoutSeconds: Long = 10L
 ) {
     private val injectionRegex = Regex("""[;&|`$<>\\!\n\r]""")
+    private val whitespaceRegex = Regex("""\s+""")
 
     private val allowedAnimValues = setOf("0.1", "0.2", "0.5", "1.0")
     private val allowedBinaryValues = setOf("0", "1")
     private val allowedBuckets = setOf("active", "working_set", "frequent", "rare", "restricted")
+    private val allowedGameModes = setOf("standard", "performance", "battery", "1", "2", "3")
+    private val allowedAnimKeys = setOf(
+        "window_animation_scale",
+        "transition_animation_scale",
+        "animator_duration_scale"
+    )
+    private val allowedReadGlobalKeys = allowedAnimKeys + setOf(
+        "wifi_scan_throttle_enabled",
+        "private_dns_mode",
+        "development_settings_enabled",
+        "adb_enabled",
+        "zen_mode"
+    )
+    private val allowedReadSystemKeys = setOf(
+        "screen_brightness",
+        "screen_brightness_mode",
+        "screen_off_timeout",
+        "font_scale",
+        "accelerometer_rotation",
+        "show_touches",
+        "haptic_feedback_enabled"
+    )
+    private val allowedReadSecureKeys = setOf(
+        "doze_always_on",
+        "night_display_activated"
+    )
+    private val packageNameRegex = Regex("""^[a-zA-Z0-9._]+$""")
+    private val coreAnimRuleIds = setOf("wl.anim_window", "wl.anim_transition", "wl.anim_animator")
 
     fun hasInjectionCharacters(raw: String): Boolean = injectionRegex.containsMatchIn(raw)
+
+    fun normalizeCommand(raw: String): String =
+        raw.trim().replace(whitespaceRegex, " ")
+
+    /**
+     * Parses `settings get global <key>` output in a locale-safe way.
+     * Android returns "null" when a key was never written yet (default is 1.0f).
+     */
+    fun parseAnimationScaleOutput(raw: String): Float? {
+        val cleaned = raw.trim().lowercase()
+        if (cleaned.isEmpty()) return null
+        if (cleaned == "null") return 1.0f
+        return cleaned.replace(',', '.').toFloatOrNull()
+    }
+
+    /**
+     * Ensures stale DataStore allowlists always retain newly shipped factory rules
+     * and never accidentally lock out core animation scale rules.
+     */
+    fun mergeFactoryRules(
+        existing: List<AllowlistRule>,
+        factory: List<AllowlistRule>
+    ): List<AllowlistRule> {
+        val existingById = existing.associateBy { it.id }.toMutableMap()
+        val merged = mutableListOf<AllowlistRule>()
+        val factoryIds = factory.map { it.id }.toSet()
+
+        // Include every factory rule in canonical order
+        for (f in factory) {
+            val prev = existingById.remove(f.id)
+            if (prev == null) {
+                merged += f
+            } else if (f.id in coreAnimRuleIds) {
+                // Keep exact canonical prefix/subcommand/allowedValues for core animation rules
+                merged += f.copy(enabled = true)
+            } else {
+                merged += prev.copy(
+                    prefix = f.prefix,
+                    subcommand = f.subcommand,
+                    allowedValues = f.allowedValues,
+                    description = f.description,
+                    isFactory = true
+                )
+            }
+        }
+        // Preserve any user-created custom rules
+        existing.filter { it.id !in factoryIds }.forEach { merged += it }
+        return merged
+    }
 
     fun validate(
         command: String,
         allowlist: List<AllowlistRule>,
         blacklist: List<BlacklistEntry>
     ): ValidationOutcome {
-        val clean = command.trim()
-        if (clean.isEmpty()) {
+        val rawTrimmed = command.trim()
+        if (rawTrimmed.isEmpty()) {
             return ValidationOutcome(false, "Comando vacío.")
         }
-        if (hasInjectionCharacters(clean)) {
+        if (hasInjectionCharacters(rawTrimmed)) {
             return ValidationOutcome(
                 false,
                 "Rechazado por AllowlistExecutor: metacaracteres de inyección detectados."
             )
         }
+        val clean = normalizeCommand(rawTrimmed)
 
         val lower = clean.lowercase()
         val blocked = blacklist.firstOrNull { entry ->
@@ -56,45 +147,108 @@ class AllowlistExecutor(
         if (blocked != null) {
             return ValidationOutcome(
                 false,
-                "Protegido por Lista Negra: ${blocked.target} (${blocked.reason})."
+                "Protegido por Lista Negra: ${blocked.target} (${blocked.reason}).",
+                normalizedCommand = clean
             )
         }
 
         val rule = allowlist.firstOrNull { r ->
             if (!r.enabled) return@firstOrNull false
-            val fullPrefix = "${r.prefix.trim()} ${r.subcommand.trim()}".trim()
+            val fullPrefix = normalizeCommand("${r.prefix} ${r.subcommand}")
             clean == fullPrefix || clean.startsWith("$fullPrefix ")
         } ?: return ValidationOutcome(
             false,
-            "Comando fuera de la Lista Blanca activa o regla desactivada."
+            "Comando fuera de la Lista Blanca activa o regla desactivada: \"$clean\".",
+            normalizedCommand = clean
         )
 
         val paramCheck = validateParameters(rule, clean)
         if (!paramCheck.first) {
-            return ValidationOutcome(false, paramCheck.second)
+            return ValidationOutcome(false, paramCheck.second, matchedRule = rule, normalizedCommand = clean)
         }
 
         return ValidationOutcome(
             allowed = true,
             reason = "Autorizado por ${rule.id} (${rule.risk}).",
-            matchedRule = rule
+            matchedRule = rule,
+            normalizedCommand = clean
         )
     }
 
     private fun validateParameters(rule: AllowlistRule, clean: String): Pair<Boolean, String> {
-        val prefix = "${rule.prefix.trim()} ${rule.subcommand.trim()}".trim()
+        val prefix = normalizeCommand("${rule.prefix} ${rule.subcommand}")
         val rest = clean.removePrefix(prefix).trim()
         return when (rule.id) {
             "wl.anim_window", "wl.anim_transition", "wl.anim_animator" -> {
-                if (rest in allowedAnimValues) true to "" else false to "Valor de animación inválido: $rest"
+                if (rest in allowedAnimValues) true to ""
+                else false to "Valor de animación inválido: \"$rest\" (permitidos: 0.1, 0.2, 0.5, 1.0)."
             }
-            "wl.wifi_throttle" -> {
-                if (rest in allowedBinaryValues) true to "" else false to "Valor binario inválido: $rest"
+            "wl.anim_get_global" -> {
+                if (rest in allowedReadGlobalKeys) true to ""
+                else false to "Clave global de lectura no permitida: \"$rest\"."
+            }
+            "wl.settings_get_system" -> {
+                if (rest in allowedReadSystemKeys) true to ""
+                else false to "Clave system de lectura no permitida: \"$rest\"."
+            }
+            "wl.settings_get_secure" -> {
+                if (rest in allowedReadSecureKeys) true to ""
+                else false to "Clave secure de lectura no permitida: \"$rest\"."
+            }
+            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display" -> {
+                if (rest in allowedBinaryValues) true to ""
+                else false to "Valor binario inválido: \"$rest\" (permitidos: 0, 1)."
+            }
+            "wl.brightness_mode" -> {
+                if (rest in allowedBinaryValues) true to ""
+                else false to "Modo de brillo inválido: \"$rest\" (0=manual, 1=adaptativo)."
+            }
+            "wl.brightness_level" -> {
+                val n = rest.toIntOrNull()
+                if (n != null && n in 1..255) true to ""
+                else false to "Brillo fuera de rango seguro (1–255): \"$rest\"."
+            }
+            "wl.screen_timeout" -> {
+                val n = rest.toLongOrNull()
+                if (n != null && n in setOf(15000L, 30000L, 60000L, 120000L, 300000L, 600000L)) true to ""
+                else false to "Tiempo de pantalla inválido: \"$rest\"."
             }
             "wl.standby_bucket" -> {
-                val parts = rest.split(Regex("\\s+"))
-                if (parts.size == 2 && parts[1] in allowedBuckets) true to ""
-                else false to "Standby bucket inválido: $rest"
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] in allowedBuckets) true to ""
+                else false to "Standby bucket inválido: \"$rest\"."
+            }
+            "wl.game_mode" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && parts[0] in allowedGameModes && packageNameRegex.matches(parts[1])) true to ""
+                else false to "Modo de juego inválido: \"$rest\"."
+            }
+            "wl.art_compile" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && parts[0] == "speed-profile" && packageNameRegex.matches(parts[1])) true to ""
+                else false to "Compilación ART inválida: \"$rest\" (permitido: speed-profile <paquete>)."
+            }
+            "wl.wm_density" -> {
+                if (rest == "reset") {
+                    true to ""
+                } else {
+                    val dpi = rest.toIntOrNull()
+                    if (dpi != null && dpi in 200..640) true to ""
+                    else false to "DPI fuera de rango seguro (200–640 o reset): \"$rest\"."
+                }
+            }
+            "wl.freeze_pkg", "wl.unfreeze_pkg" -> {
+                if (packageNameRegex.matches(rest)) true to ""
+                else false to "Nombre de paquete inválido: \"$rest\"."
+            }
+            "wl.appops_bg" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 3 &&
+                    packageNameRegex.matches(parts[0]) &&
+                    parts[1] == "RUN_IN_BACKGROUND" &&
+                    parts[2] in setOf("allow", "ignore")
+                ) true to ""
+                else false to "Parámetros App Ops inválidos: \"$rest\"."
             }
             "wl.fstrim" -> {
                 if (rest.isEmpty()) true to "" else false to "sm fstrim no acepta argumentos."
@@ -105,7 +259,6 @@ class AllowlistExecutor(
 
     /**
      * Bounded-timeout runner with concurrent stdout/stderr drainage.
-     * Note: executed only after validate() succeeds and only when a real UID 2000 bridge is available.
      */
     suspend fun runValidatedShell(argv: List<String>): CommandExecutionResult = withContext(Dispatchers.IO) {
         val process = ProcessBuilder(argv).start()
@@ -118,12 +271,21 @@ class AllowlistExecutor(
         val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
         if (!finished) {
             process.destroyForcibly()
-            return@withContext CommandExecutionResult(-1, "", "Tiempo límite agotado (${timeoutSeconds}s).", timedOut = true)
+            return@withContext CommandExecutionResult(
+                exitCode = -1,
+                stdout = "",
+                stderr = "Tiempo límite agotado (${timeoutSeconds}s).",
+                timedOut = true,
+                usedPath = argv.firstOrNull().orEmpty(),
+                commandLine = argv.joinToString(" ")
+            )
         }
         CommandExecutionResult(
             exitCode = process.exitValue(),
             stdout = outDeferred.await().trim(),
-            stderr = errDeferred.await().trim()
+            stderr = errDeferred.await().trim(),
+            usedPath = argv.firstOrNull().orEmpty(),
+            commandLine = argv.joinToString(" ")
         )
     }
 }

@@ -14,6 +14,11 @@ import com.atlascore.android.core.security.ThermalGuard
 import java.time.Instant
 import java.util.UUID
 
+data class StepOutcome(
+    val ok: Boolean,
+    val detail: String = ""
+)
+
 data class PsevjRequest(
     val action: String,
     val moduleId: String,
@@ -38,7 +43,7 @@ data class PsevjResult(
 /**
  * Pure Kotlin transactional P-S-E-V-J engine:
  * Pre-check -> Snapshot -> Execute -> Verify -> Journal.
- * Automatically rolls back and emits FAILED_VERIFICATION if verification fails.
+ * Automatically rolls back and emits detailed exitCode/stdout/stderr diagnostics on failure.
  */
 class PsevjEngine(
     private val allowlistExecutor: AllowlistExecutor = AllowlistExecutor(),
@@ -56,13 +61,44 @@ class PsevjEngine(
         execute: () -> Boolean,
         verify: () -> Boolean,
         rollback: () -> Unit
+    ): PsevjResult = runDetailed(
+        request = request,
+        privilegeMode = privilegeMode,
+        tempCelsius = tempCelsius,
+        batteryPct = batteryPct,
+        charging = charging,
+        allowlist = allowlist,
+        blacklist = blacklist,
+        previousEntry = previousEntry,
+        execute = { StepOutcome(execute()) },
+        verify = { StepOutcome(verify()) },
+        rollback = rollback
+    )
+
+    fun runDetailed(
+        request: PsevjRequest,
+        privilegeMode: PrivilegeMode,
+        tempCelsius: Float,
+        batteryPct: Int,
+        charging: Boolean,
+        allowlist: List<AllowlistRule>,
+        blacklist: List<BlacklistEntry>,
+        previousEntry: JournalEntry?,
+        execute: () -> StepOutcome,
+        verify: () -> StepOutcome,
+        rollback: () -> Unit
     ): PsevjResult {
         val id = "tx_${UUID.randomUUID().toString().take(8)}"
         val seq = (previousEntry?.seq ?: 0L) + 1L
         val prevHash = previousEntry?.hash ?: AtlasDefaults.GENESIS_HASH
         val steps = mutableListOf<JournalStepTrace>()
 
-        fun buildEntry(status: JournalStatus, reversible: Boolean, rolledBack: Boolean): JournalEntry {
+        fun buildEntry(
+            status: JournalStatus,
+            reversible: Boolean,
+            rolledBack: Boolean,
+            diagSummary: String = ""
+        ): JournalEntry {
             val ts = nowProvider()
             val hash = Sha256ChainVerifier.computeEntryHash(
                 prevHash = prevHash,
@@ -86,6 +122,7 @@ class PsevjEngine(
                 keyPath = request.keyPath,
                 beforeValue = request.beforeValue,
                 afterValue = request.afterValue,
+                diagnosticDetail = diagSummary,
                 steps = steps.toList(),
                 prevHash = prevHash,
                 hash = hash
@@ -94,9 +131,10 @@ class PsevjEngine(
 
         // 1. Pre-check: privileges, thermal guards, fstrim energy, allowlist
         if (request.requiresUid2000 && privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
-            steps += JournalStepTrace("Pre-check", "blocked", "Modo sin Shizuku: requiere UID 2000 o WRITE_SECURE_SETTINGS.", nowProvider())
+            val reason = "Modo sin Shizuku: requiere UID 2000 o WRITE_SECURE_SETTINGS."
+            steps += JournalStepTrace("Pre-check", "blocked", reason, nowProvider())
             steps += JournalStepTrace("Journal", "ok", "Bloqueo auditado.", nowProvider())
-            return PsevjResult(false, JournalStatus.BLOCKED_PRIVILEGE, "Solo lectura sin Shizuku.", buildEntry(JournalStatus.BLOCKED_PRIVILEGE, false, false))
+            return PsevjResult(false, JournalStatus.BLOCKED_PRIVILEGE, reason, buildEntry(JournalStatus.BLOCKED_PRIVILEGE, false, false, reason))
         }
 
         val thermalDecision = if (request.requiresFstrimGuards) {
@@ -107,48 +145,81 @@ class PsevjEngine(
         if (!thermalDecision.allowed) {
             steps += JournalStepTrace("Pre-check", "blocked", thermalDecision.reason, nowProvider())
             steps += JournalStepTrace("Journal", "ok", "Bloqueo térmico auditado.", nowProvider())
-            return PsevjResult(false, JournalStatus.BLOCKED_THERMAL, thermalDecision.reason, buildEntry(JournalStatus.BLOCKED_THERMAL, false, false))
+            return PsevjResult(false, JournalStatus.BLOCKED_THERMAL, thermalDecision.reason, buildEntry(JournalStatus.BLOCKED_THERMAL, false, false, thermalDecision.reason))
         }
 
         val validation = allowlistExecutor.validate(request.command, allowlist, blacklist)
         if (!validation.allowed && !request.riskOverrideConfirmed) {
             steps += JournalStepTrace("Pre-check", "blocked", validation.reason, nowProvider())
             steps += JournalStepTrace("Journal", "ok", "Rechazo de Allowlist auditado.", nowProvider())
-            return PsevjResult(false, JournalStatus.BLOCKED_ALLOWLIST, validation.reason, buildEntry(JournalStatus.BLOCKED_ALLOWLIST, false, false))
+            return PsevjResult(
+                ok = false,
+                status = JournalStatus.BLOCKED_ALLOWLIST,
+                message = validation.reason,
+                entry = buildEntry(JournalStatus.BLOCKED_ALLOWLIST, false, false, validation.reason)
+            )
         }
-        steps += JournalStepTrace("Pre-check", "ok", if (request.riskOverrideConfirmed) "Confirmación explícita de Riesgo." else validation.reason, nowProvider())
+        steps += JournalStepTrace(
+            "Pre-check",
+            "ok",
+            if (request.riskOverrideConfirmed) "Confirmación explícita de Riesgo." else validation.reason,
+            nowProvider()
+        )
 
         // 2. Snapshot
         steps += JournalStepTrace("Snapshot", "ok", "Instantánea: ${request.keyPath ?: request.moduleId} = ${request.beforeValue ?: "prev"}", nowProvider())
 
         // 3. Execute
-        val executedOk = execute()
-        if (!executedOk) {
-            steps += JournalStepTrace("Execute", "fail", "La ejecución no aplicó cambios. Rollback preventivo.", nowProvider())
-            rollback()
-            steps += JournalStepTrace("Journal", "ok", "Fallo registrado.", nowProvider())
-            return PsevjResult(false, JournalStatus.ROLLED_BACK, "No se pudo aplicar el cambio.", buildEntry(JournalStatus.ROLLED_BACK, false, true))
+        val execOutcome = execute()
+        if (!execOutcome.ok) {
+            val failDetail = execOutcome.detail.ifBlank { "La ejecución no aplicó cambios." }
+            steps += JournalStepTrace("Execute", "fail", "$failDetail Rollback preventivo.", nowProvider())
+            runCatching { rollback() }
+            steps += JournalStepTrace("Journal", "ok", "Fallo registrado: $failDetail", nowProvider())
+            return PsevjResult(
+                ok = false,
+                status = JournalStatus.ROLLED_BACK,
+                message = "ROLLED_BACK: $failDetail",
+                entry = buildEntry(JournalStatus.ROLLED_BACK, false, true, failDetail)
+            )
         }
-        steps += JournalStepTrace("Execute", "ok", "Ejecutado: ${request.command}", nowProvider())
+        steps += JournalStepTrace(
+            "Execute",
+            "ok",
+            execOutcome.detail.ifBlank { "Ejecutado: ${request.command}" },
+            nowProvider()
+        )
 
         // 4. Verify
-        val verified = verify()
-        if (!verified) {
-            rollback()
-            steps += JournalStepTrace("Verify", "fail", "Verificación fallida; rollback automático ejecutado.", nowProvider())
-            steps += JournalStepTrace("Journal", "ok", "Marcado FAILED_VERIFICATION.", nowProvider())
+        val verifyOutcome = verify()
+        if (!verifyOutcome.ok) {
+            runCatching { rollback() }
+            val verifyDetail = verifyOutcome.detail.ifBlank { "Verificación posterior no coincidió." }
+            steps += JournalStepTrace("Verify", "fail", "$verifyDetail Rollback automático ejecutado.", nowProvider())
+            steps += JournalStepTrace("Journal", "ok", "Marcado FAILED_VERIFICATION: $verifyDetail", nowProvider())
             return PsevjResult(
                 ok = false,
                 status = JournalStatus.FAILED_VERIFICATION,
-                message = "FAILED_VERIFICATION: cambio revertido automáticamente.",
-                entry = buildEntry(JournalStatus.FAILED_VERIFICATION, false, true)
+                message = "FAILED_VERIFICATION: $verifyDetail",
+                entry = buildEntry(JournalStatus.FAILED_VERIFICATION, false, true, verifyDetail)
             )
         }
-        steps += JournalStepTrace("Verify", "ok", "Estado posterior verificado.", nowProvider())
+        steps += JournalStepTrace(
+            "Verify",
+            "ok",
+            verifyOutcome.detail.ifBlank { "Estado posterior verificado." },
+            nowProvider()
+        )
 
         // 5. Journal
         val finalStatus = if (request.riskOverrideConfirmed) JournalStatus.RISK_OVERRIDE else JournalStatus.OK
+        val okDetail = verifyOutcome.detail.ifBlank { execOutcome.detail }
         steps += JournalStepTrace("Journal", "ok", "Listo para sellado cifrado AES-256-GCM.", nowProvider())
-        return PsevjResult(true, finalStatus, "Aplicado y verificado.", buildEntry(finalStatus, request.reversible, false))
+        return PsevjResult(
+            ok = true,
+            status = finalStatus,
+            message = "Aplicado y verificado. ${if (okDetail.isNotBlank()) "($okDetail)" else ""}".trim(),
+            entry = buildEntry(finalStatus, request.reversible, false, okDetail)
+        )
     }
 }

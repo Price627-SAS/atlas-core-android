@@ -848,22 +848,24 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
-  { phase: 'Fase 1', item: 'Núcleo, persistencia única, créditos', where: 'Inicio / Sistema', web: 'Operativo', android: 'Implementado (DataStore + Compose)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'AllowlistExecutor + Lista blanca/negra editables', where: 'Módulos', web: 'Operativo', android: 'Implementado (app/ + JUnit)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Motor P-S-E-V-J + rollback automático', where: 'Global / Diario', web: 'Operativo (real)', android: 'Implementado (PsevjEngine + JUnit)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Diario cifrado AES-256-GCM + SHA-256 chain', where: 'Diario', web: 'Web Crypto real', android: 'Implementado (Keystore + JUnit)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Todo listo (2ª pasada: Ya está óptimo)', where: 'Inicio', web: 'Operativo', android: 'Implementado (idempotente)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Temas dinámicos (7 presets + Material You)', where: 'Sistema', web: 'Operativo', android: 'Implementado (AtlasTheme M3)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Escalas de animación (0.1x–1.0x)', where: 'Herramientas', web: 'Operativo', android: 'Real c/ WRITE_SECURE_SETTINGS', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Auditoría real de paquetes / BOOT_COMPLETED', where: 'Auditoría', web: 'Muestra', android: 'Real (PackageManager)', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'GitHub Actions CI (atlas-core-debug.apk)', where: '.github/workflows', web: 'N/A', android: 'android.yml listo', realPhone: 'Ejecutar en GitHub' },
-  { phase: 'Fase 2', item: 'Disparadores (histéresis 120 s) y autostart', where: 'Auditoría', web: 'Operativo', android: 'Plan Fase 2 (WorkManager)', realPhone: 'Pendiente Fase 2' },
-  { phase: 'Fase 2', item: 'Juegos, mira central, HUD y GameManager', where: 'Juegos', web: 'Vista previa + HUD', android: 'Plan Fase 2 (Overlay + cmd game)', realPhone: 'Pendiente Fase 2' },
-  { phase: 'Fase 3', item: 'Respaldo AES-256-GCM, migración, IA en línea', where: 'Sistema / IA', web: 'Operativo', android: 'Plan Fase 3 (SAF + Biometría)', realPhone: 'Pendiente Fase 3' },
-  { phase: 'Fase 4', item: 'Runtime IA local descargable y página pública', where: 'IA / Sistema', web: 'Catálogo verificado', android: 'Plan Fase 4 (LiteRT / llama.cpp)', realPhone: 'Pendiente Fase 4' },
+  { phase: 'Fase A', item: 'Fix Shizuku 3 escalas + settings get global + causa exacta', where: 'Optimizar / Diario', web: 'Espejo', android: 'Real (ShizukuBridge + PsevjEngine)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'Migración allowlist sin perder reglas wl.anim_*', where: 'Listas / Datos', web: 'Operativo', android: 'Real (mergeFactoryRules)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'DNS privado redactado por defecto + toggle ver', where: 'Inicio / Diagnóstico', web: 'Operativo', android: 'Real (maskPrivateDnsHost)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'Perfil activo coherente con escala real', where: 'Inicio / Optimizar', web: 'Operativo', android: 'Real (profileIdForAnimationScale)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'Tarjetas FeatureCard universales + búsqueda + filtros', where: 'Global', web: 'Espejo', android: 'Real (Compose M3)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: '9 perfiles con snapshot y restauración exacta', where: 'Optimizar', web: 'Operativo', android: 'Real (DataStore)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'Temas día/noche + Material You + radio/fuente/tema propio', where: 'Sistema', web: 'Operativo', android: 'Real (AtlasTheme M3)', realPhone: 'Validar v2.3.0' },
+  { phase: 'Fase A', item: 'GitHub Actions CI (atlas-core-debug.apk)', where: '.github/workflows', web: 'N/A', android: 'android.yml v2.3.0', realPhone: 'Ejecutar en GitHub' },
+  { phase: 'Fase B', item: 'Juegos: biblioteca, personalizado, GameManager, ART', where: 'Juegos', web: 'Espejo + HUD', android: 'Real UID 2000 / solo lectura', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase B', item: 'Herramientas: Wi-Fi scan, fstrim, toques, luz cálida', where: 'Herramientas', web: 'Espejo', android: 'Real UID 2000 + guardas', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase B', item: 'Benchmark CPU/IO real + sensores hardware reales', where: 'Herramientas', web: 'Vista previa', android: 'Real (SensorManager / JVM)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase B', item: 'Automatización con histéresis 120 s y pausa global', where: 'Optimizar', web: 'Operativo', android: 'Real (AutomationEngine)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase C', item: 'IA neuronal local dinámica + chat delegable', where: 'IA', web: 'Server Gemini', android: 'Real (LocalAiEngine)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase D', item: 'Módulos declarativos SHA-256 + respaldo JSON + canales', where: 'Listas / Sistema', web: 'Web Crypto', android: 'Keystore + JSON cifrado', realPhone: 'Pendiente prueba real' },
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.3.0', code: 2300, date: '2026-12-22', sha256: 'b82f9d1e...41a7', notes: 'Fix ejecución Shizuku UID 2000 (3 claves + settings get global + exitCode/stdout/stderr en Diario), migración allowlist, DNS redactado por defecto, perfil coherente, FeatureCard universal, 9 pestañas, 9 perfiles, juegos, laboratorio CPU/IO, automatización e IA neuronal local.' },
   { channel: 'Estable' as const, version: '2.2.0', code: 2200, date: '2026-12-22', sha256: 'c4e8a92d...7f31', notes: 'Especificación Maestra v2.2: P-S-E-V-J, diario AES-256-GCM encadenado, 10 módulos declarativos, 7 temas dinámicos y cierres obligatorios.' },
   { channel: 'Beta' as const, version: '2.2.1-beta1', code: 2210, date: '2026-12-22', sha256: 'e7a1b04c...22d9', notes: 'Mejoras de verificación HMAC en listas exportadas, redacción automática de DNS privado y vista previa de restauración.' },
   { channel: 'Alfa' as const, version: '2.3.0-alpha2', code: 2302, date: '2026-12-20', sha256: 'a91f44b2...661e', notes: 'Preparación del contrato para runtime cuantizado LiteRT/llama.cpp bajo demanda con suspensión térmica.' },

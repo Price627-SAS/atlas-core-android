@@ -10,11 +10,15 @@ import com.atlascore.android.core.model.AnimationScale
  */
 class AnimationController(private val context: Context) {
 
-    fun readWindowScale(): Float = try {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.WINDOW_ANIMATION_SCALE, 1.0f)
-    } catch (_: Exception) {
-        1.0f
+    fun readAllScales(): Triple<Float, Float, Float> {
+        val cr = context.contentResolver
+        val w = runCatching { Settings.Global.getFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, 1.0f) }.getOrDefault(1.0f)
+        val t = runCatching { Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1.0f) }.getOrDefault(1.0f)
+        val a = runCatching { Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f) }.getOrDefault(1.0f)
+        return Triple(w, t, a)
     }
+
+    fun readWindowScale(): Float = readAllScales().first
 
     fun applyAllScales(scale: AnimationScale): Boolean {
         return try {
@@ -28,12 +32,14 @@ class AnimationController(private val context: Context) {
         }
     }
 
-    fun verifyWindowScale(expected: AnimationScale): Boolean {
-        return try {
-            val actual = Settings.Global.getFloat(context.contentResolver, Settings.Global.WINDOW_ANIMATION_SCALE, -1f)
-            kotlin.math.abs(actual - expected.floatValue) < 0.02f
-        } catch (_: Exception) {
-            false
-        }
+    fun verifyAllScales(expected: AnimationScale): Pair<Boolean, String> {
+        val (w, t, a) = readAllScales()
+        val exp = expected.floatValue
+        val ok = kotlin.math.abs(w - exp) < 0.02f &&
+            kotlin.math.abs(t - exp) < 0.02f &&
+            kotlin.math.abs(a - exp) < 0.02f
+        return ok to "w=$w t=$t a=$a (esperado=$exp)"
     }
+
+    fun verifyWindowScale(expected: AnimationScale): Boolean = verifyAllScales(expected).first
 }

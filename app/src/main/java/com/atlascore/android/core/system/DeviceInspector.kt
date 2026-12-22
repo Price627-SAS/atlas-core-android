@@ -7,13 +7,18 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.view.Display
 import com.atlascore.android.core.model.AuditedAppInfo
 import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.PrivilegeMode
@@ -83,12 +88,23 @@ class DeviceInspector(private val context: Context) {
         }.onFailure { warnings += "Almacenamiento: ${it.javaClass.simpleName}" }
 
         var privateDnsHost = "No expuesto / solo lectura"
+        var networkTransport = "Sin red"
+        var vpnActive = false
         runCatching {
             val hasNetPerm = context.checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE) ==
                 PackageManager.PERMISSION_GRANTED
             if (hasNetPerm) {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 val activeNet = cm?.activeNetwork
+                val caps = if (cm != null && activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+                vpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                networkTransport = when {
+                    caps == null -> "Sin red activa"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                    else -> "Otra red"
+                }
                 val linkProps = if (cm != null && activeNet != null) cm.getLinkProperties(activeNet) else null
                 privateDnsHost = when {
                     linkProps == null -> "Sin red activa"
@@ -109,6 +125,37 @@ class DeviceInspector(private val context: Context) {
         val winScale = safeReadGlobalFloat(resolver, Settings.Global.WINDOW_ANIMATION_SCALE, 1.0f)
         val transScale = safeReadGlobalFloat(resolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1.0f)
         val animScale = safeReadGlobalFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f)
+
+        val wifiThrottle = runCatching {
+            Settings.Global.getInt(resolver, "wifi_scan_throttle_enabled") == 1
+        }.getOrNull()
+        val showTouches = runCatching {
+            Settings.System.getInt(resolver, "show_touches") == 1
+        }.getOrNull()
+        val aod = runCatching {
+            Settings.Secure.getInt(resolver, "doze_always_on") == 1
+        }.getOrNull()
+        val nightDisplay = runCatching {
+            Settings.Secure.getInt(resolver, "night_display_activated") == 1
+        }.getOrNull()
+        val brightness = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrNull()
+        val brightnessAuto = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == 1
+        }.getOrNull()
+        val screenTimeout = runCatching {
+            Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT)
+        }.getOrNull()
+
+        var densityDpi = 0
+        var refreshRateHz = 60f
+        runCatching {
+            densityDpi = context.resources.displayMetrics.densityDpi
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            refreshRateHz = display?.refreshRate ?: 60f
+        }
 
         val shizukuInstalled = isPackageInstalled("moe.shizuku.privileged.api")
         val axManagerInstalled = isPackageInstalled("frb.axeron.manager")
@@ -136,6 +183,17 @@ class DeviceInspector(private val context: Context) {
             windowAnimationScale = winScale,
             transitionAnimationScale = transScale,
             animatorDurationScale = animScale,
+            wifiScanThrottleEnabled = wifiThrottle,
+            showTouchesEnabled = showTouches,
+            alwaysOnDisplayEnabled = aod,
+            nightDisplayEnabled = nightDisplay,
+            brightnessLevel = brightness,
+            brightnessAuto = brightnessAuto,
+            screenTimeoutMs = screenTimeout,
+            densityDpi = densityDpi,
+            refreshRateHz = refreshRateHz,
+            networkTransport = networkTransport,
+            vpnActive = vpnActive,
             privilegeMode = privilegeMode,
             shizukuInstalled = shizukuInstalled,
             axManagerInstalled = axManagerInstalled
@@ -145,14 +203,24 @@ class DeviceInspector(private val context: Context) {
 
     fun captureSnapshot(): DeviceSnapshot = captureSnapshotSafe().snapshot
 
-    fun auditInstalledApps(limit: Int = 25): List<AuditedAppInfo> {
+    fun listHardwareSensors(limit: Int = 18): List<String> {
+        return runCatching {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return emptyList()
+            sm.getSensorList(Sensor.TYPE_ALL)
+                .take(limit)
+                .map { "${it.name} (${it.vendor})" }
+        }.getOrDefault(emptyList())
+    }
+
+    fun auditInstalledApps(limit: Int = 35): List<AuditedAppInfo> {
         return runCatching {
             val pm = context.packageManager
             val criticalPackages = setOf(
                 "com.android.systemui",
                 "com.android.server.telecom",
                 "com.android.settings",
-                "com.google.android.marvin.talkback"
+                "com.google.android.marvin.talkback",
+                "moe.shizuku.privileged.api"
             )
             val dangerousPerms = setOf(
                 Manifest.permission.CAMERA,
@@ -162,7 +230,6 @@ class DeviceInspector(private val context: Context) {
                 Manifest.permission.READ_CONTACTS
             )
 
-            // Use GET_PERMISSIONS only (avoid heavy GET_RECEIVERS to prevent TransactionTooLargeException)
             val flags = PackageManager.GET_PERMISSIONS
             val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags.toLong()))
@@ -175,6 +242,7 @@ class DeviceInspector(private val context: Context) {
                 .mapNotNull { info ->
                     val appInfo = info.applicationInfo ?: return@mapNotNull null
                     val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    val isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME
                     val requested = info.requestedPermissions?.toSet() ?: emptySet()
                     val dangerousCount = requested.count { it in dangerousPerms }
                     val hasBoot = Manifest.permission.RECEIVE_BOOT_COMPLETED in requested
@@ -186,10 +254,11 @@ class DeviceInspector(private val context: Context) {
                         isSystem = isSystem,
                         hasBootCompleted = hasBoot,
                         requestedDangerousCount = dangerousCount,
-                        criticalExcluded = info.packageName in criticalPackages
+                        criticalExcluded = info.packageName in criticalPackages,
+                        isLikelyGame = isGame
                     )
                 }
-                .sortedWith(compareByDescending<AuditedAppInfo> { it.requestedDangerousCount }.thenBy { it.label })
+                .sortedWith(compareByDescending<AuditedAppInfo> { it.isLikelyGame }.thenByDescending { it.requestedDangerousCount }.thenBy { it.label })
                 .take(limit)
         }.getOrDefault(emptyList())
     }

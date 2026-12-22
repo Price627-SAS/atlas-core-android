@@ -40,7 +40,12 @@ class MainActivity : ComponentActivity() {
             val startupError by vm.startupError.collectAsState()
             val context = LocalContext.current
 
-            AtlasTheme(preset = persisted.themePreset) {
+            AtlasTheme(
+                preset = persisted.themePreset,
+                darkModeOverride = persisted.darkModeOverride,
+                cornerRadiusDp = persisted.cornerRadiusDp,
+                fontScale = persisted.fontScale
+            ) {
                 if (startupError != null) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(

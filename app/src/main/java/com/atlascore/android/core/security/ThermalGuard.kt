@@ -26,7 +26,7 @@ object ThermalGuard {
             zone == ThermalZone.CRITICAL && !riskOverrideConfirmed -> GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "Guarda térmica crítica (${"%.1f".format(tempCelsius)} °C ≥ 42 °C): escrituras y automatizaciones bloqueadas."
+                reason = "Guarda térmica crítica (${String.format(java.util.Locale.US, "%.1f", tempCelsius)} °C ≥ 42 °C): escrituras y automatizaciones bloqueadas."
             )
             else -> GuardDecision(
                 allowed = true,
@@ -42,7 +42,7 @@ object ThermalGuard {
             return GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "fstrim bloqueado: temperatura ${"%.1f".format(tempCelsius)} °C (exige ≤38 °C)."
+                reason = "fstrim bloqueado: temperatura ${String.format(java.util.Locale.US, "%.1f", tempCelsius)} °C (exige ≤38 °C)."
             )
         }
         if (batteryPct < FSTRIM_MIN_BATTERY_PCT && !charging) {
