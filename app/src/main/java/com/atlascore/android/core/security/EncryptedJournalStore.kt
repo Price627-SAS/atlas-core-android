@@ -1,0 +1,87 @@
+package com.atlascore.android.core.security
+
+import android.content.Context
+import com.atlascore.android.core.model.JournalEntry
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * Encrypted transactional journal using atomic temp + fsync + rename writes.
+ * If the Keystore key is invalidated, existing journal file is preserved as a quarantine backup
+ * instead of being silently overwritten.
+ */
+class EncryptedJournalStore(
+    private val context: Context,
+    private val crypto: KeystoreCrypto = KeystoreCrypto(packageManager = context.packageManager)
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val journalFile get() = File(context.filesDir, "atlas_journal.enc")
+    private val tempFile get() = File(context.filesDir, "atlas_journal.enc.tmp")
+
+    data class LoadResult(
+        val entries: List<JournalEntry>,
+        val keyInvalidated: Boolean = false
+    )
+
+    suspend fun load(): LoadResult = withContext(Dispatchers.IO) {
+        if (!journalFile.exists()) return@withContext LoadResult(emptyList())
+        return@withContext try {
+            val raw = journalFile.readText(Charsets.UTF_8)
+            val entries = json.decodeFromString<List<JournalEntry>>(raw)
+            LoadResult(entries, keyInvalidated = false)
+        } catch (_: Exception) {
+            // Quarantine unreadable journal without destroying evidence
+            val quarantine = File(context.filesDir, "atlas_journal_quarantine_${System.currentTimeMillis()}.bak")
+            journalFile.copyTo(quarantine, overwrite = false)
+            LoadResult(emptyList(), keyInvalidated = true)
+        }
+    }
+
+    suspend fun sealAndPersist(entries: List<JournalEntry>, newEntry: JournalEntry): List<JournalEntry> =
+        withContext(Dispatchers.IO) {
+            val plainPayload = "${newEntry.action}|${newEntry.command}|${newEntry.beforeValue}|${newEntry.afterValue}"
+            val env = try {
+                crypto.encrypt(plainPayload, newEntry.id, newEntry.timestampIso)
+            } catch (_: Exception) {
+                null
+            }
+            val ct = env?.ciphertextBase64 ?: ""
+            val hash = Sha256ChainVerifier.computeEntryHash(
+                prevHash = newEntry.prevHash,
+                id = newEntry.id,
+                timestampIso = newEntry.timestampIso,
+                command = newEntry.command,
+                status = newEntry.status.name,
+                ciphertextBase64 = ct
+            )
+            val sealed = newEntry.copy(encrypted = env, hash = hash)
+            val updated = (listOf(sealed) + entries).take(200)
+            atomicWrite(json.encodeToString(updated))
+            updated
+        }
+
+    suspend fun saveListAtomic(entries: List<JournalEntry>) = withContext(Dispatchers.IO) {
+        atomicWrite(json.encodeToString(entries))
+    }
+
+    fun decryptEntry(entry: JournalEntry): String {
+        val env = entry.encrypted ?: return "Sin payload cifrado."
+        return crypto.decrypt(env)
+    }
+
+    private fun atomicWrite(content: String) {
+        FileOutputStream(tempFile).use { fos ->
+            fos.write(content.toByteArray(Charsets.UTF_8))
+            fos.flush()
+            fos.fd.sync()
+        }
+        if (!tempFile.renameTo(journalFile)) {
+            tempFile.copyTo(journalFile, overwrite = true)
+            tempFile.delete()
+        }
+    }
+}

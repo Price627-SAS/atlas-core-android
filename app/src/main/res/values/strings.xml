@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Atlas Core</string>
+    <string name="app_tagline">Tu equipo, en su mejor punto.</string>
+    <string name="credits_primary">Desarrollado por John · Price627-SAS</string>
+    <string name="credits_secondary">Co-creado con Lilith — arquitectura, IA y diseño.</string>
+</resources>

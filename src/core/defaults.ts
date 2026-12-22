@@ -848,18 +848,19 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
-  { phase: 'Fase 1', item: 'Núcleo, persistencia única, créditos', where: 'Inicio / Sistema', web: 'Operativo', android: 'Plan APK Kotlin/Compose', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'AllowlistExecutor + Lista blanca/negra editables', where: 'Módulos', web: 'Operativo', android: 'UID 2000 Shizuku', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Motor P-S-E-V-J + rollback automático', where: 'Global / Diario', web: 'Operativo (real)', android: 'Keystore + atomic fsync', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Diario cifrado AES-256-GCM + SHA-256 chain', where: 'Diario', web: 'Web Crypto real', android: 'StrongBox / TEE', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Todo listo (2ª pasada: Ya está óptimo)', where: 'Inicio', web: 'Operativo', android: 'Plan APK Kotlin/Compose', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 1', item: 'Temas dinámicos (7 presets + propios)', where: 'Sistema', web: 'Operativo', android: 'Material You / M3E', realPhone: 'Pendiente prueba real' },
-  { phase: 'Fase 2', item: 'Disparadores (histéresis 120 s) y autostart', where: 'Auditoría', web: 'Operativo', android: 'WorkManager / Boot', realPhone: 'Pendiente Fase 2' },
-  { phase: 'Fase 2', item: 'Juegos, mira central, HUD y GameManager', where: 'Juegos', web: 'Vista previa + HUD', android: 'Overlay + cmd game', realPhone: 'Pendiente Fase 2' },
-  { phase: 'Fase 2', item: 'Herramientas avanzadas y catálogo firmado', where: 'Herramientas / Módulos', web: 'Operativo', android: 'Shizuku / AxManager', realPhone: 'Pendiente Fase 2' },
-  { phase: 'Fase 3', item: 'Respaldo AES-256-GCM, migración, IA en línea', where: 'Sistema / IA', web: 'Operativo', android: 'SAF + Biometría', realPhone: 'Pendiente Fase 3' },
-  { phase: 'Fase 3', item: 'Audio/Reverb y telemetría profunda', where: 'Módulos', web: 'Honesto (experimental)', android: 'Solo lectura OEM', realPhone: 'Pendiente Fase 3' },
-  { phase: 'Fase 4', item: 'Runtime IA local descargable y página pública', where: 'IA / Sistema', web: 'Catálogo verificado', android: 'LiteRT / llama.cpp', realPhone: 'Pendiente Fase 4' },
+  { phase: 'Fase 1', item: 'Núcleo, persistencia única, créditos', where: 'Inicio / Sistema', web: 'Operativo', android: 'Implementado (DataStore + Compose)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'AllowlistExecutor + Lista blanca/negra editables', where: 'Módulos', web: 'Operativo', android: 'Implementado (app/ + JUnit)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Motor P-S-E-V-J + rollback automático', where: 'Global / Diario', web: 'Operativo (real)', android: 'Implementado (PsevjEngine + JUnit)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Diario cifrado AES-256-GCM + SHA-256 chain', where: 'Diario', web: 'Web Crypto real', android: 'Implementado (Keystore + JUnit)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Todo listo (2ª pasada: Ya está óptimo)', where: 'Inicio', web: 'Operativo', android: 'Implementado (idempotente)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Temas dinámicos (7 presets + Material You)', where: 'Sistema', web: 'Operativo', android: 'Implementado (AtlasTheme M3)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Escalas de animación (0.1x–1.0x)', where: 'Herramientas', web: 'Operativo', android: 'Real c/ WRITE_SECURE_SETTINGS', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'Auditoría real de paquetes / BOOT_COMPLETED', where: 'Auditoría', web: 'Muestra', android: 'Real (PackageManager)', realPhone: 'Pendiente prueba real' },
+  { phase: 'Fase 1', item: 'GitHub Actions CI (atlas-core-debug.apk)', where: '.github/workflows', web: 'N/A', android: 'android.yml listo', realPhone: 'Ejecutar en GitHub' },
+  { phase: 'Fase 2', item: 'Disparadores (histéresis 120 s) y autostart', where: 'Auditoría', web: 'Operativo', android: 'Plan Fase 2 (WorkManager)', realPhone: 'Pendiente Fase 2' },
+  { phase: 'Fase 2', item: 'Juegos, mira central, HUD y GameManager', where: 'Juegos', web: 'Vista previa + HUD', android: 'Plan Fase 2 (Overlay + cmd game)', realPhone: 'Pendiente Fase 2' },
+  { phase: 'Fase 3', item: 'Respaldo AES-256-GCM, migración, IA en línea', where: 'Sistema / IA', web: 'Operativo', android: 'Plan Fase 3 (SAF + Biometría)', realPhone: 'Pendiente Fase 3' },
+  { phase: 'Fase 4', item: 'Runtime IA local descargable y página pública', where: 'IA / Sistema', web: 'Catálogo verificado', android: 'Plan Fase 4 (LiteRT / llama.cpp)', realPhone: 'Pendiente Fase 4' },
 ];
 
 export const UPDATE_CHANGELOG = [
