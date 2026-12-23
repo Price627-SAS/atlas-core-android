@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Suite de optimización, seguridad y diagnóstico Android basada en la especificación maestra v2.2 — P-S-E-V-J, diario cifrado AES-256-GCM, perfiles, juegos, módulos declarativos e IA local.",
+  "description": "Atlas Core v4.0.2 (Apex Singularity): suite de optimización, seguridad y diagnóstico Android — P-S-E-V-J, diario cifrado AES-256-GCM, temas claros/oscuros WCAG AA, HUD con safe-area, privacidad local sin telemetría y comprobación real de GitHub Releases.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

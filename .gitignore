@@ -1,8 +1,20 @@
 node_modules/
 build/
+app/build/
+.gradle/
 dist/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
+
+# Android signing secrets & local configs (NEVER commit keystores or credentials)
+*.jks
+*.keystore
+*.p12
+*.pfx
+local.properties
+signing.properties
+keystore.properties
+google-services.json

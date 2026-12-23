@@ -732,16 +732,22 @@ export function JuegosView() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="ac-surface-muted p-3">
                 <p className="text-[11px] text-[var(--ac-ink-muted)]">Temperatura</p>
-                <p className="font-mono-tabular text-base font-semibold mt-0.5">{state.telemetry.tempC} °C</p>
+                <p className="font-mono-tabular text-base font-semibold mt-0.5">
+                  {state.telemetry.tempC !== null
+                    ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (sim)' : ''}`
+                    : 'N/D'}
+                </p>
               </div>
               <div className="ac-surface-muted p-3">
                 <p className="text-[11px] text-[var(--ac-ink-muted)]">Batería</p>
-                <p className="font-mono-tabular text-base font-semibold mt-0.5">{state.telemetry.batteryPct}%</p>
+                <p className="font-mono-tabular text-base font-semibold mt-0.5">
+                  {state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'N/D'}
+                </p>
               </div>
               <div className="ac-surface-muted p-3">
                 <p className="text-[11px] text-[var(--ac-ink-muted)]">RAM / Panel</p>
                 <p className="font-mono-tabular text-base font-semibold mt-0.5">
-                  {state.telemetry.ramUsedGb} GB · {selected?.targetHz ?? state.settings.refreshMode} Hz
+                  {state.telemetry.ramUsedGb !== null ? `${state.telemetry.ramUsedGb} GB` : 'N/D'} · {selected?.targetHz ?? state.settings.refreshMode} Hz
                 </p>
               </div>
               <div className="ac-surface-muted p-3">

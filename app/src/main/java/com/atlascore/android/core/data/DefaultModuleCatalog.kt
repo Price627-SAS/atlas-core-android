@@ -10,7 +10,7 @@ import java.security.MessageDigest
 @Serializable
 data class StoreCatalogPayload(
     val schemaVersion: Int = 1,
-    val catalogVersion: String = "4.0.1",
+    val catalogVersion: String = "4.0.2",
     val updatedAt: String = "2026-12-23T00:00:00Z",
     val publisher: String = "Price627-SAS",
     val sourceUrl: String = DefaultModuleCatalog.OFFICIAL_CATALOG_URL,

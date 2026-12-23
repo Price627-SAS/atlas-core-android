@@ -276,7 +276,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state.theme, state.darkModePreference, state.v4Palette, state.oledBlackEnabled]);
 
-  // Honest browser telemetry probe
+  // Honest browser telemetry probe (real APIs only; never fabricates unavailable hardware values)
   useEffect(() => {
     let active = true;
     const probe = async () => {
@@ -285,18 +285,43 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           getBattery?: () => Promise<{ level: number; charging: boolean }>;
           deviceMemory?: number;
           connection?: { effectiveType?: string };
+          storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> };
         };
         let batteryPct: number | null = null;
         let charging: boolean | null = null;
         if (typeof nav.getBattery === 'function') {
-          const b = await nav.getBattery();
-          batteryPct = Math.round(b.level * 100);
-          charging = Boolean(b.charging);
+          try {
+            const b = await nav.getBattery();
+            if (Number.isFinite(b.level)) {
+              batteryPct = Math.round(b.level * 100);
+              charging = Boolean(b.charging);
+            }
+          } catch {
+            // Battery API unavailable or denied
+          }
         }
+        let storageUsedGb: number | null = null;
+        let storageTotalGb: number | null = null;
+        if (typeof nav.storage?.estimate === 'function') {
+          try {
+            const est = await nav.storage.estimate();
+            if (typeof est.quota === 'number' && est.quota > 0) {
+              const gb = 1024 * 1024 * 1024;
+              storageTotalGb = Number((est.quota / gb).toFixed(1));
+              storageUsedGb = typeof est.usage === 'number' ? Number((est.usage / gb).toFixed(2)) : 0;
+            }
+          } catch {
+            // StorageManager unavailable
+          }
+        }
+        const realRamTotal =
+          typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory) && nav.deviceMemory > 0
+            ? nav.deviceMemory
+            : null;
         const net = nav.connection?.effectiveType
           ? `Red (${nav.connection.effectiveType.toUpperCase()}) · ${navigator.onLine ? 'En línea' : 'Sin red'}`
           : navigator.onLine
-            ? 'Wi-Fi / Red · En línea'
+            ? 'En línea (tipo no expuesto)'
             : 'Sin conexión';
 
         if (!active) return;
@@ -304,10 +329,16 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           telemetry: {
             ...prev.telemetry,
-            batteryPct: batteryPct ?? prev.telemetry.batteryPct,
-            charging: charging ?? prev.telemetry.charging,
+            batteryPct,
+            charging,
             isBrowserBatteryReal: batteryPct !== null,
-            ramTotalGb: typeof nav.deviceMemory === 'number' ? Math.max(4, nav.deviceMemory) : prev.telemetry.ramTotalGb,
+            ramTotalGb: realRamTotal,
+            ramUsedGb: null,
+            isBrowserRamReal: realRamTotal !== null,
+            storageUsedGb,
+            storageTotalGb,
+            isBrowserStorageReal: storageTotalGb !== null,
+            tempC: prev.telemetry.isSimulatedTemp ? prev.telemetry.tempC : null,
             networkLabel: net,
           },
         }));
@@ -413,7 +444,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (params.requiresFstrimGuards) {
-        if (thermal !== 'normal') {
+        if (current.telemetry.tempC !== null && thermal !== 'normal') {
           const detail = `fstrim bloqueado: temperatura ${current.telemetry.tempC} °C (requiere ≤38 °C).`;
           steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
           await appendJournal({
@@ -433,7 +464,11 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           pushToast(detail, 'warn');
           return { ok: false, status: 'BLOCKED_THERMAL', message: detail, entryId: id };
         }
-        if (current.telemetry.batteryPct < 30 && !current.telemetry.charging) {
+        if (
+          current.telemetry.batteryPct !== null &&
+          current.telemetry.batteryPct < 30 &&
+          current.telemetry.charging !== true
+        ) {
           const detail = `fstrim bloqueado: batería ${current.telemetry.batteryPct}% sin carga (requiere ≥30%).`;
           steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
           await appendJournal({
@@ -798,7 +833,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Carbon v3.1.0 Apex Ultra).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.0.2).', 'info');
   }, [pushToast]);
 
   return (

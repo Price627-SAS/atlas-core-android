@@ -91,6 +91,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +116,7 @@ import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.system.DnsProfileSpec
 import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.NetworkDnsProbe
+import com.atlascore.android.core.system.UpdateCheckResult
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.ui.components.AgentAutonomyCard
 import com.atlascore.android.ui.components.ApexFirewallAndHibernationCard
@@ -2831,18 +2835,31 @@ private fun DiagnosticSuiteDialog(
             }
         },
         confirmButton = {
-            Button(
-                enabled = !running && results.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
-                onClick = {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Reporte de Diagnóstico redactado v${BuildConfig.VERSION_NAME}")
-                        putExtra(Intent.EXTRA_TEXT, vm.exportDiagnosticSuiteReport())
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    enabled = !running,
+                    onClick = {
+                        val shareCsv = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Paridad Web/APK v${BuildConfig.VERSION_NAME}")
+                            putExtra(Intent.EXTRA_TEXT, vm.exportParityMatrixCsv())
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(shareCsv, "Exportar paridad CSV")) }
                     }
-                    runCatching { context.startActivity(Intent.createChooser(share, "Exportar reporte redactado")) }
-                }
-            ) { Text("Exportar reporte") }
+                ) { Text("Paridad CSV", color = ac.ink, maxLines = 1) }
+                Button(
+                    enabled = !running && results.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Reporte de Diagnóstico + Paridad v${BuildConfig.VERSION_NAME}")
+                            putExtra(Intent.EXTRA_TEXT, vm.exportDiagnosticSuiteReport())
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, "Exportar reporte redactado")) }
+                    }
+                ) { Text("Exportar reporte", maxLines = 1) }
+            }
         },
         dismissButton = {
             Row {
@@ -2857,7 +2874,12 @@ private fun DiagnosticSuiteDialog(
 private fun SistemaScreen(vm: AtlasViewModel) {
     val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
+    val updateResult by vm.updateCheckResult.collectAsState()
+    val checkingUpdates by vm.checkingUpdates.collectAsState()
     val context = LocalContext.current
+    val uiPrefs = remember(context) { context.getSharedPreferences("atlas_ui_prefs", Context.MODE_PRIVATE) }
+    var parityExpanded by remember { mutableStateOf(uiPrefs.getBoolean("parity_expanded", false)) }
+    val allParity = remember { vm.allParityRows() }
     var themeName by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -3121,12 +3143,141 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
-            Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-        }
-        items(AtlasDefaults.parityMatrixV310 + AtlasDefaults.parityMatrixV300 + AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text("Actualizaciones (GitHub Releases)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text(
+                    "Consulta explícitamente Price627-SAS/atlas-core-android sin descargar ni instalar APKs en silencio. Versión actual: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Button(
+                    enabled = !checkingUpdates,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = { vm.checkForUpdates() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (checkingUpdates) "Consultando GitHub…" else "Comprobar actualizaciones", maxLines = 1)
+                }
+                when (val res = updateResult) {
+                    is UpdateCheckResult.UpToDate -> Text(
+                        "Al día: estás en v${res.currentVersion} (última publicada: v${res.latestVersion}).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ok
+                    )
+                    is UpdateCheckResult.UpdateAvailable -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Nueva versión disponible: v${res.latestVersion} (${res.releaseName})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.accent
+                        )
+                        if (res.notesPreview.isNotBlank()) {
+                            Text(res.notesPreview, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.releaseUrl))) }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Abrir release en GitHub", color = ac.accent, maxLines = 1) }
+                    }
+                    is UpdateCheckResult.NoReleasesPublished -> Text(
+                        "Aún no hay GitHub Releases publicadas en el repositorio.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    is UpdateCheckResult.Error -> Text(
+                        res.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.warn
+                    )
+                    null -> Unit
+                }
+            }
+        }
+
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Privacidad y Riesgos (UID 2000)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text(
+                    "Política de privacidad (PRIVACY.md): cero telemetría, cero analítica y cero publicidad. Datos cifrados localmente con AndroidKeyStore (AES-256-GCM). Accesibilidad usa canRetrieveWindowContent=false y el Firewall VPN (10.0.0.2/32) opera localmente sin servidores externos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Text(
+                    "Avisos de riesgo: Shizuku/ADB (UID 2000) modifica ajustes reales del sistema. Todas las acciones pasan por Allowlist, P-S-E-V-J (snapshot + verificación + rollback) y guardas térmicas. Las acciones Avanzadas/Experto requieren confirmación explícita. Software provisto «tal cual».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Price627-SAS/atlas-core-android/blob/main/PRIVACY.md"))
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Ver PRIVACY.md en GitHub", color = ac.ink, maxLines = 1) }
+            }
+        }
+
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
+
+        item {
+            AtlasCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val next = !parityExpanded
+                        parityExpanded = next
+                        uiPrefs.edit().putBoolean("parity_expanded", next).apply()
+                    }
+                    .semantics {
+                        contentDescription = "Tabla de paridad Web y APK"
+                        stateDescription = if (parityExpanded) "Expandida" else "Contraída"
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text(
+                            "${allParity.size} funciones · ${if (parityExpanded) "Toca para ocultar" else "Oculta por defecto — toca para expandir"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                    }
+                    Icon(
+                        imageVector = if (parityExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (parityExpanded) "Ocultar tabla" else "Expandir tabla",
+                        tint = ac.inkMuted
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val shareCsv = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Paridad Web/APK v${BuildConfig.VERSION_NAME}")
+                            putExtra(Intent.EXTRA_TEXT, vm.exportParityMatrixCsv())
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(shareCsv, "Exportar tabla de paridad (CSV)")) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Exportar paridad (CSV sin datos sensibles)", color = ac.ink, maxLines = 1) }
+            }
+        }
+        if (parityExpanded) {
+            items(allParity, key = { "${it.phase}_${it.feature}" }) { row ->
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                    Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                }
             }
         }
 

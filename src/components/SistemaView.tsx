@@ -1,15 +1,93 @@
 import React, { useState } from 'react';
-import { Copy, Download, Languages, QrCode, RotateCcw, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  ExternalLink,
+  Languages,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
+import { APP_VERSION, checkLatestGitHubRelease, WebUpdateCheckResult } from '../core/updateChecker';
+import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+
+const PARITY_PREF_KEY = 'atlas_parity_expanded_v1';
 
 export function SistemaView() {
   const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
   const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'roadmap'>('temas');
+  const [parityExpanded, setParityExpanded] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PARITY_PREF_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [updateState, setUpdateState] = useState<WebUpdateCheckResult | { status: 'idle' } | { status: 'checking' }>({ status: 'idle' });
+
+  const toggleParityExpanded = () => {
+    setParityExpanded((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(PARITY_PREF_KEY, String(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
+  const handleCheckUpdates = async () => {
+    setUpdateState({ status: 'checking' });
+    const res = await checkLatestGitHubRelease(APP_VERSION);
+    setUpdateState(res);
+    if (res.status === 'update_available') {
+      pushToast(`Nueva versión disponible: v${res.latestVersion} (no se descarga automáticamente).`, 'info');
+    } else if (res.status === 'up_to_date') {
+      pushToast(`Ya estás en la última versión publicada (v${APP_VERSION}).`, 'ok');
+    } else if (res.status === 'no_releases') {
+      pushToast('Aún no hay GitHub Releases publicadas en el repositorio.', 'info');
+    } else if (res.status === 'error') {
+      pushToast(res.message, 'warn');
+    }
+  };
+
+  const exportParity = (format: 'json' | 'md' | 'csv') => {
+    const stamp = Date.now();
+    if (format === 'json') {
+      downloadTextFile(
+        `atlas-core-paridad-v${APP_VERSION}-${stamp}.json`,
+        JSON.stringify({ app: `Atlas Core v${APP_VERSION}`, exportedAt: new Date().toISOString(), parityMatrix: PARITY_MATRIX }, null, 2),
+        'application/json',
+      );
+    } else if (format === 'md') {
+      downloadTextFile(
+        `atlas-core-paridad-v${APP_VERSION}-${stamp}.md`,
+        parityMatrixToMarkdown(PARITY_MATRIX, APP_VERSION),
+        'text/markdown;charset=utf-8',
+      );
+    } else {
+      downloadTextFile(
+        `atlas-core-paridad-v${APP_VERSION}-${stamp}.csv`,
+        parityMatrixToCsv(PARITY_MATRIX),
+        'text/csv;charset=utf-8',
+      );
+    }
+    pushToast(`Tabla de paridad exportada en ${format.toUpperCase()} (sin datos sensibles).`, 'ok');
+  };
 
   // Custom theme draft & QR payload
   const [customThemeName, setCustomThemeName] = useState('Mi tema Atlas');
@@ -129,7 +207,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '4.0.1',
+        version: '4.0.2',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -233,7 +311,7 @@ export function SistemaView() {
                   Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.
                 </p>
               </div>
-              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.0.1</span>
+              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.0.2</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {V4_PALETTES.map((p) => {
@@ -581,77 +659,115 @@ export function SistemaView() {
       )}
 
       {tab === 'permisos' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="ac-surface p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
-              <h2 className="font-display text-lg font-semibold">WRITE_SECURE_SETTINGS y AxManager</h2>
-            </div>
-            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-              Conceder `WRITE_SECURE_SETTINGS` permite que `Settings.Global` y `Settings.Secure` funcionen incluso si reinicias el teléfono y Shizuku aún no se ha reactivado.
-            </p>
-            <div className="ac-surface-muted p-3.5 space-y-1 text-xs">
-              <p>
-                Estado WRITE_SECURE_SETTINGS:{' '}
-                <strong className={state.hasWriteSecureSettings ? 'text-[var(--ac-ok)]' : 'text-[var(--ac-warn)]'}>
-                  {state.hasWriteSecureSettings ? 'Concedido' : 'Pendiente'}
-                </strong>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="ac-surface p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
+                <h2 className="font-display text-lg font-semibold">WRITE_SECURE_SETTINGS y AxManager</h2>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                Conceder `WRITE_SECURE_SETTINGS` permite que `Settings.Global` y `Settings.Secure` funcionen incluso si reinicias el teléfono y Shizuku aún no se ha reactivado.
               </p>
-              <p>
-                AxManager:{' '}
-                <strong className="text-[var(--ac-ink-muted)]">
-                  {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
-                </strong>
+              <div className="ac-surface-muted p-3.5 space-y-1 text-xs">
+                <p>
+                  Estado WRITE_SECURE_SETTINGS:{' '}
+                  <strong className={state.hasWriteSecureSettings ? 'text-[var(--ac-ok)]' : 'text-[var(--ac-warn)]'}>
+                    {state.hasWriteSecureSettings ? 'Concedido' : 'Pendiente'}
+                  </strong>
+                </p>
+                <p>
+                  AxManager:{' '}
+                  <strong className="text-[var(--ac-ink-muted)]">
+                    {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    executePsevj({
+                      action: 'Conceder WRITE_SECURE_SETTINGS vía Shizuku',
+                      moduleId: 'atlas.privileges',
+                      command: 'pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS',
+                      risk: 'Normal',
+                      requiresUid2000: true,
+                      reversible: false,
+                      beforeValue: state.hasWriteSecureSettings,
+                      afterValue: true,
+                      apply: (s) => ({ ...s, hasWriteSecureSettings: true }),
+                    })
+                  }
+                  className="ac-btn-primary px-4 py-2 text-xs font-medium min-h-[40px] ac-focus"
+                >
+                  Conceder con Shizuku (1 toque)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(adbWssCommand);
+                    pushToast('Comando ADB copiado al portapapeles.', 'ok');
+                  }}
+                  className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copiar ADB
+                </button>
+              </div>
+              <pre className="p-3 ac-surface-muted font-mono-tabular text-[11px] overflow-x-auto">{adbWssCommand}</pre>
+            </div>
+
+            <div className="ac-surface p-6 space-y-4">
+              <h2 className="font-display text-lg font-semibold">Compatibilidad universal (API 29–36 / OEM)</h2>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                APK compatible con arm64-v8a / armeabi-v7a / x86_64 y Android 10–16. Lectura honesta por fabricante:
               </p>
+              <ul className="divide-y divide-[var(--ac-border)] text-xs">
+                {OEM_COMPAT_MATRIX.map((row) => (
+                  <li key={row.oem} className="py-2.5 space-y-0.5">
+                    <p className="font-semibold">{row.oem}</p>
+                    <p className="text-[var(--ac-ink-muted)] leading-snug">{row.note}</p>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  executePsevj({
-                    action: 'Conceder WRITE_SECURE_SETTINGS vía Shizuku',
-                    moduleId: 'atlas.privileges',
-                    command: 'pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS',
-                    risk: 'Normal',
-                    requiresUid2000: true,
-                    reversible: false,
-                    beforeValue: state.hasWriteSecureSettings,
-                    afterValue: true,
-                    apply: (s) => ({ ...s, hasWriteSecureSettings: true }),
-                  })
-                }
-                className="ac-btn-primary px-4 py-2 text-xs font-medium min-h-[40px] ac-focus"
-              >
-                Conceder con Shizuku (1 toque)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(adbWssCommand);
-                  pushToast('Comando ADB copiado al portapapeles.', 'ok');
-                }}
-                className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                Copiar ADB
-              </button>
-            </div>
-            <pre className="p-3 ac-surface-muted font-mono-tabular text-[11px] overflow-x-auto">{adbWssCommand}</pre>
           </div>
 
-          <div className="ac-surface p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold">Compatibilidad universal (API 29–36 / OEM)</h2>
-            <p className="text-xs text-[var(--ac-ink-muted)]">
-              APK compatible con arm64-v8a / armeabi-v7a / x86_64 y Android 10–16. Lectura honesta por fabricante:
-            </p>
-            <ul className="divide-y divide-[var(--ac-border)] text-xs">
-              {OEM_COMPAT_MATRIX.map((row) => (
-                <li key={row.oem} className="py-2.5 space-y-0.5">
-                  <p className="font-semibold">{row.oem}</p>
-                  <p className="text-[var(--ac-ink-muted)] leading-snug">{row.note}</p>
-                </li>
-              ))}
-            </ul>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="ac-surface p-6 space-y-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
+                <h2 className="font-display text-lg font-semibold">Política de Privacidad (PRIVACY.md)</h2>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                Atlas Core funciona sin cuentas obligatorias, sin telemetría, sin analítica ni publicidad. Todo el estado se guarda localmente en tu dispositivo (AES-256-GCM en el diario y respaldos).
+              </p>
+              <ul className="space-y-1.5 text-xs text-[var(--ac-ink)] list-disc list-inside leading-relaxed">
+                <li><strong>Accesibilidad Zero-Touch:</strong> `canRetrieveWindowContent="false"`; solo lee el nombre del paquete al abrir/cerrar apps.</li>
+                <li><strong>VPN Firewall local (10.0.0.2/32):</strong> sumidero offline en el propio equipo; no envía tráfico a servidores externos.</li>
+                <li><strong>Shizuku / UID 2000:</strong> únicamente ejecuta comandos validados en la Allowlist con snapshot previo y rollback.</li>
+                <li><strong>DNS e informes:</strong> tu hostname DNS y posibles claves se enmascaran y redactan en exportaciones de diagnóstico.</li>
+              </ul>
+            </div>
+
+            <div className="ac-surface p-6 space-y-3 border border-[var(--ac-warn)]/40">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[var(--ac-warn)]" />
+                <h2 className="font-display text-lg font-semibold">Riesgos, UID 2000 y Descargo</h2>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                Shizuku / ADB (UID 2000) modifica ajustes reales del sistema Android. Aunque Atlas Core aplica P-S-E-V-J (Pre-check, Snapshot, Execute, Verify, Journal), guardas térmicas y rollback automático, cada OEM (Honor, HyperOS, One UI) responde de forma distinta.
+              </p>
+              <ul className="space-y-1 text-xs text-[var(--ac-ink)] list-disc list-inside">
+                <li><strong>Seguro:</strong> animaciones, Wi-Fi throttle, lectura y diagnóstico (reversibles).</li>
+                <li><strong>Normal:</strong> Hz, DNS privado, GameManager y wm size/density (snapshot previo).</li>
+                <li><strong>Avanzado / Experto:</strong> `fstrim`, ART `bg-dexopt`, congelación de paquetes o SystemUI (confirmación explícita).</li>
+              </ul>
+              <p className="text-[11px] text-[var(--ac-ink-muted)] pt-1">
+                Software provisto «tal cual» sin garantía implícita. Usa siempre el rollback del Diario o el Modo Banco / Emergencia si notas comportamientos inesperados.
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -777,7 +893,54 @@ export function SistemaView() {
           </div>
 
           <div className="ac-surface p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold">Actualizaciones y canales</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold">Actualizaciones y Changelog (v{APP_VERSION})</h2>
+              <button
+                type="button"
+                disabled={updateState.status === 'checking'}
+                onClick={handleCheckUpdates}
+                className="ac-btn-primary px-3 py-1.5 text-xs font-medium min-h-[36px] inline-flex items-center gap-1.5 disabled:opacity-60 ac-focus"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${updateState.status === 'checking' ? 'animate-spin' : ''}`} />
+                {updateState.status === 'checking' ? 'Consultando GitHub…' : 'Comprobar actualizaciones'}
+              </button>
+            </div>
+
+            {updateState.status === 'up_to_date' && (
+              <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] border border-[var(--ac-ok)] bg-[var(--ac-ok-soft)]">
+                Al día: estás en v{updateState.currentVersion} (última release publicada: v{updateState.latestVersion}).
+              </p>
+            )}
+            {updateState.status === 'update_available' && (
+              <div className="text-xs p-3 rounded-[var(--ac-radius-sm)] border border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] space-y-1.5">
+                <p className="font-semibold">
+                  Nueva versión disponible: v{updateState.latestVersion} (actual: v{APP_VERSION})
+                </p>
+                {updateState.notesPreview && (
+                  <p className="text-[var(--ac-ink-muted)] line-clamp-3">{updateState.notesPreview}</p>
+                )}
+                <a
+                  href={updateState.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--ac-accent)] hover:underline"
+                >
+                  Abrir release en GitHub (sin descarga silenciosa)
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+            {updateState.status === 'no_releases' && (
+              <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] ac-surface-muted text-[var(--ac-ink-muted)]">
+                No hay releases públicas todavía en Price627-SAS/atlas-core-android. Versión local: v{APP_VERSION}.
+              </p>
+            )}
+            {updateState.status === 'error' && (
+              <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] border border-[var(--ac-warn)] bg-[var(--ac-warn-soft)]">
+                {updateState.message}
+              </p>
+            )}
+
             <div className="flex flex-wrap gap-1.5">
               {(['Canary', 'Alfa', 'Beta', 'Estable'] as UpdateChannel[]).map((ch) => (
                 <button
@@ -794,7 +957,7 @@ export function SistemaView() {
                 </button>
               ))}
             </div>
-            <ul className="divide-y divide-[var(--ac-border)] text-xs">
+            <ul className="divide-y divide-[var(--ac-border)] text-xs max-h-80 overflow-y-auto pr-1">
               {activeChangelog.map((c) => (
                 <li key={c.code} className="py-2.5 space-y-0.5">
                   <p className="font-mono-tabular font-semibold">
@@ -806,7 +969,7 @@ export function SistemaView() {
               ))}
             </ul>
             <p className="text-[11px] text-[var(--ac-ink-muted)]">
-              Android impide bajar de versionCode: el rollback de update consiste en restaurar datos e instalar la versión previa firmada.
+              Android impide bajar de versionCode: el rollback de update consiste en restaurar datos e instalar la versión previa firmada. Nunca se descargan APKs en segundo plano.
             </p>
           </div>
         </div>
@@ -815,33 +978,83 @@ export function SistemaView() {
       {tab === 'roadmap' && (
         <div className="space-y-6">
           <div className="ac-surface p-6 space-y-3">
-            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK / Teléfono real (v3.1.0)</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
-                    <th className="py-2.5 px-3 font-medium">Fase</th>
-                    <th className="py-2.5 px-3 font-medium">Función</th>
-                    <th className="py-2.5 px-3 font-medium">Dónde</th>
-                    <th className="py-2.5 px-3 font-medium">Web</th>
-                    <th className="py-2.5 px-3 font-medium">APK</th>
-                    <th className="py-2.5 px-3 font-medium">Teléfono real</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--ac-border)]">
-                  {PARITY_MATRIX.map((row) => (
-                    <tr key={row.item}>
-                      <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">{row.phase}</td>
-                      <td className="py-2.5 px-3 font-medium">{row.item}</td>
-                      <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.where}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">{row.web}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">{row.android}</td>
-                      <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.realPhone}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <button
+              type="button"
+              onClick={toggleParityExpanded}
+              aria-expanded={parityExpanded}
+              aria-controls="atlas-parity-matrix-panel"
+              className="w-full flex items-center justify-between gap-3 text-left min-h-[44px] ac-focus"
+            >
+              <div>
+                <h2 className="font-display text-lg font-semibold">
+                  Matriz de paridad Web / APK / Teléfono real (v{APP_VERSION})
+                </h2>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  {PARITY_MATRIX.length} funciones · {parityExpanded ? 'Ocultar tabla' : 'Oculta por defecto — pulsa para expandir o exportar'}
+                </p>
+              </div>
+              {parityExpanded ? (
+                <ChevronUp className="w-5 h-5 shrink-0 text-[var(--ac-ink-muted)]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 shrink-0 text-[var(--ac-ink-muted)]" />
+              )}
+            </button>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => exportParity('json')}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Exportar JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => exportParity('md')}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Markdown
+              </button>
+              <button
+                type="button"
+                onClick={() => exportParity('csv')}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                CSV
+              </button>
             </div>
+
+            {parityExpanded && (
+              <div id="atlas-parity-matrix-panel" className="overflow-x-auto pt-2 border-t border-[var(--ac-border)]">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                      <th className="py-2.5 px-3 font-medium">Fase</th>
+                      <th className="py-2.5 px-3 font-medium">Función</th>
+                      <th className="py-2.5 px-3 font-medium">Dónde</th>
+                      <th className="py-2.5 px-3 font-medium">Web</th>
+                      <th className="py-2.5 px-3 font-medium">APK</th>
+                      <th className="py-2.5 px-3 font-medium">Teléfono real</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ac-border)]">
+                    {PARITY_MATRIX.map((row) => (
+                      <tr key={`${row.phase}-${row.item}`}>
+                        <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">{row.phase}</td>
+                        <td className="py-2.5 px-3 font-medium">{row.item}</td>
+                        <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.where}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{row.web}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{row.android}</td>
+                        <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.realPhone}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -862,7 +1075,7 @@ export function SistemaView() {
             <div className="ac-surface p-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <h2 className="font-display text-lg font-semibold">Créditos oficiales</h2>
-                <p className="text-sm font-medium">Atlas Core v3.1.0 (Apex Ultra) · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
+                <p className="text-sm font-medium">Atlas Core v{APP_VERSION} (Apex Singularity) · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
                   Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
                   «Tu equipo, en su mejor punto.»

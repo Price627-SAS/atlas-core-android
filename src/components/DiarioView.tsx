@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Download, Lock, RotateCcw, Search, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { decryptJournalEntry, redactDiagnosticText, verifyJournalChain } from '../core/crypto';
+import { PARITY_MATRIX } from '../core/defaults';
+import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { JournalEntry, JournalStatus } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -63,12 +65,12 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v3.1.0',
+        app: 'Atlas Core v4.0.2',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
         privilegeMode: state.privilegeMode,
-        thermalC: state.telemetry.tempC,
+        thermalC: state.telemetry.tempC ?? 'No disponible',
         entriesCount: state.journal.length,
         entries: state.journal.map((j) => ({
           seq: j.seq,
@@ -111,10 +113,29 @@ export function DiarioView() {
         id: 'diag.thermal',
         label: 'Temperatura y batería',
         desc: 'Verifica que el equipo esté en zona segura.',
-        before: `${state.telemetry.tempC} °C · ${state.telemetry.batteryPct}%`,
-        after: state.telemetry.tempC <= 38 ? 'Normal' : state.telemetry.tempC >= 42 ? 'Crítico' : 'Precaución',
-        status: state.telemetry.tempC >= 42 ? 'FAIL' : state.telemetry.tempC > 38 ? 'WARN' : 'OK',
-        detail: state.telemetry.tempC <= 38 ? 'Zona térmica normal (≤38 °C).' : 'Guarda térmica activa: mantenimiento pesado en pausa.',
+        before: `${state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (sim)' : ''}` : 'N/D'} · ${state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'N/D'}`,
+        after:
+          state.telemetry.tempC === null
+            ? 'No disponible en web'
+            : state.telemetry.tempC <= 38
+              ? 'Normal'
+              : state.telemetry.tempC >= 42
+                ? 'Crítico'
+                : 'Precaución',
+        status:
+          state.telemetry.tempC === null
+            ? 'READ_ONLY'
+            : state.telemetry.tempC >= 42
+              ? 'FAIL'
+              : state.telemetry.tempC > 38
+                ? 'WARN'
+                : 'OK',
+        detail:
+          state.telemetry.tempC === null
+            ? 'El navegador no expone temperatura real; el APK lee sensores nativos.'
+            : state.telemetry.tempC <= 38
+              ? 'Zona térmica normal (≤38 °C).'
+              : 'Guarda térmica activa: mantenimiento pesado en pausa.',
       },
       {
         id: 'diag.anim',
@@ -177,29 +198,37 @@ export function DiarioView() {
     pushToast(`Diagnóstico completado: ${checks.filter((c) => c.status === 'OK').length}/${checks.length} OK (DNS y perfil sin cambios).`, 'ok');
   };
 
-  const handleExportDiagnosticReport = () => {
+  const handleExportDiagnosticReport = (format: 'json' | 'md' | 'csv' = 'json') => {
     if (!diagResults) return;
+    if (format === 'csv') {
+      const csv = parityMatrixToCsv(PARITY_MATRIX);
+      downloadTextFile(`atlas-core-paridad-${Date.now()}.csv`, csv, 'text/csv;charset=utf-8');
+      pushToast('Tabla de paridad exportada en CSV (sin datos personales).', 'ok');
+      return;
+    }
+    if (format === 'md') {
+      const header = `# Atlas Core v4.0.2 — Informe de Diagnóstico y Paridad\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n- DNS privado: ${state.settings.privateDnsHost ? '[DNS_PRIVADO_REDACTADO]' : 'Automático'}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.0.2')}`, state.settings.privateDnsHost);
+      downloadTextFile(`atlas-core-diagnostico-paridad-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
+      pushToast('Informe de diagnóstico + paridad exportado en Markdown (redactado).', 'ok');
+      return;
+    }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v3.1.0',
+        app: 'Atlas Core v4.0.2',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
         activeProfileId: state.activeProfileId,
         checks: diagResults,
+        parityMatrix: PARITY_MATRIX,
       },
       null,
       2,
     );
     const redacted = redactDiagnosticText(raw, state.settings.privateDnsHost);
-    const blob = new Blob([redacted], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `atlas-core-diagnostico-seguro-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    pushToast('Reporte de diagnóstico seguro exportado (redactado).', 'ok');
+    downloadTextFile(`atlas-core-diagnostico-seguro-${Date.now()}.json`, redacted, 'application/json');
+    pushToast('Reporte de diagnóstico seguro + tabla de paridad exportado (JSON redactado).', 'ok');
   };
 
   return (
@@ -278,11 +307,27 @@ export function DiarioView() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={handleExportDiagnosticReport}
+                onClick={() => handleExportDiagnosticReport('json')}
                 className="ac-btn-primary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
               >
                 <Download className="w-3.5 h-3.5" />
-                Exportar reporte redactado
+                JSON + Paridad
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportDiagnosticReport('md')}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Markdown
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportDiagnosticReport('csv')}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Paridad CSV
               </button>
               <button
                 type="button"

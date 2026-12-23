@@ -8,7 +8,8 @@ export interface ValidationResult {
   matchedRule?: AllowlistRule;
 }
 
-export function getThermalZone(tempC: number): ThermalZone {
+export function getThermalZone(tempC: number | null): ThermalZone {
+  if (tempC === null || Number.isNaN(tempC)) return 'normal';
   if (tempC >= 42) return 'critical';
   if (tempC >= 39) return 'caution';
   return 'normal';
@@ -191,10 +192,16 @@ export function calculateProportionalScale(
   };
 }
 
-export function evaluateApexSessionThermal(tempC: number): {
+export function evaluateApexSessionThermal(tempC: number | null): {
   action: 'OPTIMAL' | 'DEGRADE_TO_BALANCED' | 'FORCE_ROLLBACK';
   reason: string;
 } {
+  if (tempC === null || Number.isNaN(tempC)) {
+    return {
+      action: 'OPTIMAL',
+      reason: 'Sensor térmico no disponible en este navegador; supervisión real activa en APK nativo.',
+    };
+  }
   if (tempC >= 44) {
     return {
       action: 'FORCE_ROLLBACK',
@@ -227,44 +234,52 @@ export function isValidAndroidPackageName(pkg: string): boolean {
  * Never deducts points for animationScale == 1.0x or suggests 0.5x.
  */
 export function computeHealthScore(params: {
-  tempC: number;
-  batteryPct: number;
-  charging: boolean;
-  ramUsedGb: number;
-  ramTotalGb: number;
-  storageUsedGb: number;
-  storageTotalGb: number;
+  tempC: number | null;
+  batteryPct: number | null;
+  charging: boolean | null;
+  ramUsedGb: number | null;
+  ramTotalGb: number | null;
+  storageUsedGb: number | null;
+  storageTotalGb: number | null;
   privilegeMode: string;
-}): { score: number; deductions: { label: string; points: number; fixHint: string }[] } {
+}): { score: number | null; knownFactors: number; deductions: { label: string; points: number; fixHint: string }[] } {
   let score = 100;
+  let knownFactors = 0;
   const deductions: { label: string; points: number; fixHint: string }[] = [];
 
-  if (params.tempC >= 42) {
-    score -= 28;
-    deductions.push({
-      label: `Temperatura crítica (≥42 °C)`,
-      points: -28,
-      fixHint: 'Deja reposar el equipo; escrituras bloqueadas.',
-    });
-  } else if (params.tempC > 38) {
-    score -= 12;
-    deductions.push({
-      label: `Temperatura elevada (${params.tempC} °C)`,
-      points: -12,
-      fixHint: 'fstrim e inferencia pesada en pausa.',
-    });
+  if (params.tempC !== null && !Number.isNaN(params.tempC)) {
+    knownFactors++;
+    if (params.tempC >= 42) {
+      score -= 28;
+      deductions.push({
+        label: `Temperatura crítica (≥42 °C)`,
+        points: -28,
+        fixHint: 'Deja reposar el equipo; escrituras bloqueadas.',
+      });
+    } else if (params.tempC > 38) {
+      score -= 12;
+      deductions.push({
+        label: `Temperatura elevada (${params.tempC} °C)`,
+        points: -12,
+        fixHint: 'fstrim e inferencia pesada en pausa.',
+      });
+    }
   }
 
-  if (params.batteryPct >= 1 && params.batteryPct <= 20 && !params.charging) {
-    score -= 15;
-    deductions.push({
-      label: `Batería baja (${params.batteryPct}%)`,
-      points: -15,
-      fixHint: 'Activa perfil Ahorro o conecta el cargador.',
-    });
+  if (params.batteryPct !== null && !Number.isNaN(params.batteryPct)) {
+    knownFactors++;
+    if (params.batteryPct >= 1 && params.batteryPct <= 20 && params.charging !== true) {
+      score -= 15;
+      deductions.push({
+        label: `Batería baja (${params.batteryPct}%)`,
+        points: -15,
+        fixHint: 'Activa perfil Ahorro o conecta el cargador.',
+      });
+    }
   }
 
-  if (params.ramTotalGb > 0) {
+  if (params.ramTotalGb !== null && params.ramTotalGb > 0 && params.ramUsedGb !== null) {
+    knownFactors++;
     const ramRatio = params.ramUsedGb / params.ramTotalGb;
     if (ramRatio > 0.88) {
       score -= 14;
@@ -283,7 +298,8 @@ export function computeHealthScore(params: {
     }
   }
 
-  if (params.storageTotalGb > 0) {
+  if (params.storageTotalGb !== null && params.storageTotalGb > 0 && params.storageUsedGb !== null) {
+    knownFactors++;
     const diskRatio = params.storageUsedGb / params.storageTotalGb;
     if (diskRatio > 0.90) {
       score -= 14;
@@ -311,5 +327,9 @@ export function computeHealthScore(params: {
     });
   }
 
-  return { score: Math.max(0, Math.min(100, score)), deductions };
+  if (knownFactors === 0) {
+    return { score: null, knownFactors: 0, deductions };
+  }
+
+  return { score: Math.max(0, Math.min(100, score)), knownFactors, deductions };
 }

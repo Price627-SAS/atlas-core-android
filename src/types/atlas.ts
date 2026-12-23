@@ -328,15 +328,18 @@ export interface AiFeedbackWeights {
 }
 
 export interface DeviceTelemetry {
-  tempC: number;
-  batteryPct: number;
-  charging: boolean;
-  ramUsedGb: number;
-  ramTotalGb: number;
-  storageUsedGb: number;
-  storageTotalGb: number;
+  tempC: number | null;
+  batteryPct: number | null;
+  charging: boolean | null;
+  ramUsedGb: number | null;
+  ramTotalGb: number | null;
+  storageUsedGb: number | null;
+  storageTotalGb: number | null;
   networkLabel: string;
   isBrowserBatteryReal: boolean;
+  isBrowserRamReal?: boolean;
+  isBrowserStorageReal?: boolean;
+  isSimulatedTemp?: boolean;
 }
 
 export interface AtlasState {

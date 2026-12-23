@@ -1,0 +1,44 @@
+# Changelog — Atlas Core
+
+Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
+
+## [4.0.2] — 2026-12-23 (versionCode 4002)
+Auditoría de preparación para público y correcciones de UI (paridad APK/Web):
+- **Etiquetas de versión unificadas**: eliminadas todas las referencias obsoletas a `v3.1.0` / `v2.2` / `0.0.0` en `package.json`, `metadata.json`, `index.html`, `InicioView`, `DiarioView`, `SistemaView`, `GlobalSearch`, `i18n`, `crypto.ts`, `AtlasContext`, `defaults.ts` y `ApexToolsSection.kt`.
+- **Tabla de paridad colapsable y exportable**: acordeón cerrado por defecto (accesible, recuerda preferencia en `localStorage` y en preferencias del APK) e incluida en los informes de diagnóstico exportables en **JSON**, **Markdown** y **CSV** sin datos sensibles. Incluye ahora `parityMatrixV400` y `parityMatrixV402` en Compose.
+- **HUD flotante sin tapar el encabezado**: respeto de `safe-area-inset-top` / barra de estado (`status_bar_height`), posición inicial por debajo de la barra superior, arrastre limitado dentro del viewport (`minTopY`) y orden de capas correcto (`z-index`) en web y `AtlasOverlayService.kt`.
+- **Firma estable de release**: eliminado el fallback a `debug.keystore` en `buildTypes.release`; ahora firma únicamente con secretos `ATLAS_RELEASE_*`. Sin secretos, CI genera un APK claramente marcado como *unsigned*. Añadida guía `docs/SIGNING_AND_RELEASE.md` y endurecido `.gitignore`.
+- **Privacidad**: añadido `PRIVACY.md` en el repo y resumen accesible dentro de la app (APK y web) con justificación 1 a 1 de permisos y exportación redactada.
+- **Riesgos y descargo de responsabilidad**: avisos claros de Shizuku/ADB/UID 2000, niveles de riesgo, reversibilidad P-S-E-V-J y descargo antes de acciones sensibles en web y Compose.
+- **Comprobación real de actualizaciones**: nuevo `UpdateChecker.kt` y botón en espejo web consultando `https://api.github.com/repos/Price627-SAS/atlas-core-android/releases/latest`, con manejo de errores/sin red/límite de API y sin descargas silenciosas.
+- **Sin datos de muestra engañosos**: eliminados valores fijos presentados como reales (batería 76%, 34 °C, RAM 5.2/8 GB, disco 84/128 GB, FPS aleatorios etiquetados como «FPS real» y salud 100 ficticia). Ahora muestra lecturas reales del navegador/dispositivo cuando existen y etiqueta explícitamente `No disponible` o `Simulado`.
+- **Temas claros reales (WCAG AA)**: corregidos contrastes en `ThemeEngine.kt` y `src/index.css` para las 4 paletas expresivas en modo claro, y el HUD web/overlay ahora adapta su superficie en modo claro sin restos oscuros ilegibles.
+
+## [4.0.1] — 2026-12-23 (versionCode 4001)
+- Corrección de compilación CI #20: `ShizukuBridge()` de 0 argumentos en `ContextualAutomationReceiver.kt:51` y paso de `argv: List<String>` real a `executeViaUserServiceOrShell` en `ContextualAutomationReceiver.kt:62` y `OemSettingsScanner.kt:78`.
+- `schemaVersion` mantenido en `29` y hashes SHA-256 de módulos preservados.
+
+## [4.0.0] — 2026-12-23 (versionCode 4000) — Apex Singularity
+- Material 3 Expressive con 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), negro puro OLED `#000000` y acento adaptativo.
+- `FloatingNavBar` cápsula (4 destinos + Centro Core).
+- Agente IA autónomo híbrido (`ApexAiAgent`, 16 herramientas, 3 niveles de autonomía).
+- Tienda de Módulos v4.0 (`docs/modules.json` con 6 packs verificados por SHA-256).
+- Benchmarks post-partida (`SessionBenchmarkStore`), Escáner OEM (`OemSettingsScanner`) y Automatización contextual (`ContextualAutomationReceiver`).
+
+## [3.1.0] — 2026-12-23 (versionCode 3100) — Apex Ultra
+- `SurfaceFlingerFpsProbe` (`--timestats`), `device_config game_overlay` reversible, compilación AOT bajo demanda, `WifiLock` baja latencia, DND nativo, Pixel Shift OLED y Quick Settings Tiles.
+
+## [3.0.0] — 2026-12-23 (versionCode 3000) — Apex Engine
+- Automatización Zero-Touch (`GameDetectorAccessibilityService`), `BootRecoveryReceiver`, `IAtlasShellService` AIDL, escala proporcional `wm size/density`, HUD Compose + Mira Táctica, Firewall VPN local y `ThermalGuard`.
+
+## [2.9.5] — 2026-12-23 (versionCode 2905)
+- Alineación de tests JVM a `allowlist=` en `AllowlistExecutor.validate`.
+
+## [2.9.4] — 2026-12-23 (versionCode 2904)
+- Retorno `Unit` exacto en `EncryptedJournalStore.saveListAtomic`.
+
+## [2.9.3] — 2026-12-23 (versionCode 2903)
+- Tipos de producción reales `JournalRepository` y `GameMode`.
+
+## [2.9.2] — 2026-12-23 (versionCode 2902)
+- Implementación real de `clearAll` protegido con `Mutex` en diario cifrado.

@@ -16,35 +16,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Cache stable CI debug keystore
-        id: debug-keystore-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: atlas-core-stable-debug-keystore-v1
-
-      - name: Ensure stable debug signing keystore
-        shell: bash
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore ~/.android/debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Atlas Core,C=US"
-          fi
-          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Configure Android SDK (API 35 + optional API 36 probe)
         shell: bash
@@ -58,13 +34,35 @@ jobs:
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-          # Probe API 36 availability without breaking AGP 8.7.3 builds
           "$SDKMANAGER" "platforms;android-36" || echo "API 36 not installed yet; building with compileSdk 35 (AGP 8.7.3)."
 
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+
+      - name: Prepare optional production release keystore from secrets
+        id: release-signing
+        shell: bash
+        env:
+          ATLAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.ATLAS_RELEASE_KEYSTORE_BASE64 }}
+          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
+          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
+          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ATLAS_RELEASE_KEYSTORE_BASE64" ] && \
+             [ -n "$ATLAS_RELEASE_STORE_PASSWORD" ] && \
+             [ -n "$ATLAS_RELEASE_KEY_ALIAS" ] && \
+             [ -n "$ATLAS_RELEASE_KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/atlas-release.jks"
+            printf '%s' "$ATLAS_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "ATLAS_RELEASE_KEYSTORE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Production signing secrets detected; release APK will be signed with the configured keystore."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ATLAS_RELEASE_* secrets not configured. Release APK will be built UNSIGNED (debug keystore is never used for release). See docs/SIGNING_AND_RELEASE.md."
+          fi
 
       - name: Run unit tests (testDebugUnitTest)
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
@@ -73,21 +71,35 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Build Release APK (assembleRelease)
+        env:
+          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
+          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
+          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Package APK artifacts and log sizes
+      - name: Package APK artifacts and log signature status
+        shell: bash
         run: |
           mkdir -p build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk build-artifacts/atlas-core-release.apk
+            cp app/build/outputs/apk/release/app-release.apk build-artifacts/atlas-core-release-signed.apk
+            echo "RELEASE_ARTIFACT=atlas-core-release-signed.apk" >> "$GITHUB_ENV"
+            echo "Release artifact is SIGNED with production keystore."
           elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk build-artifacts/atlas-core-release.apk
+            cp app/build/outputs/apk/release/app-release-unsigned.apk build-artifacts/atlas-core-release-unsigned.apk
+            echo "RELEASE_ARTIFACT=atlas-core-release-unsigned.apk" >> "$GITHUB_ENV"
+            echo "Release artifact is UNSIGNED (not ready for public distribution without signing secrets)."
           else
             echo "Release APK not found" >&2
             exit 1
           fi
-          ls -lh build-artifacts/atlas-core-debug.apk build-artifacts/atlas-core-release.apk
+          ls -lh build-artifacts/
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/atlas-release.jks"
 
       - name: Upload atlas-core-debug.apk
         uses: actions/upload-artifact@v4
@@ -97,11 +109,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload atlas-core-release.apk
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-release.apk
-          path: build-artifacts/atlas-core-release.apk
+          name: ${{ env.RELEASE_ARTIFACT }}
+          path: build-artifacts/${{ env.RELEASE_ARTIFACT }}
           if-no-files-found: error
           retention-days: 30
-

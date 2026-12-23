@@ -1067,6 +1067,15 @@ object AtlasDefaults {
         )
     )
 
+    val parityMatrixV402 = listOf(
+        ParityRow("v4.0.2 Auditoría Pública", "Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico sin datos sensibles", "Sistema / Diagnóstico", "Real (acordeón + export)", "Real (Compose + SharedPrefs)", "Pendiente validar"),
+        ParityRow("v4.0.2 Auditoría Pública", "HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros", "Herramientas / HUD", "Real (clamp header + z-index)", "Real (AtlasOverlayService)", "Pendiente validar"),
+        ParityRow("v4.0.2 Auditoría Pública", "Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md", "Build / CI", "N/A (solo APK)", "Real (Gradle + Actions)", "Secretos pendientes"),
+        ParityRow("v4.0.2 Auditoría Pública", "Política de privacidad (PRIVACY.md + vista en app), avisos de riesgo Shizuku/UID 2000, CHANGELOG.md y comprobador real GitHub Releases", "Sistema / Repo", "Real (fetch HTTPS)", "Real (UpdateChecker HTTPS)", "Pendiente validar"),
+        ParityRow("v4.0.2 Auditoría Pública", "Telemetría inicial honesta sin datos falsos (N/D / Simulado explícito) y temas claros con contraste WCAG AA (≥4.5:1)", "Global / Temas", "Real (null + WCAG AA)", "Real (ThemeEngine WCAG AA)", "Pendiente validar"),
+        ParityRow("v4.0.1 Fix CI #20", "Alineación a la firma real de ShizukuBridge() (0 args) y executeViaUserServiceOrShell(argv: List<String>) en ContextualAutomationReceiver y OemSettingsScanner", "Automatización / OEM", "N/A (solo Kotlin)", "Real (firma verificada)", "Pendiente validar")
+    )
+
     val parityMatrixV400 = listOf(
         ParityRow("v4.0.0 Apex Singularity", "Motor de Temas Material 3 Expressive: Material You + 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo", "Global / Sistema", "1:1 Exacto", "Real (ThemeEngine + Compose)", "Pendiente validar"),
         ParityRow("v4.0.0 Apex Singularity", "FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)", "Global", "1:1 Exacto", "Real (Compose Spring + Haptics)", "Pendiente validar"),

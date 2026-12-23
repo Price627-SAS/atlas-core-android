@@ -81,6 +81,8 @@ import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
 import com.atlascore.android.core.system.SystemProbeLab
+import com.atlascore.android.core.system.UpdateCheckResult
+import com.atlascore.android.core.system.UpdateChecker
 import com.atlascore.android.ui.overlay.AtlasOverlayService
 import java.io.File
 import java.time.Instant
@@ -156,6 +158,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _startupError = MutableStateFlow<String?>(null)
     val startupError: StateFlow<String?> = _startupError.asStateFlow()
+
+    private val _updateCheckResult = MutableStateFlow<UpdateCheckResult?>(null)
+    val updateCheckResult: StateFlow<UpdateCheckResult?> = _updateCheckResult.asStateFlow()
+
+    private val _checkingUpdates = MutableStateFlow(false)
+    val checkingUpdates: StateFlow<Boolean> = _checkingUpdates.asStateFlow()
 
     private val _startupWarnings = MutableStateFlow<List<String>>(emptyList())
     val startupWarnings: StateFlow<List<String>> = _startupWarnings.asStateFlow()
@@ -2139,9 +2147,54 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun checkForUpdates() {
+        if (_checkingUpdates.value) return
+        viewModelScope.launch {
+            _checkingUpdates.value = true
+            val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            _updateCheckResult.value = result
+            _checkingUpdates.value = false
+            _statusMessage.value = when (result) {
+                is UpdateCheckResult.UpdateAvailable ->
+                    "Nueva versión disponible: v${result.latestVersion} (no se descarga automáticamente)."
+                is UpdateCheckResult.UpToDate ->
+                    "Ya estás en la última versión publicada (v${result.currentVersion})."
+                is UpdateCheckResult.NoReleasesPublished ->
+                    "Aún no hay GitHub Releases publicadas en el repositorio."
+                is UpdateCheckResult.Error -> result.message
+            }
+        }
+    }
+
+    fun allParityRows() = AtlasDefaults.parityMatrixV402 +
+        AtlasDefaults.parityMatrixV400 +
+        AtlasDefaults.parityMatrixV310 +
+        AtlasDefaults.parityMatrixV300 +
+        AtlasDefaults.parityMatrixV291 +
+        AtlasDefaults.parityMatrixV29 +
+        AtlasDefaults.parityMatrixV28
+
+    fun exportParityMatrixCsv(): String {
+        val q = '"'
+        fun esc(v: String): String {
+            val doubled = v.replace(q.toString(), "$q$q")
+            return "$q$doubled$q"
+        }
+        return buildString {
+            appendLine("fase,funcion,ubicacion,web,apk,telefono_real")
+            allParityRows().forEach { r ->
+                appendLine(
+                    listOf(r.phase, r.feature, r.location, r.webStatus, r.apkStatus, r.realPhoneStatus)
+                        .joinToString(",") { esc(it) }
+                )
+            }
+        }
+    }
+
     fun exportDiagnosticSuiteReport(): String {
         val snap = _snapshot.value
         val results = _diagnosticResults.value
+        val parity = allParityRows()
         val raw = buildString {
             appendLine(buildRedactedDiagnostics())
             appendLine("=== Prueba / Diagnóstico seguro (${results.size} comprobaciones) ===")
@@ -2149,6 +2202,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 appendLine("[${r.status.label}] ${r.label}")
                 appendLine("  antes=${r.beforeValue} | después=${r.afterValue}")
                 appendLine("  causa/detalle=${r.detail}")
+            }
+            appendLine()
+            appendLine("=== Matriz de Paridad Web / APK (${parity.size} funciones · v${BuildConfig.VERSION_NAME}) ===")
+            parity.forEach { p ->
+                appendLine("- [${p.phase}] ${p.feature} | Dónde: ${p.location} | Web: ${p.webStatus} | APK: ${p.apkStatus} | Teléfono: ${p.realPhoneStatus}")
             }
         }
         return DiagnosticSanitizer.redact(raw, snap.privateDnsHost)

@@ -172,12 +172,26 @@ class AtlasOverlayService :
         }
     }
 
+    private fun resolveSafeOverlayBounds(): Quad {
+        val dm = resources.displayMetrics
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarPx = if (statusBarResId > 0) resources.getDimensionPixelSize(statusBarResId) else (24 * dm.density).toInt()
+        val headerClearancePx = (64 * dm.density).toInt()
+        val minTopY = statusBarPx + headerClearancePx
+        val maxX = (dm.widthPixels - (120 * dm.density).toInt()).coerceAtLeast(24)
+        val maxY = (dm.heightPixels - (88 * dm.density).toInt()).coerceAtLeast(minTopY)
+        return Quad(minX = 12, maxX = maxX, minY = minTopY, maxY = maxY)
+    }
+
+    private data class Quad(val minX: Int, val maxX: Int, val minY: Int, val maxY: Int)
+
     private fun attachHudWindowIfNeeded(gameName: String?) {
         if (hudView != null) {
             hudState = hudState.copy(activeGameName = gameName ?: hudState.activeGameName)
             return
         }
 
+        val bounds = resolveSafeOverlayBounds()
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -186,8 +200,8 @@ class AtlasOverlayService :
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 140
+            x = (16 * resources.displayMetrics.density).toInt().coerceIn(bounds.minX, bounds.maxX)
+            y = bounds.minY
         }
         hudLayoutParams = lp
 
@@ -201,8 +215,9 @@ class AtlasOverlayService :
                     state = hudState,
                     onDrag = { dx, dy ->
                         hudLayoutParams?.let { params ->
-                            params.x += dx
-                            params.y += dy
+                            val safe = resolveSafeOverlayBounds()
+                            params.x = (params.x + dx).coerceIn(safe.minX, safe.maxX)
+                            params.y = (params.y + dy).coerceIn(safe.minY, safe.maxY)
                             runCatching { windowManager.updateViewLayout(this, params) }
                         }
                     },
@@ -349,8 +364,9 @@ class AtlasOverlayService :
         val hud = hudView
         val hudLp = hudLayoutParams
         if (hud != null && hudLp != null) {
-            hudLp.x += dx
-            hudLp.y += dy
+            val safe = resolveSafeOverlayBounds()
+            hudLp.x = (hudLp.x + dx).coerceIn(safe.minX, safe.maxX)
+            hudLp.y = (hudLp.y + dy).coerceIn(safe.minY, safe.maxY)
             runCatching { windowManager.updateViewLayout(hud, hudLp) }
         }
         val ch = crosshairView

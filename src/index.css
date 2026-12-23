@@ -161,7 +161,61 @@
   --ac-danger-soft: rgba(248, 113, 113, 0.14);
 }
 
-/* v4.0.0 Apex Singularity curated palettes */
+/* v4.0.2 Apex Singularity curated palettes — Light (WCAG AA ≥ 4.5:1) */
+html:not(.dark)[data-v4-palette="apex_cyber"] {
+  --ac-bg: #F3F7F9;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #E6EFF3;
+  --ac-border: rgba(17, 25, 32, 0.12);
+  --ac-border-strong: rgba(17, 25, 32, 0.22);
+  --ac-ink: #111920;
+  --ac-ink-muted: #455661;
+  --ac-accent: #006B82;
+  --ac-accent-hover: #005466;
+  --ac-accent-soft: rgba(0, 107, 130, 0.12);
+  --ac-accent-ink: #FFFFFF;
+}
+html:not(.dark)[data-v4-palette="emerald_pulse"] {
+  --ac-bg: #F2F7F4;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #E5EFE9;
+  --ac-border: rgba(16, 30, 22, 0.12);
+  --ac-border-strong: rgba(16, 30, 22, 0.22);
+  --ac-ink: #101E16;
+  --ac-ink-muted: #44594C;
+  --ac-accent: #006E3C;
+  --ac-accent-hover: #00572F;
+  --ac-accent-soft: rgba(0, 110, 60, 0.12);
+  --ac-accent-ink: #FFFFFF;
+}
+html:not(.dark)[data-v4-palette="solar_flare"] {
+  --ac-bg: #FAF5F0;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #F2E7DD;
+  --ac-border: rgba(38, 22, 10, 0.12);
+  --ac-border-strong: rgba(38, 22, 10, 0.22);
+  --ac-ink: #26160A;
+  --ac-ink-muted: #614836;
+  --ac-accent: #B34700;
+  --ac-accent-hover: #8F3800;
+  --ac-accent-soft: rgba(179, 71, 0, 0.11);
+  --ac-accent-ink: #FFFFFF;
+}
+html:not(.dark)[data-v4-palette="monochrome_pro"] {
+  --ac-bg: #F4F5F6;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #E6E9EC;
+  --ac-border: rgba(18, 22, 26, 0.13);
+  --ac-border-strong: rgba(18, 22, 26, 0.24);
+  --ac-ink: #12161A;
+  --ac-ink-muted: #4B555E;
+  --ac-accent: #1F2933;
+  --ac-accent-hover: #11181F;
+  --ac-accent-soft: rgba(31, 41, 51, 0.10);
+  --ac-accent-ink: #FFFFFF;
+}
+
+/* v4.0.2 Apex Singularity curated palettes — Dark */
 .dark[data-v4-palette="apex_cyber"] {
   --ac-bg: #090D16;
   --ac-surface: #111827;

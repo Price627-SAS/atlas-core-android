@@ -13,8 +13,8 @@ android {
         applicationId = "com.atlascore.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4001
-        versionName = "4.0.1"
+        versionCode = 4002
+        versionName = "4.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,22 +22,23 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("ATLAS_RELEASE_KEYSTORE")
+    val releaseStorePassword = System.getenv("ATLAS_RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ATLAS_RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ATLAS_RELEASE_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+        file(releaseKeystorePath).exists() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
-        val keystorePath = System.getenv("ATLAS_RELEASE_KEYSTORE")
-        val debugFallbackPath = System.getProperty("user.home") + "/.android/debug.keystore"
-        if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("ATLAS_RELEASE_STORE_PASSWORD")
-                keyAlias = System.getenv("ATLAS_RELEASE_KEY_ALIAS")
-                keyPassword = System.getenv("ATLAS_RELEASE_KEY_PASSWORD")
-            }
-        } else if (file(debugFallbackPath).exists()) {
-            create("release") {
-                storeFile = file(debugFallbackPath)
-                storePassword = System.getenv("ATLAS_DEBUG_STORE_PASSWORD") ?: "android"
-                keyAlias = System.getenv("ATLAS_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
-                keyPassword = System.getenv("ATLAS_DEBUG_KEY_PASSWORD") ?: "android"
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -46,7 +47,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfigs.findByName("release")?.let { signingConfig = it }
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = null
+                logger.warn("Atlas Core: ATLAS_RELEASE_* signing secrets not configured. Building unsigned release APK (never signed with debug keystore).")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

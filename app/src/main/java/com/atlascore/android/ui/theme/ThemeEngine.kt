@@ -70,11 +70,11 @@ object ThemeEngine {
                 surface2Hex = "#E9EFF2",
                 borderHex = "#1F142028",
                 inkHex = "#111920",
-                inkMutedHex = "#4E606B",
+                inkMutedHex = "#455661",
                 accentHex = when (palette) {
-                    V4ThemePalette.APEX_CYBER -> "#00839E"
-                    V4ThemePalette.EMERALD_PULSE -> "#00874B"
-                    V4ThemePalette.SOLAR_FLARE -> "#CC5200"
+                    V4ThemePalette.APEX_CYBER -> "#006B82"
+                    V4ThemePalette.EMERALD_PULSE -> "#006E3C"
+                    V4ThemePalette.SOLAR_FLARE -> "#B34700"
                     V4ThemePalette.MONOCHROME_PRO -> "#1F2933"
                 },
                 secondaryHex = palette.secondaryHex,

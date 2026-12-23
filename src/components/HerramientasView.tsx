@@ -339,7 +339,10 @@ export function HerramientasView() {
                           ...s,
                           telemetry: {
                             ...s.telemetry,
-                            ramUsedGb: Math.max(2.4, Math.round((s.telemetry.ramUsedGb - 0.5) * 10) / 10),
+                            ramUsedGb:
+                              s.telemetry.ramUsedGb !== null
+                                ? Math.max(0.5, Math.round((s.telemetry.ramUsedGb - 0.5) * 10) / 10)
+                                : null,
                           },
                         }),
                       })
@@ -763,7 +766,10 @@ export function HerramientasView() {
                           ...s,
                           telemetry: {
                             ...s.telemetry,
-                            ramUsedGb: Math.max(2.4, Math.round((s.telemetry.ramUsedGb - 0.5) * 10) / 10),
+                            ramUsedGb:
+                              s.telemetry.ramUsedGb !== null
+                                ? Math.max(0.5, Math.round((s.telemetry.ramUsedGb - 0.5) * 10) / 10)
+                                : null,
                           },
                         }),
                       });
@@ -1141,15 +1147,24 @@ export function HerramientasView() {
             </div>
             <div className="space-y-2">
               <div className="flex justify-between text-xs">
-                <span className="text-[var(--ac-ink-muted)]">Espacio ocupado</span>
+                <span className="text-[var(--ac-ink-muted)]">
+                  {state.telemetry.isBrowserStorageReal ? 'Cuota web disponible (StorageManager)' : 'Espacio ocupado'}
+                </span>
                 <span className="font-mono-tabular">
-                  {state.telemetry.storageUsedGb} GB / {state.telemetry.storageTotalGb} GB
+                  {state.telemetry.storageTotalGb !== null
+                    ? `${state.telemetry.storageUsedGb ?? 0} GB / ${state.telemetry.storageTotalGb} GB`
+                    : 'No disponible en navegador'}
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[var(--ac-surface-2)] overflow-hidden">
                 <div
                   className="h-full rounded-full bg-[var(--ac-accent)]"
-                  style={{ width: `${(state.telemetry.storageUsedGb / state.telemetry.storageTotalGb) * 100}%` }}
+                  style={{
+                    width:
+                      state.telemetry.storageTotalGb !== null && state.telemetry.storageTotalGb > 0
+                        ? `${Math.min(100, ((state.telemetry.storageUsedGb ?? 0) / state.telemetry.storageTotalGb) * 100)}%`
+                        : '0%',
+                  }}
                 />
               </div>
             </div>
@@ -1161,7 +1176,12 @@ export function HerramientasView() {
           <div className="ac-surface p-6 space-y-4">
             <h2 className="font-display text-lg font-semibold">Mantenimiento flash (sm fstrim)</h2>
             <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed">
-              Exige temperatura Normal (≤38 °C) y batería ≥30% (o cargando). Actual: {state.telemetry.tempC} °C · {state.telemetry.batteryPct}% {state.telemetry.charging ? '(cargando)' : '(sin carga)'}.
+              Exige temperatura Normal (≤38 °C) y batería ≥30% (o cargando). Actual:{' '}
+              {state.telemetry.tempC !== null
+                ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (sim)' : ''}`
+                : 'Temp N/D'}{' '}
+              · {state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'Batería N/D'}{' '}
+              {state.telemetry.charging === null ? '' : state.telemetry.charging ? '(cargando)' : '(sin carga)'}.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <button

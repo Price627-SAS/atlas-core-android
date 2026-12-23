@@ -352,6 +352,11 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v4.0.2 Auditoría Pública', item: 'Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico (JSON, Markdown y CSV sin datos sensibles)', where: 'Sistema / Diario', web: 'Real (acordeón + export)', android: 'Real (Compose + SharedPrefs)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.2 Auditoría Pública', item: 'HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros', where: 'Herramientas / HUD', web: 'Real (clamp header + z-index)', android: 'Real (AtlasOverlayService)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.2 Auditoría Pública', item: 'Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Gradle + Actions)', realPhone: 'Secretos pendientes' },
+  { phase: 'v4.0.2 Auditoría Pública', item: 'Política de privacidad (PRIVACY.md + vista en app), avisos de riesgo Shizuku/UID 2000, CHANGELOG.md y comprobador real GitHub Releases (sin descarga silenciosa)', where: 'Sistema / Repo', web: 'Real (fetch HTTPS)', android: 'Real (UpdateChecker HTTPS)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.2 Auditoría Pública', item: 'Telemetría inicial honesta sin datos falsos (N/D / Simulado explícito) y temas claros con contraste WCAG AA (≥4.5:1) en todas las superficies', where: 'Global / Temas', web: 'Real (null + WCAG AA)', android: 'Real (ThemeEngine WCAG AA)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.1 Fix CI #20', item: 'Alineación a la firma real de ShizukuBridge() (0 args) y executeViaUserServiceOrShell(argv: List<String>) en ContextualAutomationReceiver y OemSettingsScanner', where: 'Automatización / OEM', web: 'N/A (solo Kotlin)', android: 'Real (firma verificada)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'Motor de Temas Material 3 Expressive: 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo', where: 'Global / Sistema', web: '1:1 Exacto', android: 'Real (ThemeEngine + Compose)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)', where: 'Global', web: '1:1 Exacto', android: 'Real (Compose Spring + Haptics)', realPhone: 'Pendiente validar' },
@@ -402,6 +407,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.0.2', code: 4002, date: '2026-12-23', sha256: '4002a9d1...4002', notes: 'Auditoría de preparación para público v4.0.2 (APK + espejo web): versión unificada sin etiquetas v3.1.0 obsoletas, tabla de paridad colapsable (cerrada por defecto) y exportable (JSON/Markdown/CSV), HUD flotante con safe-area y límites de arrastre bajo el encabezado, firma release sin fallback debug.keystore, PRIVACY.md, avisos de riesgo Shizuku/UID 2000, CHANGELOG.md, comprobador real de GitHub Releases sin descarga silenciosa, eliminación de telemetría falsa y temas claros con contraste WCAG AA. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.1', code: 4001, date: '2026-12-23', sha256: '4001f1x0...4001', notes: 'Corrección de compilación CI #20: ShizukuBridge() sin argumentos en ContextualAutomationReceiver.kt:51 y paso de argv: List<String> real a executeViaUserServiceOrShell en ContextualAutomationReceiver.kt:62 (tokens normalizados de AllowlistExecutor) y OemSettingsScanner.kt:78 (listOf("settings", "list", ns)). Sin cambios de comportamiento ni de schemaVersion (29).' },
   { channel: 'Beta' as const, version: '4.0.0', code: 4000, date: '2026-12-23', sha256: '4000a9ex...4000', notes: 'APEX SINGULARITY v4.0.0: Material 3 Expressive con 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), negro puro OLED #000000, acento adaptativo por estado, FloatingNavBar cápsula (4 destinos + Centro Core), Agente IA autónomo híbrido (16 herramientas + 3 niveles), Tienda de Módulos v4.0 (docs/modules.json con SHA-256 real), Benchmarks post-partida (avg FPS, 1% Low), Escáner OEM (settings list), Automatización contextual (cargador + Auto-AOT PACKAGE_REPLACED) y Release APK firmado en CI/CD.' },
   { channel: 'Beta' as const, version: '3.1.0', code: 3100, date: '2026-12-23', sha256: 'b310u1tr...3100', notes: 'APEX ULTRA v3.1.0 (Techo UID 2000): Telemetría real de FPS cuadro a cuadro vía SurfaceFlinger --timestats, Game Overlay 3D nativo (device_config put/delete game_overlay) sin deformar UI con fallback wm size, compilación AOT bajo demanda (speed-profile / everything -f) + Standby Buckets & RUN_ANY_IN_BACKGROUND, WifiLock WIFI_MODE_FULL_LOW_LATENCY, DND nativo (NotificationPolicyController), Pixel Shift OLED (±2 px / 45 s) y Quick Settings Tiles (ApexModeTileService + HudOverlayTileService).' },
@@ -462,15 +468,18 @@ export function createInitialState(): AtlasState {
       dndActive: false,
     },
     telemetry: {
-      tempC: 34,
-      batteryPct: 76,
-      charging: false,
-      ramUsedGb: 5.2,
-      ramTotalGb: 8,
-      storageUsedGb: 84,
-      storageTotalGb: 128,
-      networkLabel: 'Wi-Fi · Protegido',
+      tempC: null,
+      batteryPct: null,
+      charging: null,
+      ramUsedGb: null,
+      ramTotalGb: null,
+      storageUsedGb: null,
+      storageTotalGb: null,
+      networkLabel: 'Sin verificar',
       isBrowserBatteryReal: false,
+      isBrowserRamReal: false,
+      isBrowserStorageReal: false,
+      isSimulatedTemp: false,
     },
     modules: DEFAULT_MODULES,
     communitySources: ['https://atlas-core.price627-sas.dev/catalog.json'],
@@ -490,7 +499,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v3.1.0',
+        model: 'Atlas Neural Core v4.0.2',
       },
     ],
     aiWeights: {

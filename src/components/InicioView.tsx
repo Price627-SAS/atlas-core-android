@@ -119,8 +119,9 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       : '•••••.••• (oculto)'
     : 'Automático del operador';
 
+  const hasScore = health.score !== null;
   const circumference = 2 * Math.PI * 54;
-  const dashOffset = circumference - (health.score / 100) * circumference;
+  const dashOffset = hasScore ? circumference - (health.score! / 100) * circumference : circumference;
 
   return (
     <div className="space-y-8">
@@ -138,40 +139,46 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   stroke="var(--ac-surface-2)"
                   strokeWidth="10"
                 />
-                <circle
-                  cx="64"
-                  cy="64"
-                  r="54"
-                  fill="none"
-                  stroke={health.score >= 85 ? 'var(--ac-ok)' : health.score >= 65 ? 'var(--ac-warn)' : 'var(--ac-danger)'}
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  className="transition-all duration-300"
-                />
+                {hasScore && (
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r="54"
+                    fill="none"
+                    stroke={health.score! >= 85 ? 'var(--ac-ok)' : health.score! >= 65 ? 'var(--ac-warn)' : 'var(--ac-danger)'}
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-all duration-300"
+                  />
+                )}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-display text-3xl font-bold tabular-nums leading-none">
-                  {health.score}
+                  {hasScore ? health.score : 'N/D'}
                 </span>
-                <span className="text-xs text-[var(--ac-ink-muted)] mt-1">de 100</span>
+                <span className="text-[11px] text-[var(--ac-ink-muted)] mt-1 text-center px-2">
+                  {hasScore ? `${health.knownFactors} métrica(s)` : 'sin sensores'}
+                </span>
               </div>
             </div>
 
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                {t.healthTitle} · Atlas Core v3.1.0 · P-S-E-V-J
+                {t.healthTitle} · Atlas Core v4.0.2 · P-S-E-V-J
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-1 text-balance">
-                {health.score >= 88
-                  ? 'Equipo equilibrado y verificado'
-                  : health.score >= 68
-                    ? 'Hay mejoras seguras disponibles'
-                    : 'Atención térmica o de seguridad requerida'}
+                {!hasScore
+                  ? 'Sensores del sistema no disponibles en web'
+                  : health.score! >= 88
+                    ? 'Métricas disponibles en buen estado'
+                    : health.score! >= 68
+                      ? 'Hay mejoras seguras disponibles'
+                      : 'Atención térmica o de seguridad requerida'}
               </h1>
               <p className="text-sm text-[var(--ac-ink-muted)] mt-2 leading-relaxed max-w-xl">
-                {t.tagline} Todo listo respeta tu perfil actual ({todoTargetScale}x) sin imponer 0.5x ni descontar puntos por 1.0x de fábrica.
+                {t.tagline} Todo listo respeta tu perfil actual ({todoTargetScale}x) sin imponer 0.5x ni inventar lecturas cuando el navegador no las expone.
               </p>
             </div>
           </div>
@@ -221,9 +228,13 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
           {health.deductions.length === 0 ? (
             <div className="flex-1 flex flex-col justify-center py-8 text-center">
-              <p className="text-sm font-medium">Sin deducciones activas.</p>
+              <p className="text-sm font-medium">
+                {hasScore ? 'Sin deducciones activas.' : 'Sin lecturas suficientes para puntuar.'}
+              </p>
               <p className="text-xs text-[var(--ac-ink-muted)] mt-1">
-                Temperatura, batería, RAM, disco y privilegios dentro de rango óptimo.
+                {hasScore
+                  ? 'Las métricas disponibles están dentro de rango óptimo.'
+                  : 'En el APK nativo se leen batería, temperatura, RAM y almacenamiento reales.'}
               </p>
             </div>
           ) : (
@@ -310,10 +321,12 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             <BatteryCharging className="w-4 h-4 shrink-0" />
           </div>
           <p className="font-display text-2xl font-semibold tabular-nums mt-2">
-            {state.telemetry.batteryPct}%
+            {state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'No disponible'}
           </p>
           <p className="text-xs text-[var(--ac-ink-muted)] mt-1">
-            {state.telemetry.charging ? 'Cargando' : 'En descarga'} · {state.telemetry.isBrowserBatteryReal ? 'Lectura real' : 'Vista previa'}
+            {state.telemetry.batteryPct !== null
+              ? `${state.telemetry.charging ? 'Cargando' : 'En descarga'} · Real (navegador)`
+              : 'API no expuesta · Real en APK'}
           </p>
         </div>
 
@@ -323,20 +336,30 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             <Thermometer className="w-4 h-4 shrink-0" />
           </div>
           <p className="font-display text-2xl font-semibold tabular-nums mt-2">
-            {state.telemetry.tempC} °C
+            {state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C` : 'No disponible'}
           </p>
           <p
             className="text-xs mt-1 font-medium"
             style={{
               color:
-                thermal === 'normal'
-                  ? 'var(--ac-ok)'
-                  : thermal === 'caution'
-                    ? 'var(--ac-warn)'
-                    : 'var(--ac-danger)',
+                state.telemetry.tempC === null
+                  ? 'var(--ac-ink-muted)'
+                  : thermal === 'normal'
+                    ? 'var(--ac-ok)'
+                    : thermal === 'caution'
+                      ? 'var(--ac-warn)'
+                      : 'var(--ac-danger)',
             }}
           >
-            {thermal === 'normal' ? 'Normal (≤38 °C)' : thermal === 'caution' ? 'Precaución (39–41 °C)' : 'Crítico (≥42 °C)'}
+            {state.telemetry.tempC === null
+              ? 'Sensor real solo en APK nativo'
+              : `${state.telemetry.isSimulatedTemp ? 'Simulado · ' : ''}${
+                  thermal === 'normal'
+                    ? 'Normal (≤38 °C)'
+                    : thermal === 'caution'
+                      ? 'Precaución (39–41 °C)'
+                      : 'Crítico (≥42 °C)'
+                }`}
           </p>
         </div>
 
@@ -346,10 +369,16 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             <HardDrive className="w-4 h-4 shrink-0" />
           </div>
           <p className="font-display text-2xl font-semibold tabular-nums mt-2">
-            {state.telemetry.ramUsedGb}/{state.telemetry.ramTotalGb} GB
+            {state.telemetry.ramTotalGb !== null
+              ? state.telemetry.ramUsedGb !== null
+                ? `${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB`
+                : `~${state.telemetry.ramTotalGb} GB total`
+              : 'RAM N/D'}
           </p>
           <p className="text-xs text-[var(--ac-ink-muted)] mt-1 tabular-nums">
-            Disco {state.telemetry.storageUsedGb}/{state.telemetry.storageTotalGb} GB
+            {state.telemetry.storageTotalGb !== null
+              ? `Cuota web ${state.telemetry.storageUsedGb ?? 0}/${state.telemetry.storageTotalGb} GB (real)`
+              : 'Almacenamiento físico solo en APK'}
           </p>
         </div>
 
@@ -531,7 +560,23 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             <p className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-relaxed">
               En el APK lee el sensor real de batería/dispositivo. Normal ≤38 °C · Degradar Apex &gt;41 °C · Rollback Apex &gt;44 °C.
             </p>
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setState((prev) => ({
+                    ...prev,
+                    telemetry: { ...prev.telemetry, tempC: null, isSimulatedTemp: false },
+                  }))
+                }
+                className={`py-2.5 px-2 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[44px] transition-colors ac-focus ${
+                  state.telemetry.tempC === null
+                    ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-ink)]'
+                    : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
+                }`}
+              >
+                Real (N/D)
+              </button>
               {[
                 { label: 'Normal', temp: 34 },
                 { label: 'Precaución', temp: 40 },
@@ -544,16 +589,16 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   onClick={() =>
                     setState((prev) => ({
                       ...prev,
-                      telemetry: { ...prev.telemetry, tempC: preset.temp },
+                      telemetry: { ...prev.telemetry, tempC: preset.temp, isSimulatedTemp: true },
                     }))
                   }
                   className={`py-2.5 px-2 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[44px] transition-colors ac-focus ${
-                    Math.abs(state.telemetry.tempC - preset.temp) < 0.6
+                    state.telemetry.tempC !== null && Math.abs(state.telemetry.tempC - preset.temp) < 0.6
                       ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-ink)]'
                       : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
                   }`}
                 >
-                  {preset.label} · {preset.temp}°
+                  {preset.label} · {preset.temp}° (sim)
                 </button>
               ))}
             </div>

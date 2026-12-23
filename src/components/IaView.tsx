@@ -22,7 +22,10 @@ export function IaView() {
 
   const forecasts = useMemo(() => {
     const w = state.aiWeights;
-    const storagePct = Math.round((state.telemetry.storageUsedGb / Math.max(1, state.telemetry.storageTotalGb)) * 100);
+    const storagePct =
+      state.telemetry.storageTotalGb !== null && state.telemetry.storageTotalGb > 0 && state.telemetry.storageUsedGb !== null
+        ? Math.round((state.telemetry.storageUsedGb / state.telemetry.storageTotalGb) * 100)
+        : null;
     const uncontained = state.packages.filter((p) => !p.critical && !p.bootContained && p.trackersCount >= 3).length;
 
     const list = [
@@ -30,30 +33,55 @@ export function IaView() {
         id: 'fc-thermal',
         domain: 'thermal' as const,
         weight: w.thermal,
-        title: thermal === 'normal' ? 'Riesgo térmico bajo' : thermal === 'caution' ? 'Precaución térmica activa' : 'Riesgo térmico crítico',
+        title:
+          state.telemetry.tempC === null
+            ? 'Sensor térmico no disponible en web'
+            : thermal === 'normal'
+              ? 'Riesgo térmico bajo'
+              : thermal === 'caution'
+                ? 'Precaución térmica activa'
+                : 'Riesgo térmico crítico',
         detail:
-          thermal === 'normal'
-            ? `Temperatura actual ${state.telemetry.tempC} °C. Inferencia local y fstrim permitidos.`
-            : thermal === 'caution'
-              ? `${state.telemetry.tempC} °C: el runtime local y fstrim quedan suspendidos hasta bajar a ≤38 °C.`
-              : `${state.telemetry.tempC} °C: escrituras y automatizaciones bloqueadas.`,
-        confidence: thermal === 'normal' ? 88 : 96,
+          state.telemetry.tempC === null
+            ? 'El navegador no expone temperatura real del hardware; el APK nativo supervisa el sensor térmico.'
+            : thermal === 'normal'
+              ? `Temperatura ${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (simulado)' : ''}. Inferencia local y fstrim permitidos.`
+              : thermal === 'caution'
+                ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (simulado)' : ''}: el runtime local y fstrim quedan suspendidos hasta bajar a ≤38 °C.`
+                : `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (simulado)' : ''}: escrituras y automatizaciones bloqueadas.`,
+        confidence: state.telemetry.tempC === null ? 0 : thermal === 'normal' ? 88 : 96,
       },
       {
         id: 'fc-battery',
         domain: 'battery' as const,
         weight: w.battery,
-        title: state.telemetry.batteryPct < 30 && !state.telemetry.charging ? 'Drenaje próximo a umbral fstrim' : 'Autonomía estable',
-        detail: `Nivel ${state.telemetry.batteryPct}%. ${state.settings.wifiScanThrottling ? 'Escaneo Wi-Fi contenido.' : 'Activar limitación Wi-Fi reduce drenaje en espera.'}`,
-        confidence: state.settings.wifiScanThrottling ? 86 : 79,
+        title:
+          state.telemetry.batteryPct === null
+            ? 'Lectura de batería no disponible'
+            : state.telemetry.batteryPct < 30 && state.telemetry.charging !== true
+              ? 'Drenaje próximo a umbral fstrim'
+              : 'Autonomía estable',
+        detail:
+          state.telemetry.batteryPct === null
+            ? 'Este navegador no expone Battery API. En el APK nativo se lee la batería real.'
+            : `Nivel ${state.telemetry.batteryPct}% (real). ${state.settings.wifiScanThrottling ? 'Escaneo Wi-Fi contenido.' : 'Activar limitación Wi-Fi reduce drenaje en espera.'}`,
+        confidence: state.telemetry.batteryPct === null ? 0 : state.settings.wifiScanThrottling ? 86 : 79,
       },
       {
         id: 'fc-storage',
         domain: 'storage' as const,
         weight: w.storage,
-        title: storagePct > 80 ? 'Presión de almacenamiento elevada' : 'Espacio disponible adecuado',
-        detail: `Uso ${storagePct}% (${state.telemetry.storageUsedGb}/${state.telemetry.storageTotalGb} GB). ${thermal === 'normal' ? 'fstrim disponible bajo demanda.' : 'Esperando temperatura ≤38 °C para fstrim.'}`,
-        confidence: 84,
+        title:
+          storagePct === null
+            ? 'Almacenamiento físico solo en APK'
+            : storagePct > 80
+              ? 'Presión de almacenamiento elevada'
+              : 'Cuota web disponible adecuada',
+        detail:
+          storagePct === null
+            ? 'No disponible desde navegador sin StorageManager.estimate().'
+            : `Cuota web ${storagePct}% (${state.telemetry.storageUsedGb ?? 0}/${state.telemetry.storageTotalGb} GB). ${thermal === 'normal' ? 'fstrim disponible bajo demanda en APK.' : 'Esperando temperatura ≤38 °C para fstrim.'}`,
+        confidence: storagePct === null ? 0 : 84,
       },
       {
         id: 'fc-privacy',
@@ -88,9 +116,15 @@ export function IaView() {
     const lower = q.toLowerCase();
     let reply = '';
     if (lower.includes('batería') || lower.includes('battery')) {
-      reply = `Con ${state.telemetry.batteryPct}% (${state.telemetry.charging ? 'cargando' : 'descarga'}) y escaneo Wi-Fi ${state.settings.wifiScanThrottling ? 'activo' : 'inactivo'}, recomiendo ${state.settings.wifiScanThrottling ? 'mantener el perfil actual o Ahorro' : `ejecutar Todo listo para activar la limitación Wi-Fi respetando tu escala ${targetScale}x`}.`;
+      reply =
+        state.telemetry.batteryPct !== null
+          ? `Con ${state.telemetry.batteryPct}% (${state.telemetry.charging ? 'cargando' : 'descarga'}) y escaneo Wi-Fi ${state.settings.wifiScanThrottling ? 'activo' : 'inactivo'}, recomiendo ${state.settings.wifiScanThrottling ? 'mantener el perfil actual o Ahorro' : `ejecutar Todo listo para activar la limitación Wi-Fi respetando tu escala ${targetScale}x`}.`
+          : 'Batería no disponible desde este navegador. En el APK nativo puedo leer el porcentaje y estado de carga reales.';
     } else if (lower.includes('temp') || lower.includes('calor') || lower.includes('térmic')) {
-      reply = `Temperatura actual: ${state.telemetry.tempC} °C (zona ${thermal}). ${thermal === 'normal' ? 'Todas las operaciones seguras están habilitadas.' : 'Las guardas térmicas protegen el equipo restringiendo fstrim/inferencia/escrituras.'}`;
+      reply =
+        state.telemetry.tempC !== null
+          ? `Temperatura actual: ${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (simulado)' : ''} (zona ${thermal}). ${thermal === 'normal' ? 'Todas las operaciones seguras están habilitadas.' : 'Las guardas térmicas protegen el equipo restringiendo fstrim/inferencia/escrituras.'}`
+          : 'Sensor térmico no disponible en web. En Inicio puedes probar el simulador térmico (etiquetado explícitamente) o usar el APK nativo.';
     } else if (lower.includes('dns')) {
       reply = `Tu DNS privado está ${state.settings.privateDnsProtected ? 'protegido contra reemplazos silenciosos y enmascarado en pantalla' : 'en modo automático'}. Al exportar diagnósticos se redacta automáticamente.`;
     } else if (lower.includes('emerald') || lower.includes('verde')) {
@@ -116,7 +150,9 @@ export function IaView() {
     } else if (lower.includes('riesgo') || lower.includes('shizuku')) {
       reply = `Autonomía actual: «${state.aiAutonomyMode ?? 'piloto_inteligente'}». Incluso en el nivel más alto nunca ejecuto acciones de Riesgo ni desbloqueo la Lista Negra sin tu doble confirmación.`;
     } else {
-      reply = `Resumen local v4.0 (sin nube): Salud depende de ${state.telemetry.tempC} °C, RAM ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
+      const tempTxt = state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C` : 'N/D';
+      const ramTxt = state.telemetry.ramTotalGb !== null ? `~${state.telemetry.ramTotalGb} GB total` : 'N/D';
+      reply = `Resumen local v4.0.2 (sin nube): Temp ${tempTxt}, RAM ${ramTxt} y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
     }
 
     const now = new Date().toISOString();
@@ -125,20 +161,20 @@ export function IaView() {
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.0.1' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.0.2' },
       ],
     }));
     setChatInput('');
   };
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v4.0.1 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.0.2 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 WriteSecureSettings: ${state.hasWriteSecureSettings}
-ThermalC: ${state.telemetry.tempC} (${thermal})
-Battery: ${state.telemetry.batteryPct}% charging=${state.telemetry.charging}
-RAM: ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB
-Storage: ${state.telemetry.storageUsedGb}/${state.telemetry.storageTotalGb} GB
+ThermalC: ${state.telemetry.tempC ?? 'No disponible'} (${thermal})
+Battery: ${state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'No disponible'} charging=${state.telemetry.charging ?? 'N/D'}
+RAM: ${state.telemetry.ramTotalGb !== null ? `${state.telemetry.ramUsedGb ?? 'N/D'}/${state.telemetry.ramTotalGb} GB` : 'No disponible'}
+Storage: ${state.telemetry.storageTotalGb !== null ? `${state.telemetry.storageUsedGb ?? 'N/D'}/${state.telemetry.storageTotalGb} GB (cuota web)` : 'No disponible'}
 AnimationScale: ${state.settings.animationScale}x
 RefreshMode: ${state.settings.refreshMode} Hz
 WifiScanThrottle: ${state.settings.wifiScanThrottling}
@@ -258,7 +294,7 @@ JournalEntries: ${state.journal.length}`;
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-sm font-semibold">{fc.title}</h3>
                     <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] shrink-0">
-                      {fc.confidence}%
+                      {fc.confidence > 0 ? `${fc.confidence}%` : 'N/D'}
                     </span>
                   </div>
                   <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">{fc.detail}</p>
