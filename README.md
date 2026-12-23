@@ -7,6 +7,8 @@
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
 
+> 📖 **Manual:** [Instalación y uso](MANUAL-INSTALACION-Y-USO.md)
+
 ---
 
 ## 1. Estado y especificaciones del proyecto
@@ -196,3 +198,4 @@ Desarrollado y mantenido por **John** y **Lilith**.
 © 2026 Price627-SAS (John y Lilith). Todos los derechos reservados.
 
 El código fuente, diseños, módulos y documentación de este repositorio son propiedad de sus autores. Queda prohibida su distribución comercial, sublicenciamiento o modificación sin autorización previa y por escrito de los titulares de los derechos.
+📖 **¿Primera vez?** Sigue el **[Manual de instalación y uso](MANUAL-INSTALACION-Y-USO.md)**: instalación paso a paso, conexión con Shizuku, primer uso, perfiles, 
