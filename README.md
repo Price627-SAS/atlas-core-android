@@ -11,6 +11,18 @@
 
 ---
 
+## Capturas de pantalla
+
+Atlas Core v4.0.4 en un dispositivo real:
+
+| Panel | Juegos |
+| :---: | :---: |
+| <img src="docs/screenshots/panel.jpg" alt="Panel de Atlas Core v4.0.4" width="260"> | <img src="docs/screenshots/juegos.jpg" alt="Juegos en Atlas Core v4.0.4" width="260"> |
+| **IA** | **Sistema** |
+| <img src="docs/screenshots/ia.jpg" alt="IA local en Atlas Core v4.0.4" width="260"> | <img src="docs/screenshots/sistema.jpg" alt="Sistema en Atlas Core v4.0.4" width="260"> |
+
+---
+
 ## 1. Estado y especificaciones del proyecto
 
 | Parámetro | Valor |
