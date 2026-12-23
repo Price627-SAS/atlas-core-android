@@ -148,9 +148,22 @@ jobs:
             echo "::error::Could not locate package metadata in badging output." >&2
             exit 1
           fi
-          ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
-          ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
-          ACTUAL_NAME="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          echo "Badging line 1: $PKG_LINE"
+
+          ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | grep -oE "package: name='[^']+'" | sed -n "s/package: name='\([^']*\)'/\1/p" || true)"
+          ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | grep -oE "(^|[[:space:]])versionCode='[^']+'" | sed -n "s/.*versionCode='\([^']*\)'/\1/p" || true)"
+          ACTUAL_NAME="$(printf '%s\n' "$PKG_LINE" | grep -oE "(^|[[:space:]])versionName='[^']+'" | sed -n "s/.*versionName='\([^']*\)'/\1/p" || true)"
+
+          if [ -z "$ACTUAL_PKG" ] || [ -z "$ACTUAL_CODE" ] || [ -z "$ACTUAL_NAME" ]; then
+            APKANALYZER_BIN="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$APKANALYZER_BIN" ] && [ -x "$APKANALYZER_BIN" ]; then
+              echo "Inspecting with apkanalyzer fallback: $APKANALYZER_BIN"
+              [ -z "$ACTUAL_PKG" ] && ACTUAL_PKG="$("$APKANALYZER_BIN" manifest application-id "$RELEASE_APK" 2>/dev/null || true)"
+              [ -z "$ACTUAL_CODE" ] && ACTUAL_CODE="$("$APKANALYZER_BIN" manifest version-code "$RELEASE_APK" 2>/dev/null || true)"
+              [ -z "$ACTUAL_NAME" ] && ACTUAL_NAME="$("$APKANALYZER_BIN" manifest version-name "$RELEASE_APK" 2>/dev/null || true)"
+            fi
+          fi
+
           echo "Verified metadata: package=${ACTUAL_PKG} versionCode=${ACTUAL_CODE} versionName=${ACTUAL_NAME}"
 
           if [ "$ACTUAL_PKG" != "$ATLAS_PACKAGE" ]; then
