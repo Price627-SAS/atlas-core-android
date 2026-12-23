@@ -75,7 +75,7 @@ object OemSettingsScanner {
     ): List<OemSettingEntry> {
         val results = mutableListOf<OemSettingEntry>()
         for (ns in allowedNamespaces) {
-            val res = bridge.executeViaUserServiceOrShell("settings list $ns", timeoutSeconds = 10L)
+            val res = bridge.executeViaUserServiceOrShell(listOf("settings", "list", ns), timeoutSeconds = 10L)
             if (res.exitCode == 0 && res.stdout.isNotBlank()) {
                 results += filterOemSettings(res.stdout, namespace = ns, query = query)
             }

@@ -129,7 +129,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '4.0.0',
+        version: '4.0.1',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -233,7 +233,7 @@ export function SistemaView() {
                   Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.
                 </p>
               </div>
-              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.0.0</span>
+              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.0.1</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {V4_PALETTES.map((p) => {

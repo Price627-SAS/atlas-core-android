@@ -48,7 +48,7 @@ class ContextualAutomationReceiver : BroadcastReceiver() {
                 if (plans.isEmpty()) return@launch
 
                 val executor = AllowlistExecutor()
-                val bridge = ShizukuBridge(context.applicationContext)
+                val bridge = ShizukuBridge()
 
                 for (plan in plans) {
                     val aotCmd = plan.aotCompileCommand
@@ -59,7 +59,10 @@ class ContextualAutomationReceiver : BroadcastReceiver() {
                             blacklist = state.blacklist
                         )
                         if (check.allowed) {
-                            bridge.executeViaUserServiceOrShell(aotCmd, timeoutSeconds = 60L)
+                            val argv = check.normalizedCommand.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+                            if (argv.isNotEmpty()) {
+                                bridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 60L)
+                            }
                         }
                     } else if (plan.profileId != null) {
                         val profile = (AtlasDefaults.builtInProfiles + state.customProfiles)
