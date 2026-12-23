@@ -16,7 +16,7 @@ interface DiagCheck {
 }
 
 export function DiarioView() {
-  const { state, rollbackEntry, rollbackAll, clearJournalOnly, pushToast } = useAtlas();
+  const { state, rollbackEntry, rollbackAll, clearAll, pushToast } = useAtlas();
   const [statusFilter, setStatusFilter] = useState<'ALL' | JournalStatus>('ALL');
   const [search, setSearch] = useState('');
   const [chainResult, setChainResult] = useState<{ valid: boolean; checked: number; brokenAtId: string | null } | null>(null);
@@ -63,7 +63,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v2.9.1',
+        app: 'Atlas Core v2.9.2',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -181,7 +181,7 @@ export function DiarioView() {
     if (!diagResults) return;
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v2.9.1',
+        app: 'Atlas Core v2.9.2',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -473,7 +473,7 @@ export function DiarioView() {
         danger
         onClose={() => setShowClearModal(false)}
         onConfirm={() => {
-          clearJournalOnly();
+          clearAll();
           setDecryptedId(null);
           setChainResult(null);
         }}

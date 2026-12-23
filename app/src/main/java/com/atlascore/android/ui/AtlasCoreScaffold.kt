@@ -2561,7 +2561,7 @@ private fun DiarioScreen(
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
                     onClick = {
-                        vm.clearJournalOnly()
+                        vm.clearAll()
                         decryptedPreview = null
                         showClearDialog = false
                     }

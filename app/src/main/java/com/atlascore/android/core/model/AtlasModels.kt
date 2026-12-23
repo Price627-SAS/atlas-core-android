@@ -757,7 +757,8 @@ object AtlasDefaults {
     )
 
     val parityMatrixV291 = listOf(
-        ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)", "Diario", "1:1 Exacto", "Real (clearEntriesOnly)", "Pendiente validar"),
+        ParityRow("v2.9.2 Fix Diario (CI #12)", "clearAll real en EncryptedJournalStore (Mutex) y AtlasViewModel + alias clearEntriesOnly / clearJournalOnly", "Diario", "1:1 Exacto", "Real (clearAll + clearEntriesOnly)", "Pendiente validar"),
+        ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)", "Diario", "1:1 Exacto", "Real (clearAll)", "Pendiente validar"),
         ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Prueba / Diagnóstico seguro con antes/después, causa exacta y reporte redactado", "Inicio / Diario", "1:1 Exacto", "Real (sin tocar DNS/perfil)", "Pendiente validar"),
         ParityRow("v2.9.1 Correcciones video", "Game Intervention --mode numérico (1/2/3) evitando NumberFormatException performance", "Juegos", "1:1 Exacto", "Real (Allowlist + VM)", "Pendiente validar"),
         ParityRow("v2.9.1 Correcciones video", "ART bg-dexopt timeout extendido (90 s) y mensaje honesto si continúa en segundo plano", "Herramientas", "Espejo honesto", "Real (ShizukuBridge)", "Pendiente validar"),

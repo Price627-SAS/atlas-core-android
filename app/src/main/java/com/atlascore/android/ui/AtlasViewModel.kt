@@ -1872,12 +1872,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Clears ONLY journal entry records.
+     * Clears ONLY journal entry records from persisted storage and in-memory state.
      * NEVER deletes snapshot history, user settings, profiles, Android Keystore keys, or active game session.
      */
-    fun clearJournalOnly() {
+    fun clearAll() {
         viewModelScope.launch(Dispatchers.IO) {
-            val ok = journalStore.clearEntriesOnly()
+            val ok = journalStore.clearAll()
             if (ok) {
                 _journal.value = emptyList()
                 _statusMessage.value = "Diario limpiado (solo registros). Snapshots, ajustes, claves y sesión activa intactos."
@@ -1886,6 +1886,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /**
+     * Alias kept for v2.9.1+ callers; delegates directly to [clearAll].
+     */
+    fun clearJournalOnly() = clearAll()
 
     fun exportJournalRedacted(): String {
         val snap = _snapshot.value
