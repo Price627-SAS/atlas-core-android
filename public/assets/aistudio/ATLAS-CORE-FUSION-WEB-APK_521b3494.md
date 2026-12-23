@@ -1,4 +1,0 @@
-# Fusión web/APK Atlas Core
-Una sola fuente de verdad: app nativa Kotlin/Compose. Web solo espejo de diseño, sin datos muestra en APK. Mismos tokens Carbon oscuro verdoso, acento, tarjetas, tipografía, navegación, controles y secciones en web y APK. Cada función con paridad Web/APK/Teléfono verificada por captura y diario; si difiere, manda APK real y se corrige web. Temas claros/oscuros parejos, auto sistema, perfiles 0.0x/0.1x/0.2x, Todo listo respeta selección, juegos instalados accionables, verificación por efecto real. Sincroniza GitHub, Actions verde, instala y entrega tabla comparativa.
-
-Toda función visible en web debe existir funcional real en nativa Kotlin/Compose con datos reales del teléfono, interruptor/botón operativo, aplicar/restaurar/verificar/diario. Si no puede ser real sin root/OEM, se marca experimental/solo lectura/requiere root o se retira de web. Prohibido OK simulado y datos muestra en APK.

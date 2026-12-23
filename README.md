@@ -3,7 +3,7 @@
 > **Suite universal de optimización Android sin root con IA local, Shizuku, perfiles situacionales, optimización de juegos y herramientas reversibles bajo arquitectura P-S-E-V-J.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
-[![Versión](https://img.shields.io/badge/version-4.0.3-blue.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/version-4.0.4-blue.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
 
@@ -13,8 +13,8 @@
 
 | Parámetro | Valor |
 |---|---|
-| **Versión actual** | `4.0.3` (Apex Singularity) |
-| **Código de versión (`versionCode`)** | `4003` |
+| **Versión actual** | `4.0.4` (Apex Singularity) |
+| **Código de versión (`versionCode`)** | `4004` |
 | **Versión del esquema de datos (`schemaVersion`)** | `29` (retrocompatible con versiones 4.0.x y 3.x) |
 | **Identificador de paquete Android** | `com.atlascore.android` |
 | **Compatibilidad Android** | Android 10 o superior (`minSdk = 29`, `targetSdk = 35`, `compileSdk = 35`) |
@@ -76,27 +76,27 @@ Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada d
 
 ### Paso 1: Descargar el paquete oficial
 Descarga el APK de release firmado y su archivo de suma de verificación desde la sección de [Releases de GitHub](https://github.com/Price627-SAS/atlas-core-android/releases):
-- `atlas-core-v4.0.3.apk`
-- `atlas-core-v4.0.3.apk.sha256`
+- `atlas-core-v4.0.4.apk`
+- `atlas-core-v4.0.4.apk.sha256`
 
 ### Paso 2: Verificar la integridad SHA-256
 En tu terminal o entorno local, comprueba que el instalador no fue alterado:
 
 ```bash
-sha256sum -c atlas-core-v4.0.3.apk.sha256
+sha256sum -c atlas-core-v4.0.4.apk.sha256
 ```
-*El resultado debe indicar `atlas-core-v4.0.3.apk: OK`.*
+*El resultado debe indicar `atlas-core-v4.0.4.apk: OK`.*
 
 ### Paso 3: Verificar la firma criptográfica (opcional pero recomendado)
 Si tienes las herramientas del Android SDK (`build-tools`):
 
 ```bash
-apksigner verify --verbose --print-certs atlas-core-v4.0.3.apk
+apksigner verify --verbose --print-certs atlas-core-v4.0.4.apk
 ```
 *Verifica que `Verifies: true` y que no reporta firma de depuración.*
 
 ### Paso 4: Instalar en el dispositivo
-1. Transfiere o abre el archivo `atlas-core-v4.0.3.apk` en tu dispositivo Android.
+1. Transfiere o abre el archivo `atlas-core-v4.0.4.apk` en tu dispositivo Android.
 2. Si el sistema lo solicita, autoriza temporalmente la instalación desde fuentes desconocidas para tu gestor de archivos o navegador.
 3. Completa la instalación y abre **Atlas Core**.
 
@@ -169,8 +169,8 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *f
 - Exige la presencia de los 4 secretos en GitHub Settings: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` (mapeados internamente a las variables `ATLAS_RELEASE_*` de Gradle).
 - Comprueba su existencia sin imprimir sus valores.
 - Rechaza cualquier binario `app-release-unsigned.apk` y **nunca** utiliza `debug.keystore` como reemplazo en release.
-- Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4003`, `versionName = 4.0.3`) con `aapt2`/`aapt dump badging`.
-- Genera el paquete final `dist/atlas-core-v4.0.3.apk` y su suma `dist/atlas-core-v4.0.3.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
+- Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4004`, `versionName = 4.0.4`) con `aapt2`/`aapt dump badging`.
+- Genera el paquete final `dist/atlas-core-v4.0.4.apk` y su suma `dist/atlas-core-v4.0.4.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
 - Para más detalles, consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
@@ -179,10 +179,9 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *f
 
 Consulta el historial completo de versiones en [`CHANGELOG.md`](CHANGELOG.md).
 
-### Novedades de la versión 4.0.3 (versionCode 4003)
-- **Endurecimiento de CI y firma obligatoria:** Validación previa de secretos en GitHub Actions, rechazo total de binarios sin firmar y verificación automatizada de firma (`apksigner`) y metadatos (`aapt2`).
-- **Verificación criptográfica de artefactos:** Generación automatizada del archivo de suma SHA-256 (`.sha256`) junto con el APK de release.
-- **Alineación total de versión:** Sincronización de constantes, módulos, documentación y textos visibles en `4.0.3` (código `4003`), manteniendo `schemaVersion = 29` para compatibilidad total con datos existentes.
+### Novedades de la versión 4.0.4 (versionCode 4004)
+- **Auditoría P0 completa:** HUD flotante independiente de densidad (dp) sumando insets de barra de estado y navegación sin tapar el botón Buscar ni bloquear toques externos; DNS privado honesto activo con hostname configurado; eliminación total de claves de respaldo y HMAC fijas en `crypto.ts` (fail-closed / clave aleatoria por dispositivo); limpieza de activos y simplificación de listas para principiantes.
+- **Alineación total de versión:** Sincronización de constantes, módulos, documentación y textos visibles en `4.0.4` (código `4004`), manteniendo `schemaVersion = 29` para compatibilidad total con datos existentes.
 
 ---
 

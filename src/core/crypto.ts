@@ -28,11 +28,24 @@ export async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
-export async function hmacSha256Hex(message: string, secret = 'atlas-core-local-hmac-v2.2'): Promise<string> {
+const DEVICE_HMAC_KEY_STORAGE = 'atlas_device_random_hmac_key_v1';
+
+function getOrCreateDeviceHmacSecret(): string {
+  let secret = localStorage.getItem(DEVICE_HMAC_KEY_STORAGE);
+  if (!secret) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    secret = bufToB64(bytes);
+    localStorage.setItem(DEVICE_HMAC_KEY_STORAGE, secret);
+  }
+  return secret;
+}
+
+export async function hmacSha256Hex(message: string, secret?: string): Promise<string> {
+  const effectiveSecret = secret?.trim() || getOrCreateDeviceHmacSecret();
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret),
+    enc.encode(effectiveSecret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
@@ -129,6 +142,18 @@ export async function verifyJournalChain(
   return { valid: true, checked: ordered.length, brokenAtId: null };
 }
 
+const DEVICE_BACKUP_KEY_STORAGE = 'atlas_device_random_backup_key_v1';
+
+function getOrCreateDeviceBackupSecret(): string {
+  let secret = localStorage.getItem(DEVICE_BACKUP_KEY_STORAGE);
+  if (!secret) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    secret = bufToB64(bytes);
+    localStorage.setItem(DEVICE_BACKUP_KEY_STORAGE, secret);
+  }
+  return secret;
+}
+
 export async function encryptBackupBundle(
   data: unknown,
   password: string,
@@ -137,7 +162,7 @@ export async function encryptBackupBundle(
   const json = JSON.stringify(data);
   const sha256 = await sha256Hex(json);
 
-  const effectiveSecret = password.trim() || 'ATLAS-DEVICE-LOCAL-KEY-V2.9';
+  const effectiveSecret = password.trim() || getOrCreateDeviceBackupSecret();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const baseKey = await crypto.subtle.importKey(
@@ -162,7 +187,7 @@ export async function encryptBackupBundle(
 
   return {
     format: 'atlas-core-backup',
-    version: '4.0.3',
+    version: '4.0.4',
     createdAt,
     sha256,
     encrypted: true,
@@ -186,13 +211,10 @@ export async function decryptBackupBundle(
   if (!bundle.saltB64 || !bundle.ivB64 || !bundle.ciphertextB64) {
     throw new Error('Formato de respaldo incompleto o inválido.');
   }
-  const defaultKey =
-    bundle.version === '2.2.0'
-      ? 'ATLAS-DEVICE-LOCAL-KEY-V2.2'
-      : bundle.version === '2.8.0'
-        ? 'ATLAS-DEVICE-LOCAL-KEY-V2.8'
-        : 'ATLAS-DEVICE-LOCAL-KEY-V2.9';
-  const effectiveSecret = password.trim() || defaultKey;
+  const effectiveSecret = password.trim() || localStorage.getItem(DEVICE_BACKUP_KEY_STORAGE);
+  if (!effectiveSecret) {
+    throw new Error('Contraseña requerida: este respaldo no se puede descifrar sin su clave.');
+  }
   const baseKey = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(effectiveSecret),

@@ -19,6 +19,7 @@ object DiagnosticSanitizer {
             dns.startsWith("Sin ") ||
             dns.startsWith("Solo lectura") ||
             dns.startsWith("Automático") ||
+            dns.startsWith("Desactivado") ||
             dns == REDACTED_DNS_LABEL
     }
 

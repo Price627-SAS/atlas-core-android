@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.nfc.NfcAdapter
 import android.bluetooth.BluetoothManager
+import android.provider.Settings
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -161,18 +162,40 @@ object NetworkDnsProbe {
                     else -> "Otra red"
                 }
                 val lp = if (cm != null && active != null) cm.getLinkProperties(active) else null
+                var dnsSettingPermissionDenied = false
+                var settingMode: String? = null
+                var settingSpecifier: String? = null
+                runCatching {
+                    val resolver = context.contentResolver
+                    settingMode = Settings.Global.getString(resolver, "private_dns_mode")?.trim()
+                    settingSpecifier = Settings.Global.getString(resolver, "private_dns_specifier")?.trim()
+                }.onFailure {
+                    if (it is SecurityException) dnsSettingPermissionDenied = true
+                }
+
                 if (lp != null) {
                     dnsCount = lp.dnsServers.size
-                    privateDnsMode = when {
-                        lp.isPrivateDnsActive && !lp.privateDnsServerName.isNullOrBlank() -> "Strict / Hostname (DoT)"
-                        lp.isPrivateDnsActive -> "Oportunista (DoT automático)"
-                        else -> "Desactivado"
-                    }
                     lp.linkAddresses.forEach { la ->
                         val addr = la.address ?: return@forEach
                         if (addr is java.net.Inet4Address) ipv4 += "[IPv4 activa]"
                         if (addr is java.net.Inet6Address) ipv6 = true
                     }
+                }
+
+                privateDnsMode = when {
+                    dnsSettingPermissionDenied -> "Sin permiso"
+                    !settingSpecifier.isNullOrBlank() || settingMode.equals("hostname", ignoreCase = true) ->
+                        "Strict / Hostname (DoT)"
+                    settingMode.equals("opportunistic", ignoreCase = true) ->
+                        if (lp?.isPrivateDnsActive == true) "Oportunista (DoT activo)" else "Oportunista (DoT automático)"
+                    settingMode.equals("off", ignoreCase = true) ->
+                        "Desactivado"
+                    lp?.isPrivateDnsActive == true && !lp.privateDnsServerName.isNullOrBlank() ->
+                        "Strict / Hostname (DoT)"
+                    lp?.isPrivateDnsActive == true ->
+                        "Oportunista (DoT automático)"
+                    else ->
+                        "Desactivado"
                 }
             }
         }

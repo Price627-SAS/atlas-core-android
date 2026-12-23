@@ -88,41 +88,71 @@ class DeviceInspector(private val context: Context) {
             storageUsedGb = (storageTotalGb - storageAvailGb).coerceAtLeast(0L)
         }.onFailure { warnings += "Almacenamiento: ${it.javaClass.simpleName}" }
 
+        val resolver = context.contentResolver
+
         var privateDnsHost = "No expuesto / solo lectura"
         var networkTransport = "Sin red"
         var vpnActive = false
         runCatching {
             val hasNetPerm = context.checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE) ==
                 PackageManager.PERMISSION_GRANTED
-            if (hasNetPerm) {
-                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                val activeNet = cm?.activeNetwork
-                val caps = if (cm != null && activeNet != null) cm.getNetworkCapabilities(activeNet) else null
-                vpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                networkTransport = when {
-                    caps == null -> "Sin red activa"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-                    else -> "Otra red"
+            val cm = if (hasNetPerm) context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager else null
+            val activeNet = cm?.activeNetwork
+            val caps = if (cm != null && activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+            vpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            networkTransport = when {
+                !hasNetPerm -> "Solo lectura (sin ACCESS_NETWORK_STATE)"
+                caps == null -> "Sin red activa"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> "Otra red"
+            }
+            val linkProps = if (cm != null && activeNet != null) cm.getLinkProperties(activeNet) else null
+
+            // DNS privado honesto: se reporta ACTIVO cuando hay hostname configurado (private_dns_specifier no vacío / modo hostname)
+            // sin exigir condiciones de handshake que lo marquen inactivo teniendo hostname.
+            // Estados honestos: off, opportunistic, hostname, sin permiso.
+            var dnsSettingPermissionDenied = false
+            var dnsModeSetting: String? = null
+            var dnsSpecifierSetting: String? = null
+            runCatching {
+                dnsModeSetting = Settings.Global.getString(resolver, "private_dns_mode")?.trim()
+                dnsSpecifierSetting = Settings.Global.getString(resolver, "private_dns_specifier")?.trim()
+            }.onFailure { err ->
+                if (err is SecurityException) dnsSettingPermissionDenied = true
+            }
+
+            privateDnsHost = when {
+                dnsSettingPermissionDenied -> "Sin permiso"
+                !dnsSpecifierSetting.isNullOrBlank() || dnsModeSetting.equals("hostname", ignoreCase = true) -> {
+                    dnsSpecifierSetting?.takeIf { it.isNotBlank() }
+                        ?: linkProps?.privateDnsServerName?.takeIf { it.isNotBlank() }
+                        ?: "Hostname activo"
                 }
-                val linkProps = if (cm != null && activeNet != null) cm.getLinkProperties(activeNet) else null
-                privateDnsHost = when {
-                    linkProps == null -> "Sin red activa"
-                    linkProps.isPrivateDnsActive && !linkProps.privateDnsServerName.isNullOrBlank() ->
-                        linkProps.privateDnsServerName!!
-                    linkProps.isPrivateDnsActive -> "Automático (protegido)"
-                    else -> "No configurado"
+                dnsModeSetting.equals("opportunistic", ignoreCase = true) -> {
+                    if (linkProps?.isPrivateDnsActive == true) "Automático (DoT activo)" else "Automático (oportunista)"
                 }
-            } else {
-                privateDnsHost = "Solo lectura (sin ACCESS_NETWORK_STATE)"
+                dnsModeSetting.equals("off", ignoreCase = true) -> {
+                    "Desactivado"
+                }
+                linkProps?.isPrivateDnsActive == true && !linkProps.privateDnsServerName.isNullOrBlank() -> {
+                    linkProps.privateDnsServerName!!
+                }
+                linkProps?.isPrivateDnsActive == true -> {
+                    "Automático (protegido)"
+                }
+                activeNet == null -> {
+                    "Sin red activa"
+                }
+                else -> {
+                    "Desactivado"
+                }
             }
         }.onFailure {
             privateDnsHost = "No disponible (${it.javaClass.simpleName})"
             warnings += "Red/DNS: ${it.javaClass.simpleName}"
         }
-
-        val resolver = context.contentResolver
         val winScale = safeReadGlobalFloat(resolver, Settings.Global.WINDOW_ANIMATION_SCALE, 1.0f)
         val transScale = safeReadGlobalFloat(resolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1.0f)
         val animScale = safeReadGlobalFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f)

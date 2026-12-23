@@ -33,10 +33,13 @@ export function ApexHudPreview() {
 
   const getBounds = () => {
     const headerEl = document.querySelector('header');
+    const searchBtn = document.querySelector('button[aria-label*="Buscar"], button[aria-label*="Search"]');
     const headerBottom = headerEl ? Math.ceil(headerEl.getBoundingClientRect().bottom) : DEFAULT_HEADER_HEIGHT_PX;
+    const searchBottom = searchBtn ? Math.ceil(searchBtn.getBoundingClientRect().bottom) : headerBottom;
+    const effectiveTopClearance = Math.max(headerBottom, searchBottom);
     const width = hudRef.current?.offsetWidth ?? (expanded ? 280 : 176);
     const height = hudRef.current?.offsetHeight ?? (expanded ? 230 : 40);
-    const minTop = headerBottom + HEADER_SAFE_GAP_PX;
+    const minTop = effectiveTopClearance + HEADER_SAFE_GAP_PX;
     const maxTop = Math.max(minTop, window.innerHeight - height - BOTTOM_SAFE_MARGIN_PX);
     const minLeft = EDGE_MARGIN_PX;
     const maxLeft = Math.max(minLeft, window.innerWidth - width - EDGE_MARGIN_PX);
@@ -158,7 +161,7 @@ export function ApexHudPreview() {
       {hudVisible && (
         <div
           ref={hudRef}
-          className="fixed z-[25] max-w-[min(285px,calc(100vw-24px))] touch-none"
+          className="fixed z-[25] pointer-events-none max-w-[min(285px,calc(100vw-24px))] touch-none"
           style={{
             left: pos ? `${pos.x}px` : undefined,
             right: pos ? undefined : `${EDGE_MARGIN_PX}px`,
@@ -168,7 +171,7 @@ export function ApexHudPreview() {
           }}
         >
           {!expanded ? (
-            <div className="flex items-center gap-1 rounded-full bg-[var(--ac-surface)]/95 text-[var(--ac-ink)] border border-[var(--ac-accent)] shadow-lg backdrop-blur-md text-xs font-mono-tabular">
+            <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[var(--ac-surface)]/95 text-[var(--ac-ink)] border border-[var(--ac-accent)] shadow-lg backdrop-blur-md text-xs font-mono-tabular">
               <button
                 type="button"
                 aria-label="Arrastrar HUD"
@@ -204,7 +207,7 @@ export function ApexHudPreview() {
               </button>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[var(--ac-surface)]/96 text-[var(--ac-ink)] border border-[var(--ac-accent)] shadow-2xl backdrop-blur-md p-3.5 space-y-2.5 text-xs">
+            <div className="pointer-events-auto rounded-2xl bg-[var(--ac-surface)]/96 text-[var(--ac-ink)] border border-[var(--ac-accent)] shadow-2xl backdrop-blur-md p-3.5 space-y-2.5 text-xs">
               <div
                 className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none touch-none"
                 onPointerDown={handlePointerDown}

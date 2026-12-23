@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.0.4] — 2026-12-23 (versionCode 4004)
+Auditoría P0 completa (HUD seguro, DNS privado honesto, criptografía fail-closed y listas para principiantes):
+- **HUD independiente de densidad (dp)**: cálculo de insets de barra de estado y navegación en dp con clamp estricto en pantalla que impide tapar el botón/campo Buscar y la barra superior; los toques fuera de la tarjeta pasan al sistema sin bloqueo tanto en el overlay nativo como en el espejo web.
+- **DNS privado honesto y activo**: se reporta como ACTIVO en cuanto existe un hostname configurado (`private_dns_specifier` o modo `hostname`), con estados honestos para `off` (desactivado), `opportunistic` (automático/oportunista), `hostname` (activo estricto) y `sin permiso` (falta `ACCESS_NETWORK_STATE`).
+- **Criptografía sin secretos hardcodeados**: eliminados todos los fallbacks fijos en `crypto.ts` (`ATLAS-DEVICE-LOCAL-KEY-*`, `atlas-core-local-hmac-*`). La aplicación opera en modo fail-closed si no hay contraseña o genera una clave aleatoria única por dispositivo (`crypto.getRandomValues`) persistida localmente.
+- **Limpieza de activos y servidor limpio**: eliminado `public/assets/aistudio` obsoleto y verificado `server.ts` mínimo, libre de secretos e indispensable para el entorno de previsualización.
+- **Listas simples en modo principiante**: en modo principiante se muestran elementos esenciales con lenguaje llano y sin jerga técnica; los parámetros avanzados y comandos shell quedan reservados para usuarios avanzados.
+- **Workflow Android CI v4.0.4**: artefacto `atlas-core-v4.0.4-release-apk` con `dist/atlas-core-v4.0.4.apk` y `.sha256`, aserción badging de `versionCode = 4004` y `versionName = 4.0.4`, secretos `RELEASE_*` y release automática en tags `v*`. `schemaVersion` permanece en `29`.
+
 ## [4.0.3] — 2026-12-23 (versionCode 4003)
 Endurecimiento de CI de firma y verificación estricta del artefacto release (APK + espejo web):
 - **Versión unificada en `4.0.3` (`versionCode = 4003`)**: actualizada en `app/build.gradle.kts`, `package.json`, `metadata.json`, `docs/modules.json`, `index.html`, `DefaultModuleCatalog.kt`, constantes y textos visibles del espejo web y Android. `schemaVersion = 29` y hashes SHA-256 de los packs v4.0.0 permanecen intactos.

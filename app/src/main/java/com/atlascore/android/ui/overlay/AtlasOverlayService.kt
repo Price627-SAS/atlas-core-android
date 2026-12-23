@@ -174,13 +174,17 @@ class AtlasOverlayService :
 
     private fun resolveSafeOverlayBounds(): Quad {
         val dm = resources.displayMetrics
+        val density = dm.density
         val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        val statusBarPx = if (statusBarResId > 0) resources.getDimensionPixelSize(statusBarResId) else (24 * dm.density).toInt()
-        val headerClearancePx = (64 * dm.density).toInt()
+        val statusBarPx = if (statusBarResId > 0) resources.getDimensionPixelSize(statusBarResId) else (24 * density).toInt()
+        val navBarResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val navBarPx = if (navBarResId > 0) resources.getDimensionPixelSize(navBarResId) else (48 * density).toInt()
+        val headerClearancePx = (72 * density).toInt()
         val minTopY = statusBarPx + headerClearancePx
-        val maxX = (dm.widthPixels - (120 * dm.density).toInt()).coerceAtLeast(24)
-        val maxY = (dm.heightPixels - (88 * dm.density).toInt()).coerceAtLeast(minTopY)
-        return Quad(minX = 12, maxX = maxX, minY = minTopY, maxY = maxY)
+        val minX = (12 * density).toInt()
+        val maxX = (dm.widthPixels - (140 * density).toInt()).coerceAtLeast(minX)
+        val maxY = (dm.heightPixels - navBarPx - (88 * density).toInt()).coerceAtLeast(minTopY)
+        return Quad(minX = minX, maxX = maxX, minY = minTopY, maxY = maxY)
     }
 
     private data class Quad(val minX: Int, val maxX: Int, val minY: Int, val maxY: Int)
