@@ -357,6 +357,9 @@ data class DeviceSnapshot(
     val screenTimeoutMs: Long? = null,
     val densityDpi: Int = 0,
     val refreshRateHz: Float = 60f,
+    val supportedRefreshRatesHz: List<Int> = emptyList(),
+    val crossWindowBlurEnabled: Boolean? = null,
+    val hasWriteSecureSettings: Boolean = false,
     val networkTransport: String = "Desconocido",
     val vpnActive: Boolean = false,
     val privilegeMode: PrivilegeMode = PrivilegeMode.READ_ONLY_NO_SHIZUKU,
@@ -366,7 +369,7 @@ data class DeviceSnapshot(
 
 @Serializable
 data class AtlasPersistedState(
-    val schemaVersion: Int = 27,
+    val schemaVersion: Int = 28,
     val themePreset: ThemePreset = ThemePreset.CARBON,
     val darkModeOverride: Boolean? = true,
     val cornerRadiusDp: Int = 18,
@@ -435,7 +438,7 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_7"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_8"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.0f) < 0.03f -> "rendimiento"
@@ -522,6 +525,9 @@ object AtlasDefaults {
         AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
         AllowlistRule("wl.accel_rotation", "settings put system", "accelerometer_rotation", "0 | 1", RiskLevel.SEGURO, true, "Alternar rotación automática."),
         AllowlistRule("wl.refresh_rate", "settings put system", "peak_refresh_rate", "60 | 90 | 120", RiskLevel.NORMAL, true, "Frecuencia máxima de pantalla según panel."),
+        AllowlistRule("wl.min_refresh_rate", "settings put system", "min_refresh_rate", "60 | 90 | 120", RiskLevel.NORMAL, true, "Frecuencia mínima de pantalla (opcional según soporte LTPO/OEM)."),
+        AllowlistRule("wl.statusbar_collapse", "cmd statusbar", "collapse", "(sin parámetros)", RiskLevel.SEGURO, true, "Contrae la cortina de notificaciones sin reiniciar SystemUI (alternativa segura sin root)."),
+        AllowlistRule("wl.pm_grant_wss", "pm", "grant", "<paquete Atlas Core> android.permission.WRITE_SECURE_SETTINGS", RiskLevel.NORMAL, true, "Concede WRITE_SECURE_SETTINGS a Atlas Core desde Shizuku UID 2000."),
         AllowlistRule("wl.brightness_mode", "settings put system", "screen_brightness_mode", "0 (manual) | 1 (adaptativo)", RiskLevel.SEGURO, true, "Alternar brillo adaptativo/manual."),
         AllowlistRule("wl.brightness_level", "settings put system", "screen_brightness", "1..255", RiskLevel.SEGURO, true, "Nivel de brillo manual seguro."),
         AllowlistRule("wl.screen_timeout", "settings put system", "screen_off_timeout", "15000 | 30000 | 60000 | 120000 | 300000 | 600000", RiskLevel.SEGURO, true, "Tiempo de espera de pantalla."),
@@ -541,7 +547,7 @@ object AtlasDefaults {
         AllowlistRule("wl.unfreeze_pkg", "pm", "enable", "<paquete>", RiskLevel.NORMAL, true, "Reactivar paquete congelado."),
         AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> RUN_IN_BACKGROUND (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
         AllowlistRule("wl.fstrim", "sm", "fstrim", "(sin parámetros; temp ≤38 °C y batería ≥30% o carga)", RiskLevel.AVANZADO, true, "Mantenimiento TRIM de almacenamiento flash."),
-        AllowlistRule("wl.device_config_lmkd", "device_config", "put", "lmkd_native", RiskLevel.EXPERTO, false, "Experimental / solo lectura si OEM o SELinux bloquean.")
+        AllowlistRule("wl.device_config_lmkd", "device_config", "put", "lmkd_native", RiskLevel.EXPERTO, false, "Requiere root en la mayoría de OEMs (solo lectura UID 2000).")
     )
 
     val factoryBlacklist = listOf(
@@ -690,21 +696,18 @@ object AtlasDefaults {
         )
     )
 
-    val parityMatrixV27 = listOf(
-        ParityRow("v2.7 Correcciones", "Tema Auto/Día/Noche sigue sistema y hora (19:00–06:59)", "Global / Sistema", "Referencia", "Real (ThemeResolver)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Todo listo respeta perfil/escala sin imponer 0.5x", "TopBar", "Operativo", "Real (idempotente)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Escalas optimizadas 0.0x / 0.1x / 0.2x / 0.5x / 1.0x", "Optimizar", "Operativo", "Real (allowlist 0.0x)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Verificación real antes/después (sin falsos OK)", "P-S-E-V-J", "Operativo", "Real (pidof/appops/pm)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Juegos instalados accionables; catálogo desactivado", "Juegos", "Espejo", "Real (PackageManager)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "SystemUI verificado por PID + Wi-Fi throttle real", "Herramientas", "Espejo", "Real (FAILED si OEM bloquea)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "fstrim con reintento automático al enfriar (≤38 °C)", "Herramientas", "Espejo", "Real (ThermalGuard)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Lazy lists con keys, paginación y Baseline Profile + R8", "Global / Build", "N/A", "Real (baseline-prof.txt)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "StrictMode solo debug (cero telemetría en release)", "Build debug", "N/A", "Real (src/debug)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Firma debug estable cacheada en CI", "GitHub Actions", "N/A", "Real (android.yml)", "Pendiente validar"),
-        ParityRow("v2.7 Correcciones", "Coherencia Carbon verdoso sin azules inesperados", "Global", "Referencia", "1:1 Compose", "Pendiente validar")
+    val parityMatrixV28 = listOf(
+        ParityRow("v2.8 Honor/MagicOS", "Verificación real Blur (WindowManager.isCrossWindowBlurEnabled)", "Herramientas", "Espejo", "Real (EffectVerifier)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Verificación real Hz (Display.refreshRate + supportedModes)", "Herramientas", "Espejo", "Real (EffectVerifier)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "SystemUI honesto (exit=1 → Requiere root) + cmd statusbar collapse", "Herramientas", "Espejo", "Real (sin falsos OK)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Guía WRITE_SECURE_SETTINGS (1 toque Shizuku + comando ADB)", "Inicio / Sistema", "N/A", "Real (Clipboard + pm grant)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Compatibilidad AxManager honesta (frb.axeron.manager)", "Inicio / Sistema", "N/A", "Real (PackageManager)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Alternativa Accesibilidad / Ajustes pantalla sin root", "Herramientas", "N/A", "Real (Intents nativos)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Etiqueta honesta «Requiere root» donde OEM/Android bloquea", "Global", "Espejo", "Real", "Pendiente validar")
     )
 
-    val parityMatrixV26 = parityMatrixV27
-    val parityMatrixV25 = parityMatrixV27
-    val parityMatrixV24 = parityMatrixV27
+    val parityMatrixV27 = parityMatrixV28
+    val parityMatrixV26 = parityMatrixV28
+    val parityMatrixV25 = parityMatrixV28
+    val parityMatrixV24 = parityMatrixV28
 }

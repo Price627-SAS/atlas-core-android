@@ -47,6 +47,7 @@ import com.atlascore.android.core.system.AudioEffectsProbe
 import com.atlascore.android.core.system.BenchmarkReport
 import com.atlascore.android.core.system.DeviceInspector
 import com.atlascore.android.core.system.DnsProfileSpec
+import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.HardwareCompatProfile
 import com.atlascore.android.core.system.HardwareLab
 import com.atlascore.android.core.system.NetworkDnsProbe
@@ -561,9 +562,136 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun resetSystemUiAndNavigation(restoreGestures: Boolean = false) {
+    fun getAdbWriteSecureCommand(): String =
+        "adb shell pm grant ${getApplication<Application>().packageName} android.permission.WRITE_SECURE_SETTINGS"
+
+    fun grantWriteSecureSettingsViaShizuku() {
+        val pkg = getApplication<Application>().packageName
         viewModelScope.launch(Dispatchers.IO) {
             val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Autoriza Shizuku primero para conceder WRITE_SECURE_SETTINGS en 1 toque."
+                return@launch
+            }
+            val argv = listOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS")
+            executeValidatedFeatureCommand(
+                featureId = "feat.grant_wss",
+                title = "Conceder WRITE_SECURE_SETTINGS (1 toque vía Shizuku)",
+                moduleId = "atlas.display_density_aod",
+                argv = argv,
+                risk = RiskLevel.NORMAL,
+                customVerify = {
+                    val after = inspector.captureSnapshotSafe(sz).snapshot
+                    val ok = after.hasWriteSecureSettings
+                    StepOutcome(
+                        ok = ok,
+                        detail = if (ok) {
+                            "WRITE_SECURE_SETTINGS concedido realmente a $pkg."
+                        } else {
+                            "pm grant terminó pero checkSelfPermission sigue denegado. Prueba el comando ADB manual o revisa restricciones del OEM."
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    fun applyWindowBlur(disable: Boolean) {
+        val targetVal = if (disable) "1" else "0"
+        val rollbackVal = if (disable) "0" else "1"
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            _shizukuStatus.value = sz
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            val title = if (disable) "Desactivar desenfoque de ventanas (Sin blur)" else "Restaurar desenfoque de ventanas"
+            executeValidatedFeatureCommand(
+                featureId = "feat.blur",
+                title = title,
+                moduleId = "atlas.display_density_aod",
+                argv = listOf("settings", "put", "global", "disable_window_blurs", targetVal),
+                risk = RiskLevel.SEGURO,
+                beforeArgv = listOf("settings", "get", "global", "disable_window_blurs"),
+                rollbackArgv = listOf("settings", "put", "global", "disable_window_blurs", rollbackVal),
+                customVerify = {
+                    val readBack = runBlocking(Dispatchers.IO) {
+                        kotlinx.coroutines.delay(300L)
+                        shizukuBridge.executeValidatedCommand(listOf("settings", "get", "global", "disable_window_blurs"))
+                    }
+                    val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
+                    _snapshot.value = afterSnap
+                    EffectVerifier.verifyBlurEffect(
+                        disableRequested = disable,
+                        settingValueRaw = readBack.stdout,
+                        crossWindowBlurEnabledAfter = afterSnap.crossWindowBlurEnabled
+                    )
+                }
+            )
+        }
+    }
+
+    fun applyRefreshRate(targetHz: Int) {
+        if (targetHz !in setOf(60, 90, 120)) return
+        val hzStr = targetHz.toString()
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            _shizukuStatus.value = sz
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            val prevPeak = if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(listOf("settings", "get", "system", "peak_refresh_rate"))
+                    .stdout.trim().takeIf { it.isNotBlank() && it != "null" }
+            } else null
+
+            // Attempt min_refresh_rate alongside peak_refresh_rate for OEMs that clamp to min when idle
+            val rollbackPeak = prevPeak ?: "120"
+            executeValidatedFeatureCommand(
+                featureId = "feat.hz_$targetHz",
+                title = "Tasa de refresco real → $targetHz Hz",
+                moduleId = "atlas.display_density_aod",
+                argv = listOf("settings", "put", "system", "peak_refresh_rate", hzStr),
+                risk = RiskLevel.NORMAL,
+                beforeArgv = listOf("settings", "get", "system", "peak_refresh_rate"),
+                rollbackArgv = listOf("settings", "put", "system", "peak_refresh_rate", rollbackPeak),
+                customVerify = {
+                    val readBack = runBlocking(Dispatchers.IO) {
+                        shizukuBridge.executeValidatedCommand(listOf("settings", "put", "system", "min_refresh_rate", hzStr))
+                        kotlinx.coroutines.delay(400L)
+                        shizukuBridge.executeValidatedCommand(listOf("settings", "get", "system", "peak_refresh_rate"))
+                    }
+                    val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
+                    _snapshot.value = afterSnap
+                    EffectVerifier.verifyRefreshRateEffect(
+                        targetHz = targetHz,
+                        settingValueRaw = readBack.stdout,
+                        actualDisplayHz = afterSnap.refreshRateHz,
+                        supportedModesHz = afterSnap.supportedRefreshRatesHz
+                    )
+                }
+            )
+        }
+    }
+
+    fun collapseStatusBarShade() {
+        executeValidatedFeatureCommand(
+            featureId = "feat.statusbar_collapse",
+            title = "Contraer cortina de notificaciones (sin root)",
+            moduleId = "atlas.telemetry_touch_storage_suite",
+            argv = listOf("cmd", "statusbar", "collapse"),
+            risk = RiskLevel.SEGURO,
+            customVerify = {
+                StepOutcome(true, "Orden cmd statusbar collapse enviada (alternativa segura sin root).")
+            }
+        )
+    }
+
+    fun resetSystemUiAndNavigation(restoreGestures: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            recordRecent("feat.reset_systemui")
+            val sz = shizukuBridge.queryStatus()
+            _shizukuStatus.value = sz
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
             if (!sz.binderAlive || !sz.permissionGranted) {
                 _statusMessage.value = "Requiere Shizuku UID 2000 para restablecer SystemUI."
                 return@launch
@@ -582,31 +710,67 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     rollbackArgv = listOf("settings", "put", "secure", "navigation_mode", "0")
                 )
             }
-            executeValidatedFeatureCommand(
-                featureId = "feat.reset_systemui",
-                title = "Restablecer cortina y navegación (SystemUI)",
-                moduleId = "atlas.telemetry_touch_storage_suite",
-                argv = listOf("pkill", "-TERM", "com.android.systemui"),
-                risk = RiskLevel.AVANZADO,
-                customVerify = {
+            val allowlist = allowlistExecutor.mergeFactoryRules(persistedState.value.allowlist, AtlasDefaults.factoryAllowlist)
+            var lastExitCode = -1
+            var lastStderr = ""
+            val result = psevjEngine.runDetailed(
+                request = PsevjRequest(
+                    action = "Restablecer cortina y navegación (SystemUI)",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    command = "pkill -TERM com.android.systemui",
+                    risk = RiskLevel.AVANZADO,
+                    keyPath = "feat.reset_systemui",
+                    beforeValue = pidBefore.ifBlank { "sin_pid" },
+                    afterValue = "nuevo_pid",
+                    requiresUid2000 = true,
+                    reversible = false
+                ),
+                privilegeMode = snap.privilegeMode,
+                tempCelsius = snap.tempCelsius,
+                batteryPct = snap.batteryPct,
+                charging = snap.charging,
+                allowlist = allowlist,
+                blacklist = persistedState.value.blacklist,
+                previousEntry = _journal.value.firstOrNull(),
+                execute = {
+                    val res = runBlocking(Dispatchers.IO) {
+                        shizukuBridge.executeValidatedCommand(listOf("pkill", "-TERM", "com.android.systemui"))
+                    }
+                    lastExitCode = res.exitCode
+                    lastStderr = res.stderr
+                    if (res.exitCode == 0) {
+                        StepOutcome(true, res.summary)
+                    } else {
+                        val honest = EffectVerifier.verifySystemUiRestart(
+                            exitCode = res.exitCode,
+                            stderr = res.stderr,
+                            pidBefore = pidBefore,
+                            pidAfter = pidBefore,
+                            oemHint = oemProfile.systemUiRestartNote
+                        )
+                        StepOutcome(false, honest.detail)
+                    }
+                },
+                verify = {
                     val waited = runBlocking(Dispatchers.IO) {
                         kotlinx.coroutines.delay(950L)
                         shizukuBridge.executeValidatedCommand(listOf("pidof", "com.android.systemui"))
                     }
-                    val pidAfter = waited.stdout.trim()
-                    when {
-                        pidBefore.isNotBlank() && pidAfter.isNotBlank() && pidBefore != pidAfter ->
-                            StepOutcome(true, "SystemUI reiniciado (PID $pidBefore → $pidAfter).")
-                        pidBefore.isBlank() && pidAfter.isNotBlank() ->
-                            StepOutcome(true, "SystemUI activo tras señal (PID $pidAfter).")
-                        else ->
-                            StepOutcome(
-                                false,
-                                "PID sin cambio (antes=\"$pidBefore\", después=\"$pidAfter\"). ${oemProfile.systemUiRestartNote}"
-                            )
-                    }
-                }
+                    EffectVerifier.verifySystemUiRestart(
+                        exitCode = lastExitCode,
+                        stderr = lastStderr,
+                        pidBefore = pidBefore,
+                        pidAfter = waited.stdout.trim(),
+                        oemHint = oemProfile.systemUiRestartNote
+                    )
+                },
+                rollback = {}
             )
+            _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
+            val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = afterSnap
+            learnFromPsevj(result.ok, afterSnap.tempCelsius)
+            _statusMessage.value = result.message
         }
     }
 

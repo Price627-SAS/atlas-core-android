@@ -1,12 +1,33 @@
-# Atlas Core — Especificación Maestra Definitiva (v2.7.0)
+# Atlas Core — Especificación Maestra Definitiva (v2.8.0)
 
 - **Nombre único:** Atlas Core
 - **Paquete:** `com.atlascore.android`
 - **Repositorio:** `Price627-SAS/atlas-core-android`
-- **Versión:** `2.7.0` (`versionCode = 2700`)
+- **Versión:** `2.8.0` (`versionCode = 2800`)
 - **Créditos:** Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
 - **Frase:** «Tu equipo, en su mejor punto.»
 - **Compatibilidad:** `minSdk = 29` (Android 10), `compileSdk = 35` / `targetSdk = 35` (universal puro Kotlin/JVM compatible con `arm64-v8a`, `armeabi-v7a`, `x86_64`). *Nota CI:* AGP 8.7.3 soporta oficialmente hasta API 35; API 36 se sondea en GitHub Actions sin romper el build.
+
+## Correcciones críticas Honor/MagicOS y verificación real (v2.8.0)
+1. **Verificación de efecto real (`EffectVerifier`) — cero falsos OK por `exit=0`:**
+   - **Desenfoque de ventanas («Sin blur» / «Blur»):** comprueba `settings get global disable_window_blurs` **y** el estado vivo del compositor (`WindowManager.isCrossWindowBlurEnabled`, API 31+). Si Honor/MagicOS escribe `"1"` pero mantiene blur activo (o no lo expone), se marca fallo honesto con etiqueta **«Bloqueado por OEM / Requiere root»**.
+   - **Tasa de refresco (`60 / 90 / 120 Hz`):** verifica equivalencia numérica (`"120.0" == 120`), modos reales soportados por el panel (`Display.supportedModes`) y la frecuencia real activa (`Display.refreshRate` ±6 Hz), intentando además `min_refresh_rate` dentro de allowlist. Si el OEM/LTPO la ignora, indica fallo honesto y ofrece abrir **Ajustes de pantalla**.
+   - **SystemUI (`pkill -TERM com.android.systemui`):** `exit=1` o PID sin cambio reportan honestamente **«Bloqueado por OEM / Requiere root»** sin simular éxito.
+2. **Alternativas seguras sin root:**
+   - Botón **«Contraer cortina»** (`cmd statusbar collapse`, permitido en allowlist sin argumentos).
+   - Accesos directos a **Ajustes de Accesibilidad** y **Ajustes de Pantalla**.
+3. **Guía in-app de `WRITE_SECURE_SETTINGS` y AxManager honesto:**
+   - Estado real (`hasWriteSecureSettings`), botón **1-toque vía Shizuku** (`pm grant <packageName> android.permission.WRITE_SECURE_SETTINGS`, restringido estrictamente al propio paquete en allowlist) y **comando ADB copiable**.
+   - Estado honesto de **AxManager (`frb.axeron.manager`)**: instalado / no instalado, aclarando que requiere su propio enlace binder mientras Shizuku API 13.x es el puente UID 2000 activo.
+4. **Etiqueta «Requiere root» honesta:** solo en funciones donde Android/OEM realmente bloquea UID 2000 (gobernadores CPU/GPU/zRAM/`lmkd`, `pkill SystemUI` en MagicOS/HyperOS y blur ignorado por compositor OEM).
+5. **Esquema DataStore `schemaVersion = 28` y génesis `GENESIS_ATLAS_CORE_V2_8`**, preservando el tema elegido por usuarios v2.6+.
+
+## Checklist de aceptación en teléfono real Honor/MagicOS (v2.8.0)
+- [ ] **Sin blur / Blur:** Si MagicOS mantiene `isCrossWindowBlurEnabled=true` tras escribir `1`, Diario marca fallo honesto con «Requiere root» (sin falso OK).
+- [ ] **60 / 90 / 120 Hz:** Muestra modos reales del panel y `Display.refreshRate`; si MagicOS/LTPO lo ignora, falla honestamente y abre Ajustes de pantalla.
+- [ ] **SystemUI `pkill` `exit=1`:** Reporta fallo honesto con «Requiere root»; **Contraer cortina** (`cmd statusbar collapse`) y **Accesibilidad** funcionan sin root.
+- [ ] **`WRITE_SECURE_SETTINGS`:** Botón 1-toque vía Shizuku concede y verifica realmente, o comando ADB copiable funciona.
+- [ ] **AxManager y CPU/GPU/zRAM:** Estados honestos sin prometer escritura kernel sin root.
 
 ## Correcciones críticas de prueba real (v2.7.0)
 1. **Tema automático Auto/Día/Noche (`ThemeResolver`):** Sigue `isSystemInDarkTheme()` **y** horario nocturno (`19:00–06:59`) cuando el usuario elige `Auto`, persiste en DataStore (`schemaVersion = 27` sin sobrescribir la elección explícita de usuarios v2.6), y mantiene **4 temas oscuros + 4 claros + Material You** coherentes con la identidad Carbon verdosa (`#0E1113/#161B1F/#34BFA4`), sin acentos azules claros inesperados.

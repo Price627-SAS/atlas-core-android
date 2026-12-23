@@ -29,7 +29,7 @@ class ShizukuBridge {
         const val REQUEST_CODE_SHIZUKU = 2000
 
         private val SYSTEM_BIN_CANDIDATES = setOf(
-            "settings", "am", "cmd", "sm", "wm", "pm", "dumpsys", "logcat", "device_config", "getprop", "svc", "pkill"
+            "settings", "am", "cmd", "sm", "wm", "pm", "dumpsys", "logcat", "device_config", "getprop", "svc", "pkill", "pidof"
         )
     }
 

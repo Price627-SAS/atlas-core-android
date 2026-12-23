@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.view.Display
+import android.view.WindowManager
 import com.atlascore.android.core.model.AuditedAppInfo
 import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.PrivilegeMode
@@ -150,11 +151,25 @@ class DeviceInspector(private val context: Context) {
 
         var densityDpi = 0
         var refreshRateHz = 60f
+        var supportedModesHz: List<Int> = emptyList()
+        var crossWindowBlurEnabled: Boolean? = null
         runCatching {
             densityDpi = context.resources.displayMetrics.densityDpi
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
             refreshRateHz = display?.refreshRate ?: 60f
+            supportedModesHz = display?.supportedModes
+                ?.map { kotlin.math.round(it.refreshRate).toInt() }
+                ?.filter { it >= 30 }
+                ?.distinct()
+                ?.sorted()
+                ?: emptyList()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            crossWindowBlurEnabled = runCatching {
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                wm?.isCrossWindowBlurEnabled
+            }.getOrNull()
         }
 
         val shizukuInstalled = isPackageInstalled("moe.shizuku.privileged.api")
@@ -192,6 +207,9 @@ class DeviceInspector(private val context: Context) {
             screenTimeoutMs = screenTimeout,
             densityDpi = densityDpi,
             refreshRateHz = refreshRateHz,
+            supportedRefreshRatesHz = supportedModesHz,
+            crossWindowBlurEnabled = crossWindowBlurEnabled,
+            hasWriteSecureSettings = hasWriteSecure,
             networkTransport = networkTransport,
             vpnActive = vpnActive,
             privilegeMode = privilegeMode,

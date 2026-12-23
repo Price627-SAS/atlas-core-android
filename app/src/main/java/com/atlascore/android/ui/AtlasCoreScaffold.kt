@@ -1,7 +1,11 @@
 package com.atlascore.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,7 +156,7 @@ private data class SearchableFeatureItem(
 
 private val GLOBAL_SEARCH_CATALOG = listOf(
     SearchableFeatureItem("Escalas de animación (3 claves)", "window, transition y animator via Shizuku", RiskLevel.SEGURO, AtlasTab.OPTIMIZAR),
-    SearchableFeatureItem("Todo listo autónomo", "Diagnóstico + 0.5x seguro idempotente", RiskLevel.SEGURO, AtlasTab.INICIO),
+    SearchableFeatureItem("Todo listo autónomo", "Diagnóstico + escala preferida idempotente", RiskLevel.SEGURO, AtlasTab.INICIO),
     SearchableFeatureItem("Perfiles (11 modos)", "Diario, Jugar, Ahorro, Privacidad, Rendimiento y más", RiskLevel.SEGURO, AtlasTab.INICIO),
     SearchableFeatureItem("Módulos declarativos (10)", "Contrato SHA-256 y sonda real de audio", RiskLevel.SEGURO, AtlasTab.MODULOS),
     SearchableFeatureItem("Escaneo Wi-Fi segundo plano", "wifi_scan_throttle_enabled", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
@@ -1603,8 +1607,9 @@ private fun HerramientasScreen(
             )
         }
 
-        // v2.6: Liberar / Impulsar / Restablecer cortina y navegación
+        // v2.8: Verificación real (blur, Hz, SystemUI) + alternativas sin root y OEM/Honor
         item {
+            val context = LocalContext.current
             val netProto by vm.networkProtocols.collectAsState()
             val lowLevel by vm.lowLevelReport.collectAsState()
             val dnsLat by vm.dnsLatenciesMs.collectAsState()
@@ -1613,13 +1618,37 @@ private fun HerramientasScreen(
             var confirmSystemUi by remember { mutableStateOf(false) }
             var pendingDns by remember { mutableStateOf<DnsProfileSpec?>(null) }
 
+            val liveBlurLabel = when (snap.crossWindowBlurEnabled) {
+                true -> "Blur real: ACTIVO"
+                false -> "Blur real: DESACTIVADO"
+                null -> "Blur real: no expuesto (Android <12 / OEM)"
+            }
+            val supportedHzText = if (snap.supportedRefreshRatesHz.isNotEmpty()) {
+                "Panel: ${snap.supportedRefreshRatesHz.joinToString("/")} Hz"
+            } else {
+                "Panel: modos no expuestos"
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Liberar, impulsar y restablecer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Liberar, impulsar y restablecer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+                        AtlasPillLabel("Verificado real", color = ac.accent, bgColor = ac.accentSoft)
+                    }
                     Text(
-                        "Acciones directas con verificación y sin cerrar apps esenciales. Si tu OEM bloquea una acción, se muestra la causa real.",
+                        "Nunca reporta OK solo por exit=0. Si Honor/MagicOS ignora blur, Hz o bloquea pkill, se muestra la causa real y una alternativa sin root.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
+                    )
+                    Text(
+                        "$liveBlurLabel · Activa: ${String.format(Locale.US, "%.1f", snap.refreshRateHz)} Hz · $supportedHzText",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.ink
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
@@ -1632,26 +1661,38 @@ private fun HerramientasScreen(
                         OutlinedButton(
                             enabled = canWrite,
                             shape = RoundedCornerShape(10.dp),
-                            onClick = { vm.executeValidatedFeatureCommand("feat.blur", "Reducir desenfoque ventanas", "atlas.display_density_aod", listOf("settings", "put", "global", "disable_window_blurs", "1"), RiskLevel.SEGURO, verifyArgv = listOf("settings", "get", "global", "disable_window_blurs"), expectedOutput = "1", rollbackArgv = listOf("settings", "put", "global", "disable_window_blurs", "0")) },
+                            onClick = { vm.applyWindowBlur(disable = true) },
                             modifier = Modifier.weight(1f)
                         ) { Text("Sin blur", color = ac.ink, maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            onClick = { vm.applyWindowBlur(disable = false) }
+                        ) { Text("Blur", color = ac.inkMuted, maxLines = 1) }
                     }
+                    Text(
+                        "Requiere root si el compositor OEM ignora disable_window_blurs.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("60", "90", "120").forEach { hz ->
+                        listOf(60, 90, 120).forEach { hz ->
+                            val isSupported = snap.supportedRefreshRatesHz.isEmpty() || snap.supportedRefreshRatesHz.any { kotlin.math.abs(it - hz) <= 2 }
+                            val isCurrent = kotlin.math.abs(snap.refreshRateHz - hz.toFloat()) <= 4f
                             OutlinedButton(
                                 enabled = canWrite,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f),
-                                onClick = {
-                                    vm.executeValidatedFeatureCommand(
-                                        "feat.hz_$hz", "Frecuencia máxima → $hz Hz", "atlas.display_density_aod",
-                                        listOf("settings", "put", "system", "peak_refresh_rate", hz),
-                                        RiskLevel.NORMAL,
-                                        verifyArgv = listOf("settings", "get", "system", "peak_refresh_rate"),
-                                        expectedOutput = hz
-                                    )
-                                }
-                            ) { Text("$hz Hz", color = ac.ink, maxLines = 1) }
+                                border = BorderStroke(1.dp, if (isCurrent) ac.accent else ac.border),
+                                onClick = { vm.applyRefreshRate(hz) }
+                            ) {
+                                Text(
+                                    text = "$hz Hz",
+                                    color = if (isCurrent) ac.accent else if (isSupported) ac.ink else ac.inkMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1667,7 +1708,28 @@ private fun HerramientasScreen(
                         shape = RoundedCornerShape(10.dp),
                         onClick = { confirmSystemUi = true },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Restablecer cortina y navegación (SystemUI)", color = ac.ink, maxLines = 1) }
+                    ) { Text("Restablecer SystemUI (Requiere root en OEM)", color = ac.ink, maxLines = 1) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            onClick = { vm.collapseStatusBarShade() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Contraer cortina", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Accesibilidad", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Pantalla", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                    }
                 }
 
                 // DNS por situación (10 perfiles) con latencia TCP real
@@ -1726,12 +1788,19 @@ private fun HerramientasScreen(
                 }
 
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Gobernadores CPU / GPU / zRAM (solo lectura)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Gobernadores CPU / GPU / zRAM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+                        AtlasPillLabel("Requiere root", color = ac.warn, bgColor = ac.warnSoft)
+                    }
                     Text("CPU governor: ${lowLevel.cpuGovernor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
                     Text("Frecuencias CPU: ${lowLevel.cpuFreqRangeMhz}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     Text("zRAM / Swap: ${lowLevel.zramStatus}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     Text("Renderer GPU: ${lowLevel.gpuRenderer} · MemDisponible: ${lowLevel.memAvailableMb} MB", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("Sin root no se promete cambio de kernel; usa perfiles, GameManager, Hz y animaciones.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
+                    Text("Escritura bloqueada por kernel/SELinux en UID 2000 (solo lectura honesta). Usa perfiles, GameManager, Hz y animaciones.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
                 }
             }
 
@@ -1760,9 +1829,19 @@ private fun HerramientasScreen(
                     containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
                     onDismissRequest = { confirmSystemUi = false },
                     title = { Text("Restablecer cortina y navegación") },
-                    text = { Text("Habrá un parpadeo breve de 1–3 s y pérdida temporal de notificaciones en pantalla. ${vm.oemProfile.systemUiRestartNote}") },
-                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { confirmSystemUi = false; vm.resetSystemUiAndNavigation() }) { Text("Restablecer") } },
-                    dismissButton = { TextButton(onClick = { confirmSystemUi = false }) { Text("Cancelar", color = ac.inkMuted) } }
+                    text = {
+                        Text(
+                            "Habrá un parpadeo breve de 1–3 s si el OEM lo permite. En Honor/MagicOS y HyperOS pkill suele devolver exit=1 (Requiere root). " +
+                                "Alternativa segura sin root: «Contraer cortina» o Accesibilidad. ${vm.oemProfile.systemUiRestartNote}"
+                        )
+                    },
+                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { confirmSystemUi = false; vm.resetSystemUiAndNavigation() }) { Text("Intentar pkill") } },
+                    dismissButton = {
+                        Row {
+                            TextButton(onClick = { confirmSystemUi = false; vm.collapseStatusBarShade() }) { Text("Contraer", color = ac.accent) }
+                            TextButton(onClick = { confirmSystemUi = false }) { Text("Cancelar", color = ac.inkMuted) }
+                        }
+                    }
                 )
             }
             pendingDns?.let { target ->
@@ -2416,9 +2495,95 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
+            val snap by vm.snapshot.collectAsState()
+            val sz by vm.shizukuStatus.collectAsState()
+            val adbCmd = remember(context) { vm.getAdbWriteSecureCommand() }
+            var copiedAdb by remember { mutableStateOf(false) }
+
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Permisos avanzados y AxManager",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ac.ink,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AtlasPillLabel(
+                        text = if (snap.hasWriteSecureSettings) "WSS OK" else "WSS pendiente",
+                        color = if (snap.hasWriteSecureSettings) ac.ok else ac.warn,
+                        bgColor = if (snap.hasWriteSecureSettings) ac.okSoft else ac.warnSoft
+                    )
+                }
+                Text(
+                    "WRITE_SECURE_SETTINGS: ${if (snap.hasWriteSecureSettings) "Concedido (fallback sin binder para escalas/ajustes)." else "Pendiente. Concédelo en 1 toque vía Shizuku o con ADB."}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Button(
+                    enabled = sz.binderAlive && sz.permissionGranted && !snap.hasWriteSecureSettings,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = { vm.grantWriteSecureSettingsViaShizuku() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (snap.hasWriteSecureSettings) "WRITE_SECURE_SETTINGS ya concedido"
+                        else "Conceder vía Shizuku (1 toque)",
+                        maxLines = 1
+                    )
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = ac.surface2,
+                    border = BorderStroke(1.dp, ac.border)
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Comando ADB manual:", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        Text(adbCmd, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                        TextButton(onClick = {
+                            runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("ADB WRITE_SECURE_SETTINGS", adbCmd))
+                                copiedAdb = true
+                            }
+                        }) {
+                            Text(if (copiedAdb) "Copiado al portapapeles" else "Copiar comando ADB", color = ac.accent)
+                        }
+                    }
+                }
+                HorizontalDivider(color = ac.border)
+                Text(
+                    "AxManager (frb.axeron.manager): ${if (snap.axManagerInstalled) "Instalado" else "No instalado"} · Estado honesto: requiere su propio enlace binder; Atlas Core usa Shizuku API 13.x como puente UID 2000 verificado.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Accesibilidad", color = ac.ink, maxLines = 1) }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Ajustes pantalla", color = ac.ink, maxLines = 1) }
+                }
+            }
+        }
+
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
+
+        item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV27, key = { "${it.phase}_${it.feature}" }) { row ->
+        items(AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

@@ -16,7 +16,7 @@ class V25VisualParityTest {
         val state = AtlasPersistedState()
         assertEquals(ThemePreset.CARBON, state.themePreset)
         assertTrue(state.themePreset.isDark)
-        assertEquals("GENESIS_ATLAS_CORE_V2_7", AtlasDefaults.GENESIS_HASH)
+        assertEquals("GENESIS_ATLAS_CORE_V2_8", AtlasDefaults.GENESIS_HASH)
     }
 
     @Test
@@ -61,7 +61,7 @@ class V25VisualParityTest {
     @Test
     fun builtInProfilesIncludeElevenModesAndParityMatrixV25IsPresent() {
         assertEquals(11, AtlasDefaults.builtInProfiles.size)
-        assertTrue(AtlasDefaults.parityMatrixV27.isNotEmpty())
-        assertTrue(AtlasDefaults.parityMatrixV27.any { it.phase == "v2.7 Correcciones" })
+        assertTrue(AtlasDefaults.parityMatrixV28.isNotEmpty())
+        assertTrue(AtlasDefaults.parityMatrixV28.any { it.phase == "v2.8 Honor/MagicOS" })
     }
 }

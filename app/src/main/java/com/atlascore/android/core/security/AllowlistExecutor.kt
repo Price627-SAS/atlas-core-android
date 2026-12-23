@@ -243,9 +243,20 @@ class AllowlistExecutor(
                 if (rest in allowedBinaryValues) true to ""
                 else false to "Valor binario inválido: \"$rest\" (permitidos: 0, 1)."
             }
-            "wl.refresh_rate" -> {
+            "wl.refresh_rate", "wl.min_refresh_rate" -> {
                 if (rest in allowedRefreshRates) true to ""
                 else false to "Frecuencia Hz inválida: \"$rest\" (permitidos: 60, 90, 120)."
+            }
+            "wl.statusbar_collapse" -> {
+                if (rest.isEmpty()) true to "" else false to "cmd statusbar collapse no acepta argumentos."
+            }
+            "wl.pm_grant_wss" -> {
+                val allowedGrantTargets = setOf(
+                    "com.atlascore.android android.permission.WRITE_SECURE_SETTINGS",
+                    "com.atlascore.android.debug android.permission.WRITE_SECURE_SETTINGS"
+                )
+                if (rest in allowedGrantTargets) true to ""
+                else false to "Solo se permite conceder WRITE_SECURE_SETTINGS al paquete de Atlas Core."
             }
             "wl.private_dns_mode" -> {
                 if (rest in allowedDnsModes) true to ""
