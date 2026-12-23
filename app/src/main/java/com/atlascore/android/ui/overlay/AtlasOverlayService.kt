@@ -154,7 +154,7 @@ class AtlasOverlayService :
         telemetryJob?.cancel()
         fpsJob?.cancel()
         CoroutineScope(Dispatchers.IO).launch {
-            SurfaceFlingerFpsProbe.disableCapture()
+            SurfaceFlingerFpsProbe.disableCapture(bridge = shizukuBridge)
         }
         detachAllWindows()
         serviceScope.cancel()
@@ -331,11 +331,11 @@ class AtlasOverlayService :
                 return@launch
             }
             shizukuBridge.bindShellUserService(applicationContext)
-            SurfaceFlingerFpsProbe.enableCapture()
+            SurfaceFlingerFpsProbe.enableCapture(bridge = shizukuBridge)
             while (isActive) {
                 val activePkg = currentGamePackage
                     ?: repository.stateFlow.first().activeGameSession?.packageName
-                val fps = SurfaceFlingerFpsProbe.sampleRealFps(activePkg)
+                val fps = SurfaceFlingerFpsProbe.sampleRealFps(activePkg, bridge = shizukuBridge)
                 serviceScope.launch(Dispatchers.Main.immediate) {
                     hudState = hudState.copy(realFps = fps)
                 }
@@ -441,7 +441,7 @@ class AtlasOverlayService :
         telemetryJob?.cancel()
         fpsJob?.cancel()
         CoroutineScope(Dispatchers.IO).launch {
-            SurfaceFlingerFpsProbe.disableCapture()
+            SurfaceFlingerFpsProbe.disableCapture(bridge = shizukuBridge)
         }
         detachAllWindows()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }

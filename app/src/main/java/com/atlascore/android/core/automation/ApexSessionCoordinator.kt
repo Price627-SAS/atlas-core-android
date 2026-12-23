@@ -555,7 +555,7 @@ class ApexSessionCoordinator(
 
         if (hasUid2000) {
             shizukuBridge.bindShellUserService(appContext)
-            SurfaceFlingerFpsProbe.disableCapture()
+            SurfaceFlingerFpsProbe.disableCapture(bridge = shizukuBridge)
             session?.packageName?.let { pkg ->
                 executeValidatedRawCommand(EffectVerifier.buildGameOverlayDeleteCommand(pkg), state)
                 executeValidatedRawCommand("cmd game set --mode 1 --fps 0 --downscale 1.0 $pkg", state)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 object SurfaceFlingerFpsProbe {
 
     private val allowlistExecutor = AllowlistExecutor()
+    private val defaultBridge = ShizukuBridge()
 
     private val averageFpsRegex = Regex(
         """averageFPS\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)""",
@@ -33,7 +34,9 @@ object SurfaceFlingerFpsProbe {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
 
-    suspend fun enableCapture(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun enableCapture(
+        bridge: ShizukuBridge = defaultBridge
+    ): Boolean = withContext(Dispatchers.IO) {
         val argv = listOf("dumpsys", "SurfaceFlinger", "--timestats", "-clear", "-enable")
         val check = allowlistExecutor.validate(
             command = argv.joinToString(" "),
@@ -42,12 +45,15 @@ object SurfaceFlingerFpsProbe {
         )
         if (!check.allowed) return@withContext false
         runCatching {
-            val result = ShizukuBridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
+            val result = bridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
             result.exitCode == 0
         }.getOrDefault(false)
     }
 
-    suspend fun sampleRealFps(packageName: String? = null): Float? = withContext(Dispatchers.IO) {
+    suspend fun sampleRealFps(
+        packageName: String? = null,
+        bridge: ShizukuBridge = defaultBridge
+    ): Float? = withContext(Dispatchers.IO) {
         val argv = listOf("dumpsys", "SurfaceFlinger", "--timestats", "-dump")
         val check = allowlistExecutor.validate(
             command = argv.joinToString(" "),
@@ -56,7 +62,7 @@ object SurfaceFlingerFpsProbe {
         )
         if (!check.allowed) return@withContext null
         runCatching {
-            val result = ShizukuBridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
+            val result = bridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
             if (result.exitCode != 0 || result.stdout.isBlank()) {
                 null
             } else {
@@ -65,7 +71,9 @@ object SurfaceFlingerFpsProbe {
         }.getOrNull()
     }
 
-    suspend fun disableCapture(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun disableCapture(
+        bridge: ShizukuBridge = defaultBridge
+    ): Boolean = withContext(Dispatchers.IO) {
         val argv = listOf("dumpsys", "SurfaceFlinger", "--timestats", "-disable")
         val check = allowlistExecutor.validate(
             command = argv.joinToString(" "),
@@ -74,7 +82,7 @@ object SurfaceFlingerFpsProbe {
         )
         if (!check.allowed) return@withContext false
         runCatching {
-            val result = ShizukuBridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
+            val result = bridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 10L)
             result.exitCode == 0
         }.getOrDefault(false)
     }

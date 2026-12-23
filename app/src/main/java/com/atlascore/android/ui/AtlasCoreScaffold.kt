@@ -116,6 +116,7 @@ import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.ui.components.ApexFirewallAndHibernationCard
 import com.atlascore.android.ui.components.ApexOverlayAndCrosshairCard
+import com.atlascore.android.ui.components.ApexUltraSessionControlsCard
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
