@@ -127,4 +127,76 @@ object EffectVerifier {
         "blur_oem" -> "Requiere root si el compositor MagicOS/OEM ignora disable_window_blurs."
         else -> null
     }
+
+    data class GfxFramestatsSummary(
+        val packageName: String,
+        val totalFrames: Int,
+        val jankyFrames: Int,
+        val jankPercent: Float,
+        val percentile90Ms: Int?,
+        val percentile95Ms: Int?,
+        val summary: String
+    )
+
+    fun parseGfxInfoFramestats(packageName: String, raw: String): GfxFramestatsSummary {
+        val total = Regex("""Total frames rendered:\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val jankMatch = Regex("""Janky frames:\s*(\d+)\s*\(([0-9.,]+)%\)""", RegexOption.IGNORE_CASE).find(raw)
+        val janky = jankMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val jankPct = jankMatch?.groupValues?.get(2)?.replace(',', '.')?.toFloatOrNull()
+            ?: if (total > 0) (janky * 100f) / total else 0f
+        val p90 = Regex("""90th percentile:\s*(\d+)ms""", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        val p95 = Regex("""95th percentile:\s*(\d+)ms""", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        val summary = if (total > 0) {
+            "Frames: $total · Jank: $janky (${"%.1f".format(jankPct)}%) · P90=${p90 ?: "?"} ms · P95=${p95 ?: "?"} ms"
+        } else {
+            "Sin datos recientes para $packageName (abre el juego unos segundos y vuelve a medir)."
+        }
+        return GfxFramestatsSummary(packageName, total, janky, jankPct, p90, p95, summary)
+    }
+
+    fun verifyGameOverlay(
+        packageName: String,
+        targetFps: Int,
+        downscale: String,
+        dumpsysGameOut: String
+    ): StepOutcome {
+        val hasPkg = dumpsysGameOut.contains(packageName, ignoreCase = false)
+        if (!hasPkg) {
+            return StepOutcome(
+                ok = false,
+                detail = "dumpsys game no lista $packageName tras cmd game set (el OEM puede ignorar game_overlay sin soporte GameService)."
+            )
+        }
+        val fpsToken = if (targetFps > 0) "fps=$targetFps" else ""
+        val scaleToken = "downscaleFactor=$downscale"
+        val matchesScale = downscale == "disable" || dumpsysGameOut.contains(downscale) || dumpsysGameOut.contains(scaleToken)
+        val matchesFps = fpsToken.isEmpty() || dumpsysGameOut.contains(fpsToken) || dumpsysGameOut.contains(targetFps.toString())
+        return if (matchesScale && matchesFps) {
+            StepOutcome(true, "dumpsys game confirma $packageName (fps=$targetFps, downscale=$downscale).")
+        } else {
+            StepOutcome(false, "dumpsys game muestra entrada para $packageName pero sin coincidir exacto fps=$targetFps / downscale=$downscale.")
+        }
+    }
+
+    fun parseWmSizeSummary(raw: String): String {
+        val physical = Regex("""Physical size:\s*(\d+x\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+        val override = Regex("""Override size:\s*(\d+x\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+        return when {
+            override != null && physical != null -> "Override: $override (Física: $physical)"
+            physical != null -> "Física: $physical"
+            else -> "No expuesto"
+        }
+    }
+
+    fun verifyCachedAppsFreezer(expected: String, readBackRaw: String): StepOutcome {
+        val clean = readBackRaw.trim().lowercase()
+        return if (clean == expected.lowercase()) {
+            StepOutcome(true, "cached_apps_freezer verificado=$clean.")
+        } else {
+            StepOutcome(false, "cached_apps_freezer leído=\"$clean\" (esperado=$expected).")
+        }
+    }
 }

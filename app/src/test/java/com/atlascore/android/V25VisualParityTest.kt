@@ -16,7 +16,7 @@ class V25VisualParityTest {
         val state = AtlasPersistedState()
         assertEquals(ThemePreset.CARBON, state.themePreset)
         assertTrue(state.themePreset.isDark)
-        assertEquals("GENESIS_ATLAS_CORE_V2_8", AtlasDefaults.GENESIS_HASH)
+        assertEquals("GENESIS_ATLAS_CORE_V2_9", AtlasDefaults.GENESIS_HASH)
     }
 
     @Test

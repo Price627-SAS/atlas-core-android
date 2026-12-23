@@ -199,6 +199,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
         topBar = {
             Column(Modifier.background(ac.surface)) {
                 TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = ac.surface,
                         titleContentColor = ac.ink
@@ -206,22 +207,25 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     title = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(end = 4.dp)
                         ) {
-                            AtlasMark(sizeDp = 30.dp)
-                            Column {
+                            AtlasMark(sizeDp = 28.dp)
+                            Column(Modifier.weight(1f, fill = false)) {
                                 Text(
                                     text = "Atlas Core",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
+                                    fontSize = 16.sp,
                                     color = ac.ink,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "v${BuildConfig.VERSION_NAME} · ${currentTab.label}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ac.inkMuted,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1221,6 +1225,8 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
     val snap by vm.snapshot.collectAsState()
     val apps by vm.auditedApps.collectAsState()
     val installedPkgs by vm.installedPackages.collectAsState()
+    val gfxReport by vm.gameGfxReport.collectAsState()
+    val antiConflict by vm.antiConflictWarning.collectAsState()
     var query by remember { mutableStateOf("") }
     var newGameName by remember { mutableStateOf("") }
     var newGamePkg by remember { mutableStateOf("") }
@@ -1250,8 +1256,19 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
     ) {
         item(key = "games_header") {
             Spacer(Modifier.height(2.dp))
-            Text("Biblioteca y GameManager", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
-            Text("Solo los juegos realmente instalados en este equipo son activables.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Biblioteca y GameManager", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text("Visibilidad Android 11+: ${installedPkgs.size} paquetes leídos. Solo juegos instalados son accionables.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                }
+                IconButton(onClick = { vm.refreshDevice() }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reescanear juegos", tint = ac.accent)
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -1259,6 +1276,30 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
+        }
+        state.activeGameSession?.takeIf { it.active }?.let { session ->
+            item(key = "games_active_session") {
+                AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Sesión activa: ${session.gameName ?: session.packageName}", fontWeight = FontWeight.SemiBold, color = ac.accent, modifier = Modifier.weight(1f))
+                        AtlasPillLabel("Snapshot guardado", color = ac.ok, bgColor = ac.okSoft)
+                    }
+                    antiConflict?.let { warn ->
+                        Text(warn, style = MaterialTheme.typography.bodySmall, color = ac.warn)
+                    }
+                    Button(
+                        enabled = canWrite,
+                        onClick = { vm.endGameSessionAutoRepair() },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Terminar sesión y auto-reparar (DND + escalas)") }
+                }
+            }
         }
         item(key = "games_hud") {
             var hudRunning by remember { mutableStateOf(false) }
@@ -1284,6 +1325,14 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.ink
                 )
+                gfxReport?.let { gfx ->
+                    Text(
+                        "Jank/Frametime (${gfx.packageName}): ${gfx.summary}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.accent
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { hudRunning = !hudRunning },
@@ -1317,7 +1366,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             FeatureCard(
                 id = "feat.game_${game.packageName}",
                 title = "${game.name} (${game.region})",
-                description = "Paquete instalado: ${game.packageName}. Modo GameManager (${game.mode}) · Compilación ART speed-profile.",
+                description = "Paquete instalado: ${game.packageName}. GameManager (${game.mode}) · Intervention (${game.targetFps} FPS / ${game.renderScale}x) · ART speed-profile.",
                 currentValue = "Modo: ${game.mode} · ${game.targetHzLabel} · ${game.targetFps} FPS",
                 normalParam = "standard",
                 optimalParam = "performance",
@@ -1333,9 +1382,16 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 onOpenJournal = onOpenJournal,
                 enabled = canWrite,
                 extraContent = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { vm.applyGameMode(game, "battery") }) { Text("Ahorro", color = ac.ink) }
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", color = ac.ink) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, "battery") }) { Text("Ahorro", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.inspectGameFrametime(game) }) { Text("Jank", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameIntervention(game, 90, "0.85") }) { Text("90 FPS · 0.85x", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                            Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.accentSoft, contentColor = ac.accent), onClick = { vm.startGameSession(game) }) { Text("Sesión DND", fontSize = 11.sp, maxLines = 1) }
+                        }
                     }
                 }
             )
@@ -1361,6 +1417,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         item(key = "games_add_custom") {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
+                Text("Se valida contra PackageManager/Shizuku: si no está instalado queda marcado como «No instalado».", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                 OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.estudio.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Button(
@@ -1370,7 +1427,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                         vm.addCustomGame(newGameName, newGamePkg)
                         newGameName = ""; newGamePkg = ""
                     }
-                ) { Text("Añadir juego") }
+                ) { Text("Añadir y validar") }
             }
         }
         item(key = "games_catalog_toggle") {
@@ -1629,7 +1686,44 @@ private fun HerramientasScreen(
                 "Panel: modos no expuestos"
             }
 
+            val wmSize by vm.wmSizeSummary.collectAsState()
+            val antiConflict by vm.antiConflictWarning.collectAsState()
+
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Optimización extrema sin root (verificable)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+                        AtlasPillLabel("v2.9 No-Root", color = ac.accent, bgColor = ac.accentSoft)
+                    }
+                    Text(
+                        "Freezer: ${snap.cachedAppsFreezer ?: "no expuesto"} · Ahorro (low_power): ${snap.lowPowerEnabled?.let { if (it) "ON" else "OFF" } ?: "?"} · Resolución: ${wmSize ?: "No expuesta"}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.ink
+                    )
+                    antiConflict?.let { warn ->
+                        Text(warn, style = MaterialTheme.typography.bodySmall, color = ac.warn)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyCachedAppsFreezer("enabled") }) { Text("Freezer ON", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyCachedAppsFreezer("device_default") }) { Text("Freezer Auto", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyFixedPerformanceMode(true) }) { Text("Perf Fijo", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runTrimCaches() }) { Text("Trim Cachés", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runBgDexoptJob() }) { Text("ART bg-dexopt", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyLowPowerMode(snap.lowPowerEnabled != true) }) { Text("low_power", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("720x1600") }) { Text("wm 720p", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("reset") }) { Text("wm Reset", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
+                        Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1.2f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.warnSoft, contentColor = ac.warn), onClick = { vm.activateEmergencyBankMode() }) { Text("Modo Banco", fontSize = 11.sp, maxLines = 1) }
+                    }
+                }
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2151,6 +2245,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
     val ac = LocalAtlasColors.current
     val apps by vm.auditedApps.collectAsState()
     val snap by vm.snapshot.collectAsState()
+    val dozeWl by vm.dozeWhitelist.collectAsState()
     var filter by remember { mutableStateOf("") }
     var visibleCount by remember { mutableIntStateOf(18) }
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
@@ -2170,7 +2265,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
         item(key = "audit_header") {
             Spacer(Modifier.height(4.dp))
             Text("Auditoría real de paquetes (PackageManager)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
-            Text("Mostrando ${pageItems.size} de ${filtered.size} paquetes. Acciones verificadas antes/después.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            Text("Mostrando ${pageItems.size} de ${filtered.size} paquetes. Standby, AppOps, Doze whitelist y Congelar separados.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it; visibleCount = 18 },
@@ -2181,6 +2276,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
         }
         items(pageItems, key = { it.packageName }) { app ->
             val canAct = canWrite && !app.criticalExcluded
+            val isWhitelisted = app.packageName in dozeWl
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2189,6 +2285,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 ) {
                     Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
                     if (app.isLikelyGame) AtlasPillLabel("Juego", color = ac.accent, bgColor = ac.accentSoft)
+                    if (isWhitelisted) AtlasPillLabel("Doze+", color = ac.warn, bgColor = ac.warnSoft)
                     if (app.criticalExcluded) AtlasPillLabel("Protegida", color = ac.ok, bgColor = ac.okSoft)
                 }
                 Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
@@ -2199,28 +2296,35 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                     color = ac.inkMuted
                 )
                 if (!app.criticalExcluded) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             enabled = canAct,
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
                             onClick = { vm.applyAppStandbyBucket(app.packageName, "rare") }
-                        ) { Text("Standby", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        ) { Text("Standby", fontSize = 10.sp, color = ac.ink, maxLines = 1) }
                         OutlinedButton(
                             enabled = canAct,
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
                             onClick = { vm.applyAppBgRestriction(app.packageName, allow = false) }
-                        ) { Text("Fondo Off", fontSize = 11.sp, color = ac.warn, maxLines = 1) }
+                        ) { Text("AppOps", fontSize = 10.sp, color = ac.warn, maxLines = 1) }
                         OutlinedButton(
                             enabled = canAct,
                             shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.toggleDozeWhitelist(app.packageName, whitelist = !isWhitelisted) }
+                        ) { Text(if (isWhitelisted) "-Doze" else "+Doze", fontSize = 10.sp, color = ac.accent, maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canAct,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
                             onClick = { vm.toggleAppFrozen(app.packageName, freeze = true) }
-                        ) { Text("Congelar", fontSize = 11.sp, color = ac.danger, maxLines = 1) }
+                        ) { Text("Congelar", fontSize = 10.sp, color = ac.danger, maxLines = 1) }
                     }
                 }
             }
@@ -2583,7 +2687,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
+        items(AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

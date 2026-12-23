@@ -2,11 +2,29 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Honest package visibility checks for Shizuku / AxManager without broad permissions -->
+    <!-- Android 11+ package visibility: Shizuku, AxManager, installed games and launcher apps -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="frb.axeron.manager" />
+        <package android:name="com.activision.callofduty.shooter" />
+        <package android:name="com.garena.game.codm" />
+        <package android:name="com.tencent.ig" />
+        <package android:name="com.pubg.krmobile" />
+        <package android:name="com.miHoYo.GenshinImpact" />
+        <package android:name="com.dts.freefireth" />
+        <package android:name="com.dts.freefiremax" />
+        <package android:name="com.supercell.brawlstars" />
+        <package android:name="com.mojang.minecraftpe" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
+
+    <!-- Required on Android 11+ sideloaded APKs so PackageManager detects all real installed games/apps -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Normal install-time permission required by ConnectivityManager.getLinkProperties -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

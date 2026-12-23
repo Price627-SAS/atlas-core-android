@@ -13,8 +13,8 @@ import { createInitialState, resolveTodoListoTarget } from './defaults';
 import { encryptJournalEntry, GENESIS_HASH, sha256Hex } from './crypto';
 import { getThermalZone, validateAllowlistCommand } from './allowlist';
 
-const STORAGE_KEY = 'atlas_core_state_v2_8';
-const LEGACY_STORAGE_KEY = 'atlas_core_state_v2_2';
+const STORAGE_KEY = 'atlas_core_state_v2_9';
+const LEGACY_STORAGE_KEY = 'atlas_core_state_v2_8';
 
 export interface PsevjParams {
   action: string;
@@ -186,13 +186,29 @@ function loadPersistedState(): AtlasState {
     const base = createInitialState();
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<AtlasState>;
-    // Schema < 28 migration: adopt Carbon dark by default without carrying stale presets/0.5x profiles
+    // Schema < 29 migration: adopt Carbon dark & v2.9 factory allowlist cleanly
     if ((parsed.version ?? 0) < 28) {
       return {
         ...base,
         locale: parsed.locale === 'en' ? 'en' : 'es',
         journal: Array.isArray(parsed.journal) ? parsed.journal : [],
         customThemes: Array.isArray(parsed.customThemes) ? parsed.customThemes : [],
+      };
+    }
+    if ((parsed.version ?? 0) < 29) {
+      return {
+        ...base,
+        ...parsed,
+        version: 29,
+        allowlist: base.allowlist,
+        theme: { ...base.theme, ...(parsed.theme ?? {}) },
+        settings: { ...base.settings, ...(parsed.settings ?? {}) },
+        telemetry: { ...base.telemetry, ...(parsed.telemetry ?? {}) },
+        aiWeights: { ...base.aiWeights, ...(parsed.aiWeights ?? {}) },
+        packages: (parsed.packages ?? base.packages).map((p) => ({
+          ...p,
+          dozeWhitelisted: p.dozeWhitelisted ?? p.critical,
+        })),
       };
     }
     return {
@@ -541,6 +557,10 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         const pkgId = keyPath.replace('package.bucket:', '');
         return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, standbyBucket: value as typeof p.standbyBucket } : p)) };
       }
+      if (keyPath.startsWith('package.doze:')) {
+        const pkgId = keyPath.replace('package.doze:', '');
+        return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, dozeWhitelisted: Boolean(value) } : p)) };
+      }
       return prev;
     });
   }, []);
@@ -746,7 +766,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Carbon v2.8.0).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Carbon v2.9.0).', 'info');
   }, [pushToast]);
 
   return (

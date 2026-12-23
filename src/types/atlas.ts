@@ -79,6 +79,12 @@ export interface ToolSettings {
   refreshMode: RefreshMode;
   fstrimRetryWhenCool: boolean;
   lastFstrim: string | null;
+  cachedFreezer: 'device_default' | 'enabled' | 'disabled';
+  fixedPerformance: boolean;
+  lowPower: boolean;
+  adaptiveBattery: boolean;
+  wmSizeOverride: string | null;
+  dndActive: boolean;
 }
 
 export interface ProfileSnapshot {
@@ -195,8 +201,20 @@ export interface GameEntry {
   installed: boolean;
   mode: GameMode;
   targetFps: number;
+  downscaleFactor?: number;
   targetHz: RefreshMode;
   artCompiled: boolean;
+  lastGfxReport?: string;
+}
+
+export interface GameSessionSnapshot {
+  active: boolean;
+  packageName: string;
+  gameName: string;
+  prevAnimationScale: AnimationScale;
+  prevDndActive: boolean;
+  prevFixedPerformance: boolean;
+  startedAtIso: string;
 }
 
 export interface AuditedPackage {
@@ -213,6 +231,7 @@ export interface AuditedPackage {
   standbyBucket: StandbyBucket;
   bgRestricted: boolean;
   frozen: boolean;
+  dozeWhitelisted: boolean;
   wakeLocksPerHour: number;
 }
 
@@ -307,4 +326,5 @@ export interface AtlasState {
   autoBackupEnabled: boolean;
   safeModeActive: boolean;
   favoriteFeatureIds: string[];
+  activeGameSession: GameSessionSnapshot | null;
 }

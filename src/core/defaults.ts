@@ -59,9 +59,23 @@ export const FACTORY_ALLOWLIST: AllowlistRule[] = [
   { id: 'wl.svc_toggle', prefix: 'svc', subcommand: '', allowedValues: '(wifi|data) (enable|disable)', risk: 'Avanzado', enabled: true, description: 'Reinicio controlado de Wi-Fi o datos móviles.', isFactory: true },
   { id: 'wl.kill_all_bg', prefix: 'am', subcommand: 'kill-all', allowedValues: '(sin parámetros)', risk: 'Normal', enabled: true, description: 'Liberar apps en segundo plano sin tocar apps esenciales.', isFactory: true },
   { id: 'wl.restart_systemui', prefix: 'pkill', subcommand: '-TERM com.android.systemui', allowedValues: '(confirmación; requiere root en Honor/HyperOS)', risk: 'Avanzado', enabled: true, description: 'Restablecer cortina si el OEM lo permite (EffectVerifier verifica PID).', isFactory: true },
+  { id: 'wl.pm_list_all', prefix: 'pm', subcommand: 'list packages', allowedValues: '(solo lectura | -3)', risk: 'Seguro', enabled: true, description: 'Respaldo Android 11+ para listar paquetes reales vía Shizuku UID 2000.', isFactory: true },
   { id: 'wl.standby_bucket', prefix: 'am', subcommand: 'set-standby-bucket', allowedValues: 'active | working_set | frequent | rare | restricted', risk: 'Normal', enabled: true, description: 'Standby bucket reversible para Doze.', isFactory: true },
   { id: 'wl.game_mode', prefix: 'cmd game', subcommand: 'mode', allowedValues: '(standard|performance|battery) <paquete>', risk: 'Normal', enabled: true, description: 'GameManager oficial de Android.', isFactory: true },
+  { id: 'wl.game_set', prefix: 'cmd game', subcommand: 'set', allowedValues: '(--mode ... | --fps ... | --downscale ...) <paquete>', risk: 'Normal', enabled: true, description: 'Game Intervention oficial (FPS / resolución sin root).', isFactory: true },
+  { id: 'wl.dumpsys_game', prefix: 'dumpsys', subcommand: 'game', allowedValues: '(solo lectura)', risk: 'Seguro', enabled: true, description: 'Lectura real del estado GameManager / game_overlay.', isFactory: true },
+  { id: 'wl.dumpsys_gfxinfo', prefix: 'dumpsys', subcommand: 'gfxinfo', allowedValues: '<paquete> framestats', risk: 'Seguro', enabled: true, description: 'Lectura real de frametimes y jank por paquete.', isFactory: true },
   { id: 'wl.art_compile', prefix: 'cmd package', subcommand: 'compile -m', allowedValues: 'speed-profile <paquete>', risk: 'Avanzado', enabled: true, description: 'Optimización ART segura por perfil.', isFactory: true },
+  { id: 'wl.bg_dexopt', prefix: 'cmd package', subcommand: 'bg-dexopt-job', allowedValues: '(sin parámetros)', risk: 'Avanzado', enabled: true, description: 'Ejecutar trabajo ART bg-dexopt-job oficial de Android.', isFactory: true },
+  { id: 'wl.wm_size', prefix: 'wm', subcommand: 'size', allowedValues: 'reset | <ancho>x<alto>', risk: 'Normal', enabled: true, description: 'Resolución reversible por sesión (Android 10–16).', isFactory: true },
+  { id: 'wl.cmd_power_fixed', prefix: 'cmd power', subcommand: 'set-fixed-performance-mode-enabled', allowedValues: 'true | false', risk: 'Avanzado', enabled: true, description: 'Modo de rendimiento sostenido sin root (Android 11+).', isFactory: true },
+  { id: 'wl.low_power', prefix: 'settings put global', subcommand: 'low_power', allowedValues: '0 | 1', risk: 'Normal', enabled: true, description: 'Ahorro de batería del sistema.', isFactory: true },
+  { id: 'wl.adaptive_bat', prefix: 'settings put global', subcommand: 'adaptive_battery_management_enabled', allowedValues: '0 | 1', risk: 'Seguro', enabled: true, description: 'Batería adaptativa del sistema.', isFactory: true },
+  { id: 'wl.cached_freezer', prefix: 'settings put global', subcommand: 'cached_apps_freezer', allowedValues: 'enabled | disabled | device_default', risk: 'Normal', enabled: true, description: 'Congelador nativo de procesos en caché (Android 11+).', isFactory: true },
+  { id: 'wl.pm_trim_caches', prefix: 'pm', subcommand: 'trim-caches', allowedValues: '128M | 256M | 512M internal', risk: 'Seguro', enabled: true, description: 'Limpieza segura de cachés temporales del sistema.', isFactory: true },
+  { id: 'wl.dnd_zen', prefix: 'cmd notification', subcommand: 'set_dnd', allowedValues: 'on | off | priority', risk: 'Seguro', enabled: true, description: 'Alternar No Molestar real durante sesiones.', isFactory: true },
+  { id: 'wl.doze_whitelist', prefix: 'dumpsys', subcommand: 'deviceidle whitelist', allowedValues: '(lectura o (+|-)<paquete>)', risk: 'Normal', enabled: true, description: 'Gestionar excepciones Doze por paquete.', isFactory: true },
+  { id: 'wl.netpolicy_restrict', prefix: 'cmd netpolicy', subcommand: '', allowedValues: '(list restrict-background-blacklist | add/remove ... <uid>)', risk: 'Avanzado', enabled: true, description: 'Política de datos en segundo plano por UID.', isFactory: true },
   { id: 'wl.freeze_pkg', prefix: 'pm', subcommand: 'disable-user --user 0', allowedValues: '<paquete no crítico>', risk: 'Avanzado', enabled: true, description: 'Congelación / debloat reversible usuario 0.', isFactory: true },
   { id: 'wl.unfreeze_pkg', prefix: 'pm', subcommand: 'enable', allowedValues: '<paquete>', risk: 'Normal', enabled: true, description: 'Reactivar paquete congelado.', isFactory: true },
   { id: 'wl.appops_bg', prefix: 'cmd appops', subcommand: 'set', allowedValues: '<paquete> RUN_IN_BACKGROUND (allow|ignore)', risk: 'Avanzado', enabled: true, description: 'Contención reversible por App Ops.', isFactory: true },
@@ -303,10 +317,10 @@ export const DEFAULT_GAMES: GameEntry[] = [
 ];
 
 export const DEFAULT_PACKAGES: AuditedPackage[] = [
-  { id: 'pkg-social', label: 'Social App (vista previa web)', packageName: 'com.preview.social', category: 'social', critical: false, permissions: ['Ubicación en fondo', 'Cámara', 'Micrófono'], sensorsUsed: ['Acelerómetro', 'GPS'], trackersCount: 4, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, wakeLocksPerHour: 12 },
-  { id: 'pkg-browser', label: 'Navegador (vista previa web)', packageName: 'com.preview.browser', category: 'browser', critical: false, permissions: ['Cámara (al usar)', 'Ubicación (al usar)'], sensorsUsed: ['Acelerómetro'], trackersCount: 0, hasBootCompleted: false, bootContained: false, standbyBucket: 'frequent', bgRestricted: false, frozen: false, wakeLocksPerHour: 2 },
-  { id: 'pkg-sysui', label: 'Interfaz del Sistema', packageName: 'com.android.systemui', category: 'system', critical: true, permissions: ['Sistema', 'Accesibilidad'], sensorsUsed: ['Luz ambiental', 'Proximidad'], trackersCount: 0, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, wakeLocksPerHour: 1 },
-  { id: 'pkg-telecom', label: 'Servicio Telefónico', packageName: 'com.android.server.telecom', category: 'comms', critical: true, permissions: ['Telefonía', 'Emergencias'], sensorsUsed: ['Proximidad'], trackersCount: 0, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, wakeLocksPerHour: 1 },
+  { id: 'pkg-social', label: 'Social App (vista previa web)', packageName: 'com.preview.social', category: 'social', critical: false, permissions: ['Ubicación en fondo', 'Cámara', 'Micrófono'], sensorsUsed: ['Acelerómetro', 'GPS'], trackersCount: 4, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, dozeWhitelisted: false, wakeLocksPerHour: 12 },
+  { id: 'pkg-browser', label: 'Navegador (vista previa web)', packageName: 'com.preview.browser', category: 'browser', critical: false, permissions: ['Cámara (al usar)', 'Ubicación (al usar)'], sensorsUsed: ['Acelerómetro'], trackersCount: 0, hasBootCompleted: false, bootContained: false, standbyBucket: 'frequent', bgRestricted: false, frozen: false, dozeWhitelisted: false, wakeLocksPerHour: 2 },
+  { id: 'pkg-sysui', label: 'Interfaz del Sistema', packageName: 'com.android.systemui', category: 'system', critical: true, permissions: ['Sistema', 'Accesibilidad'], sensorsUsed: ['Luz ambiental', 'Proximidad'], trackersCount: 0, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, dozeWhitelisted: true, wakeLocksPerHour: 1 },
+  { id: 'pkg-telecom', label: 'Servicio Telefónico', packageName: 'com.android.server.telecom', category: 'comms', critical: true, permissions: ['Telefonía', 'Emergencias'], sensorsUsed: ['Proximidad'], trackersCount: 0, hasBootCompleted: true, bootContained: false, standbyBucket: 'active', bgRestricted: false, frozen: false, dozeWhitelisted: true, wakeLocksPerHour: 1 },
 ];
 
 export const DEFAULT_TRIGGERS: TriggerRule[] = [
@@ -329,6 +343,12 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'Visibilidad paquetes Android 11+ (queries + QUERY_ALL_PACKAGES + Shizuku pm list)', where: 'Juegos / Auditoría', web: 'Espejo honesto', android: 'Real (PM + Shizuku)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'Juegos personalizados validados contra PackageManager (solo accionables si instalados)', where: 'Juegos', web: '1:1 Exacto', android: 'Real (isPackageInstalled)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'Escala granular → Personalizado sin sobrescribir perfiles ni otros ajustes', where: 'Inicio / Herramientas', web: '1:1 Exacto', android: 'Real (AtlasViewModel)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'Encabezado Buscar / Todo listo limpio sin solapamiento de HUD ni barra estado', where: 'Global / Juegos', web: '1:1 Exacto', android: 'Real (Compose Scaffold)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'Game Intervention (cmd game set --fps --downscale) + gfxinfo framestats + Auto-reparación', where: 'Juegos', web: 'Espejo honesto', android: 'Real (UID 2000)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9 Pruebas reales + No-Root', item: 'cached_apps_freezer, fixed-performance, trim-caches, Doze whitelist, netpolicy y Modo Banco', where: 'Herramientas / Auditoría', web: 'Espejo honesto', android: 'Real (P-S-E-V-J)', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'Paleta 4 oscuros (Carbon #0E1113/#34BFA4) + 4 claros sin azules + Auto tema', where: 'Global / Sistema', web: '1:1 Exacto', android: 'Real (AtlasTheme)', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'EffectVerifier: nunca reportar OK solo por exit=0 (Blur, Hz, SystemUI PID)', where: 'Herramientas / P-S-E-V-J', web: 'Espejo honesto', android: 'Real + JUnit', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'Contraer cortina (cmd statusbar collapse) + Accesibilidad + Pantalla sin root', where: 'Herramientas / Sistema', web: 'Espejo honesto', android: 'Real (Intents + cmd)', realPhone: 'Pendiente validar' },
@@ -336,16 +356,14 @@ export const PARITY_MATRIX = [
   { phase: 'v2.8 Fusión + Honor', item: 'Etiqueta «Requiere root» en CPU/GPU/zRAM, SystemUI OEM y LMKd/Audio experimental', where: 'Herramientas / Módulos', web: '1:1 Exacto', android: 'Real (solo lectura)', realPhone: 'Pendiente validar' },
   { phase: 'v2.7 Correcciones', item: 'Todo listo respeta perfil/escala (0.0x/0.1x/0.2x) sin imponer 0.5x', where: 'TopBar / Inicio', web: '1:1 Exacto', android: 'Real (idempotente)', realPhone: 'Pendiente validar' },
   { phase: 'v2.7 Correcciones', item: '11 Perfiles situacionales con snapshot y «Salir y restaurar»', where: 'Inicio', web: '1:1 Exacto', android: 'Real (DataStore)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.7 Correcciones', item: 'Juegos instalados accionables (GameManager + ART); catálogo no instalado colapsado', where: 'Juegos', web: 'Espejo honesto', android: 'Real (PackageManager)', realPhone: 'Pendiente validar' },
   { phase: 'v2.7 Correcciones', item: 'fstrim con guardas ≤38 °C / ≥30% bat y reintento automático al enfriar', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (ThermalGuard)', realPhone: 'Pendiente validar' },
   { phase: 'v2.6 Operativo', item: '10 perfiles DNS sobre TLS + latencia TCP DoT medida bajo demanda', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (DoT 853)', realPhone: 'Pendiente validar' },
   { phase: 'v2.6 Operativo', item: 'Auditoría real de paquetes (Standby, App Ops, Congelar u0) y disparadores 120 s', where: 'Auditoría', web: 'Vista previa web', android: 'Real (PackageManager)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.6 Operativo', item: '10 módulos declarativos SHA-256 + Lista blanca/negra editables', where: 'Módulos', web: '1:1 Exacto', android: 'Real (distinctBy id)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.4 / v2.2 Core', item: 'Diario AES-256-GCM + cadena SHA-256 + Deshacer último / todo', where: 'Diario', web: 'Web Crypto real', android: 'Real (AndroidKeyStore)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.4 / v2.2 Core', item: 'Respaldo cifrado PBKDF2/AES-GCM con vista previa + QR tema (atlascore-theme://v1/)', where: 'Sistema', web: '1:1 Exacto', android: 'Real (BackupCrypto)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.4 / v2.2 Core', item: 'Diario AES-256-GCM + cadena SHA-256 + Deshacer último / todo + Respaldo PBKDF2', where: 'Diario / Sistema', web: 'Web Crypto real', android: 'Real (AndroidKeyStore)', realPhone: 'Pendiente validar' },
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.9.0', code: 2900, date: '2026-12-23', sha256: 'e93f4b10...7d29', notes: 'Correcciones de prueba real Android 11+ (queries + QUERY_ALL_PACKAGES + Shizuku pm list), validación real de juegos personalizados, escala granular → Personalizado, TopAppBar sin solapamiento, Game Intervention (cmd game set --fps --downscale), dumpsys gfxinfo framestats, Auto-reparación post-partida, Modo Banco/Emergencia, cached_apps_freezer, set-fixed-performance-mode-enabled, pm trim-caches, bg-dexopt-job, wm size reversible, Doze whitelist separado y anti-conflictos.' },
   { channel: 'Beta' as const, version: '2.8.0', code: 2800, date: '2026-12-23', sha256: 'b84e2c1a...9f30', notes: 'Fusión web/APK y v2.8.0 Honor/MagicOS: APK como fuente única de verdad, paridad 1:1 en temas (4 oscuros + 4 claros + Material You), 11 perfiles, EffectVerifier real (Blur, Hz, SystemUI), Contraer cortina sin root, guía WRITE_SECURE_SETTINGS, estado honesto AxManager y cero funciones falsas en la web.' },
   { channel: 'Beta' as const, version: '2.7.0', code: 2700, date: '2026-12-22', sha256: 'a71c3f9e...4b20', notes: 'Auto/Día/Noche sigue sistema y hora (19:00–06:59), Todo listo respeta perfil/escala sin imponer 0.5x, escala 0.0x soportada, Juegos separados entre instalados y catálogo desactivado, paginación y Baseline Profile + R8.' },
   { channel: 'Beta' as const, version: '2.6.0', code: 2600, date: '2026-12-22', sha256: 'f62d8a4b...9e01', notes: 'ProcessRunner concurrente en Shizuku UID 2000, migración Carbon, 10 perfiles DNS con latencia TCP DoT, Auditoría accionable, Principiante/Avanzado y Es/En.' },
@@ -362,7 +380,7 @@ export const OSS_SBOM = [
 
 export function createInitialState(): AtlasState {
   return {
-    version: 28,
+    version: 29,
     locale: 'es',
     uxMode: 'principiante',
     darkModePreference: 'dark',
@@ -388,6 +406,12 @@ export function createInitialState(): AtlasState {
       refreshMode: '120',
       fstrimRetryWhenCool: false,
       lastFstrim: null,
+      cachedFreezer: 'device_default',
+      fixedPerformance: false,
+      lowPower: false,
+      adaptiveBattery: true,
+      wmSizeOverride: null,
+      dndActive: false,
     },
     telemetry: {
       tempC: 34,
@@ -418,7 +442,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v2.8',
+        model: 'Atlas Neural Core v2.9',
       },
     ],
     aiWeights: {
@@ -435,5 +459,6 @@ export function createInitialState(): AtlasState {
     autoBackupEnabled: false,
     safeModeActive: false,
     favoriteFeatureIds: ['feat.anim_scales', 'feat.wifi_throttle', 'feat.fstrim'],
+    activeGameSession: null,
   };
 }

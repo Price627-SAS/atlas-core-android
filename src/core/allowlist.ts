@@ -64,6 +64,11 @@ export function hasInjectionChars(value: string): boolean {
   return INJECTION_PATTERN.test(value);
 }
 
+export function isValidAndroidPackageName(pkg: string): boolean {
+  const trimmed = pkg.trim();
+  return /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(trimmed) && !INJECTION_PATTERN.test(trimmed);
+}
+
 /**
  * Mirrors AtlasDefaults.calculateHealthReport in AtlasModels.kt 1:1.
  * Never deducts points for animationScale == 1.0x or suggests 0.5x.

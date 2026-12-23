@@ -167,8 +167,8 @@ class V28HonorMagicOsFixesTest {
         assertNull(EffectVerifier.requiresRootNote("wifi_throttle"))
 
         val state = AtlasPersistedState()
-        assertEquals(28, state.schemaVersion)
-        assertEquals("GENESIS_ATLAS_CORE_V2_8", AtlasDefaults.GENESIS_HASH)
+        assertEquals(29, state.schemaVersion)
+        assertEquals("GENESIS_ATLAS_CORE_V2_9", AtlasDefaults.GENESIS_HASH)
         assertEquals(7, AtlasDefaults.parityMatrixV28.size)
         assertTrue(AtlasDefaults.parityMatrixV28.all { it.phase == "v2.8 Honor/MagicOS" })
     }

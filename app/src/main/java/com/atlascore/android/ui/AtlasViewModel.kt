@@ -25,6 +25,7 @@ import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.CustomThemeSpec
 import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.GameEntry
+import com.atlascore.android.core.model.GameSessionSnapshot
 import com.atlascore.android.core.model.JournalEntry
 import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.OnlineAiConfig
@@ -135,6 +136,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _startupWarnings = MutableStateFlow<List<String>>(emptyList())
     val startupWarnings: StateFlow<List<String>> = _startupWarnings.asStateFlow()
 
+    private val _gameGfxReport = MutableStateFlow<EffectVerifier.GfxFramestatsSummary?>(null)
+    val gameGfxReport: StateFlow<EffectVerifier.GfxFramestatsSummary?> = _gameGfxReport.asStateFlow()
+
+    private val _wmSizeSummary = MutableStateFlow<String?>(null)
+    val wmSizeSummary: StateFlow<String?> = _wmSizeSummary.asStateFlow()
+
+    private val _dozeWhitelist = MutableStateFlow<Set<String>>(emptySet())
+    val dozeWhitelist: StateFlow<Set<String>> = _dozeWhitelist.asStateFlow()
+
+    private val _antiConflictWarning = MutableStateFlow<String?>(null)
+    val antiConflictWarning: StateFlow<String?> = _antiConflictWarning.asStateFlow()
+
     init {
         // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
         runCatching {
@@ -204,13 +217,20 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { warnings += "Diario: ${it.javaClass.simpleName}" }
 
-            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet() }
+            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet(shizukuBridge, _shizukuStatus.value) }
             runCatching { _auditedApps.value = inspector.auditInstalledApps() }
                 .onFailure { warnings += "Auditoría: ${it.javaClass.simpleName}" }
             runCatching { _sensors.value = inspector.listHardwareSensors() }
             runCatching { _audioReport.value = AudioEffectsProbe.inspect(getApplication()) }
             runCatching { _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication()) }
             runCatching { _lowLevelReport.value = SystemProbeLab.inspectLowLevel() }
+            if (_shizukuStatus.value.binderAlive && _shizukuStatus.value.permissionGranted) {
+                runCatching {
+                    val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
+                    if (wmOut.exitCode == 0) _wmSizeSummary.value = EffectVerifier.parseWmSizeSummary(wmOut.stdout)
+                }
+                refreshDozeWhitelistInternal()
+            }
 
             runCatching {
                 val crashFile = File(getApplication<Application>().filesDir, "last_crash.log")
@@ -243,10 +263,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val inspection = inspector.captureSnapshotSafe(sz)
             _snapshot.value = inspection.snapshot
             recordSnapshotSample(inspection.snapshot)
-            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet() }
+            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet(shizukuBridge, sz) }
+            runCatching { _auditedApps.value = inspector.auditInstalledApps() }
             _audioReport.value = AudioEffectsProbe.inspect(getApplication())
             _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication())
             _lowLevelReport.value = SystemProbeLab.inspectLowLevel()
+            if (sz.binderAlive && sz.permissionGranted) {
+                runCatching {
+                    val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
+                    if (wmOut.exitCode == 0) _wmSizeSummary.value = EffectVerifier.parseWmSizeSummary(wmOut.stdout)
+                }
+                refreshDozeWhitelistInternal()
+            }
             syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
             _aiInsight.value = LocalAiEngine.evaluate(
                 inspection.snapshot,
@@ -1004,7 +1032,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _snapshot.value = afterSnap
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
             if (result.ok) {
-                val resolvedProfile = targetProfileId ?: AtlasDefaults.profileIdForAnimationScale(scale.floatValue)
+                // Granular scale edits transition cleanly to "personalizado" without overwriting other profile preferences.
+                val resolvedProfile = AtlasDefaults.resolveProfileIdForGranularScale(targetProfileId)
                 repository.update {
                     it.copy(
                         activeProfileId = resolvedProfile,
@@ -1177,49 +1206,330 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Games ---
+    // --- Games & v2.9 No-Root Optimizations ---
 
     fun addCustomGame(name: String, packageName: String) {
         val cleanPkg = packageName.trim()
-        if (!Regex("""^[a-zA-Z0-9._]+$""").matches(cleanPkg)) {
-            _statusMessage.value = "Nombre de paquete inválido."
+        if (!Regex("""^[a-zA-Z0-9._]+$""").matches(cleanPkg) || "." !in cleanPkg) {
+            _statusMessage.value = "Nombre de paquete inválido (ej. com.estudio.juego)."
             return
         }
-        viewModelScope.launch {
-            val entry = GameEntry(packageName = cleanPkg, name = name.trim().ifBlank { cleanPkg }, region = "Personalizado", isCustom = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            val isActuallyInstalled = inspector.isPackageInstalledViaPmOrShizuku(cleanPkg, shizukuBridge)
+            val entry = GameEntry(
+                packageName = cleanPkg,
+                name = name.trim().ifBlank { cleanPkg },
+                region = if (isActuallyInstalled) "Instalado" else "Personalizado",
+                isCustom = true
+            )
             repository.update { st ->
                 if (st.games.any { it.packageName == cleanPkg }) st else st.copy(games = listOf(entry) + st.games)
             }
-            _statusMessage.value = "Juego «${entry.name}» añadido."
+            if (isActuallyInstalled) {
+                _installedPackages.value = _installedPackages.value + cleanPkg
+                _statusMessage.value = "Juego «${entry.name}» añadido y detectado (accionable)."
+            } else {
+                _statusMessage.value = "«${entry.name}» añadido como NO instalado (no se enviará a GameManager/ART)."
+            }
         }
     }
 
     fun applyGameMode(game: GameEntry, mode: String) {
-        if (!inspector.isPackageInstalled(game.packageName)) {
-            _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a GameManager."
-            return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
+                _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a GameManager."
+                return@launch
+            }
+            executeValidatedFeatureCommand(
+                featureId = "feat.game_${game.packageName}",
+                title = "GameManager ${game.name} → $mode",
+                moduleId = "atlas.game_manager",
+                argv = listOf("cmd", "game", "mode", mode, game.packageName),
+                risk = RiskLevel.NORMAL,
+                rollbackArgv = listOf("cmd", "game", "mode", "standard", game.packageName)
+            )
+            repository.update { st ->
+                st.copy(games = st.games.map { if (it.packageName == game.packageName) it.copy(mode = mode) else it })
+            }
         }
-        executeValidatedFeatureCommand(
-            featureId = "feat.game_${game.packageName}",
-            title = "GameManager ${game.name} → $mode",
-            moduleId = "atlas.game_manager",
-            argv = listOf("cmd", "game", "mode", mode, game.packageName),
-            risk = RiskLevel.NORMAL,
-            rollbackArgv = listOf("cmd", "game", "mode", "standard", game.packageName)
-        )
     }
 
     fun compileGameArt(game: GameEntry) {
-        if (!inspector.isPackageInstalled(game.packageName)) {
-            _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió compilación ART."
-            return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
+                _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió compilación ART."
+                return@launch
+            }
+            executeValidatedFeatureCommand(
+                featureId = "feat.art_${game.packageName}",
+                title = "ART speed-profile ${game.name}",
+                moduleId = "atlas.art_profile_compile",
+                argv = listOf("cmd", "package", "compile", "-m", "speed-profile", game.packageName),
+                risk = RiskLevel.AVANZADO
+            )
+            repository.update { st ->
+                st.copy(games = st.games.map { if (it.packageName == game.packageName) it.copy(artCompiled = true) else it })
+            }
+        }
+    }
+
+    fun applyGameIntervention(game: GameEntry, targetFps: Int, downscale: String = "1.0") {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
+                _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a Game Intervention."
+                return@launch
+            }
+            val argv = listOf(
+                "cmd", "game", "set",
+                "--mode", game.mode,
+                "--fps", targetFps.toString(),
+                "--downscale", downscale,
+                game.packageName
+            )
+            executeValidatedFeatureCommand(
+                featureId = "feat.game_set_${game.packageName}",
+                title = "Game Intervention ${game.name} (${targetFps} FPS · ${downscale}x)",
+                moduleId = "atlas.game_manager",
+                argv = argv,
+                risk = RiskLevel.NORMAL,
+                rollbackArgv = listOf("cmd", "game", "mode", "standard", game.packageName),
+                customVerify = {
+                    val out = runBlocking(Dispatchers.IO) {
+                        shizukuBridge.executeValidatedCommand(listOf("dumpsys", "game"))
+                    }
+                    EffectVerifier.verifyGameOverlay(game.packageName, targetFps, downscale, out.stdout)
+                }
+            )
+            val parsedScale = downscale.toFloatOrNull() ?: 1.0f
+            repository.update { st ->
+                st.copy(games = st.games.map {
+                    if (it.packageName == game.packageName) it.copy(targetFps = targetFps, renderScale = parsedScale) else it
+                })
+            }
+        }
+    }
+
+    fun inspectGameFrametime(game: GameEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
+                _statusMessage.value = "Paquete no instalado: ${game.name}."
+                return@launch
+            }
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Requiere Shizuku UID 2000 para leer dumpsys gfxinfo."
+                return@launch
+            }
+            val res = shizukuBridge.executeValidatedCommand(listOf("dumpsys", "gfxinfo", game.packageName, "framestats"))
+            val parsed = EffectVerifier.parseGfxInfoFramestats(game.packageName, res.stdout)
+            _gameGfxReport.value = parsed
+            _statusMessage.value = parsed.summary
+        }
+    }
+
+    fun startGameSession(game: GameEntry, enableDnd: Boolean = true, fixedPerf: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
+                _statusMessage.value = "Paquete no instalado: ${game.name}."
+                return@launch
+            }
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            if (snap.lowPowerEnabled == true) {
+                _antiConflictWarning.value = "Conflicto detectado: Ahorro de batería (low_power=1) estaba activo. Desactivando para evitar recorte térmico/FPS en sesión."
+                if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                    shizukuBridge.executeValidatedCommand(listOf("settings", "put", "global", "low_power", "0"))
+                }
+            } else {
+                _antiConflictWarning.value = null
+            }
+
+            val sessionSnap = GameSessionSnapshot(
+                active = true,
+                packageName = game.packageName,
+                gameName = game.name,
+                prevAnimationScale = String.format(Locale.US, "%.1f", snap.windowAnimationScale),
+                prevDndZenMode = snap.dndZenMode,
+                prevWmSizeOverride = _wmSizeSummary.value,
+                prevFixedPerformance = snap.fixedPerformanceMode == true,
+                startedAtEpochMs = System.currentTimeMillis()
+            )
+            repository.update { it.copy(activeGameSession = sessionSnap) }
+
+            if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "game", "mode", "performance", game.packageName))
+                if (enableDnd) {
+                    shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "priority"))
+                }
+                if (fixedPerf) {
+                    shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "true"))
+                }
+            }
+            applyAnimationScale(AnimationScale.X00, targetProfileId = "jugar", saveAsPreference = false)
+            _statusMessage.value = "Sesión activa para ${game.name} con snapshot para auto-reparación."
+        }
+    }
+
+    fun endGameSessionAutoRepair() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val session = persistedState.value.activeGameSession
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                session?.packageName?.let { pkg ->
+                    shizukuBridge.executeValidatedCommand(listOf("cmd", "game", "mode", "standard", pkg))
+                }
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "off"))
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "false"))
+                if (session?.prevWmSizeOverride?.contains("Override") == false) {
+                    shizukuBridge.executeValidatedCommand(listOf("wm", "size", "reset"))
+                }
+            }
+            val prevFloat = session?.prevAnimationScale?.toFloatOrNull() ?: 0.2f
+            val prevEnum = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X02
+            repository.update { it.copy(activeGameSession = null) }
+            _antiConflictWarning.value = null
+            applyAnimationScale(prevEnum, targetProfileId = "diario", saveAsPreference = false)
+            _statusMessage.value = "Auto-reparación post-partida completada: DND, rendimiento y escalas restaurados."
+        }
+    }
+
+    fun activateEmergencyBankMode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(listOf("wm", "size", "reset"))
+                shizukuBridge.executeValidatedCommand(listOf("wm", "density", "reset"))
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "off"))
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "false"))
+                shizukuBridge.executeValidatedCommand(listOf("settings", "put", "global", "low_power", "0"))
+            }
+            repository.update { it.copy(activeGameSession = null, savedExitAnimationScale = null) }
+            _antiConflictWarning.value = null
+            applyAnimationScale(AnimationScale.X10, targetProfileId = "equilibrado", saveAsPreference = false)
+            _statusMessage.value = "Modo Banco / Emergencia aplicado: pantalla, animaciones 1.0x y estado estándar restaurados."
+        }
+    }
+
+    fun applyCachedAppsFreezer(mode: String) {
+        if (mode !in setOf("enabled", "disabled", "device_default")) return
+        executeValidatedFeatureCommand(
+            featureId = "feat.cached_freezer",
+            title = "cached_apps_freezer → $mode",
+            moduleId = "atlas.doze_wakelock_control",
+            argv = listOf("settings", "put", "global", "cached_apps_freezer", mode),
+            risk = RiskLevel.NORMAL,
+            beforeArgv = listOf("settings", "get", "global", "cached_apps_freezer"),
+            rollbackArgv = listOf("settings", "put", "global", "cached_apps_freezer", "device_default"),
+            customVerify = {
+                val res = runBlocking(Dispatchers.IO) {
+                    shizukuBridge.executeValidatedCommand(listOf("settings", "get", "global", "cached_apps_freezer"))
+                }
+                EffectVerifier.verifyCachedAppsFreezer(mode, res.stdout)
+            }
+        )
+    }
+
+    fun applyFixedPerformanceMode(enable: Boolean) {
+        val flag = if (enable) "true" else "false"
+        if (enable && _snapshot.value.lowPowerEnabled == true) {
+            _antiConflictWarning.value = "Conflicto: Ahorro de batería activo (low_power=1). Desactívalo antes o usa Modo rendimiento."
+        } else {
+            _antiConflictWarning.value = null
         }
         executeValidatedFeatureCommand(
-            featureId = "feat.art_${game.packageName}",
-            title = "ART speed-profile ${game.name}",
-            moduleId = "atlas.art_profile_compile",
-            argv = listOf("cmd", "package", "compile", "-m", "speed-profile", game.packageName),
-            risk = RiskLevel.AVANZADO
+            featureId = "feat.fixed_perf",
+            title = if (enable) "Rendimiento fijo Android → ON" else "Rendimiento fijo Android → OFF",
+            moduleId = "atlas.telemetry_touch_storage_suite",
+            argv = listOf("cmd", "power", "set-fixed-performance-mode-enabled", flag),
+            risk = RiskLevel.AVANZADO,
+            rollbackArgv = listOf("cmd", "power", "set-fixed-performance-mode-enabled", if (enable) "false" else "true")
+        )
+    }
+
+    fun applyLowPowerMode(enable: Boolean) {
+        val v = if (enable) "1" else "0"
+        executeValidatedFeatureCommand(
+            featureId = "feat.low_power",
+            title = if (enable) "Ahorro sistema (low_power=1)" else "Desactivar ahorro sistema (low_power=0)",
+            moduleId = "atlas.doze_wakelock_control",
+            argv = listOf("settings", "put", "global", "low_power", v),
+            risk = RiskLevel.NORMAL,
+            beforeArgv = listOf("settings", "get", "global", "low_power"),
+            verifyArgv = listOf("settings", "get", "global", "low_power"),
+            expectedOutput = v,
+            rollbackArgv = listOf("settings", "put", "global", "low_power", if (enable) "0" else "1")
+        )
+    }
+
+    fun runTrimCaches() {
+        executeValidatedFeatureCommand(
+            featureId = "feat.trim_caches",
+            title = "Limpiar cachés temporales (pm trim-caches 256M)",
+            moduleId = "atlas.telemetry_touch_storage_suite",
+            argv = listOf("pm", "trim-caches", "256M", "internal"),
+            risk = RiskLevel.SEGURO
+        )
+    }
+
+    fun runBgDexoptJob() {
+        executeValidatedFeatureCommand(
+            featureId = "feat.bg_dexopt",
+            title = "Optimización ART global (bg-dexopt-job)",
+            moduleId = "atlas.telemetry_touch_storage_suite",
+            argv = listOf("cmd", "package", "bg-dexopt-job"),
+            risk = RiskLevel.AVANZADO,
+            requiresFstrimGuards = true
+        )
+    }
+
+    fun applyWmSize(target: String) {
+        executeValidatedFeatureCommand(
+            featureId = "feat.wm_size",
+            title = if (target == "reset") "Restaurar resolución nativa (wm size reset)" else "Resolución temporal → $target",
+            moduleId = "atlas.display_density_aod",
+            argv = listOf("wm", "size", target),
+            risk = RiskLevel.NORMAL,
+            rollbackArgv = listOf("wm", "size", "reset"),
+            customVerify = {
+                val r = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(listOf("wm", "size")) }
+                val summary = EffectVerifier.parseWmSizeSummary(r.stdout)
+                _wmSizeSummary.value = summary
+                StepOutcome(r.exitCode == 0, "wm size: $summary")
+            }
+        )
+    }
+
+    private suspend fun refreshDozeWhitelistInternal() {
+        runCatching {
+            val res = shizukuBridge.executeValidatedCommand(listOf("dumpsys", "deviceidle", "whitelist"))
+            if (res.exitCode == 0) {
+                val pkgs = res.stdout.lineSequence()
+                    .mapNotNull { line ->
+                        val parts = line.split(",")
+                        parts.getOrNull(1)?.trim()?.takeIf { "." in it }
+                    }
+                    .toSet()
+                _dozeWhitelist.value = pkgs
+            }
+        }
+    }
+
+    fun toggleDozeWhitelist(packageName: String, whitelist: Boolean) {
+        val op = if (whitelist) "+$packageName" else "-$packageName"
+        executeValidatedFeatureCommand(
+            featureId = "feat.doze_wl_$packageName",
+            title = if (whitelist) "Doze excepción: +$packageName" else "Doze optimizar: -$packageName",
+            moduleId = "atlas.doze_wakelock_control",
+            argv = listOf("dumpsys", "deviceidle", "whitelist", op),
+            risk = RiskLevel.NORMAL,
+            rollbackArgv = listOf("dumpsys", "deviceidle", "whitelist", if (whitelist) "-$packageName" else "+$packageName"),
+            customVerify = {
+                runBlocking(Dispatchers.IO) { refreshDozeWhitelistInternal() }
+                val isListed = packageName in _dozeWhitelist.value
+                StepOutcome(isListed == whitelist, "Doze whitelist ($packageName): ${if (isListed) "excluida de Doze" else "optimizada por Doze"}")
+            }
         )
     }
 

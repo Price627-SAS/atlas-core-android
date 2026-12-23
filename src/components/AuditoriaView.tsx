@@ -72,6 +72,24 @@ export function AuditoriaView() {
     });
   };
 
+  const toggleDozeWhitelist = async (pkg: AuditedPackage) => {
+    const next = !pkg.dozeWhitelisted;
+    await executePsevj({
+      action: `${next ? 'Añadir a' : 'Quitar de'} Doze whitelist: ${pkg.label}`,
+      moduleId: 'atlas.doze_wakelock_control',
+      command: `dumpsys deviceidle whitelist ${next ? '+' : '-'}${pkg.packageName}`,
+      risk: 'Normal',
+      requiresUid2000: true,
+      keyPath: `package.doze:${pkg.id}`,
+      beforeValue: pkg.dozeWhitelisted,
+      afterValue: next,
+      apply: (s) => ({
+        ...s,
+        packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, dozeWhitelisted: next } : p)),
+      }),
+    });
+  };
+
   const evaluateTrigger = async (rule: TriggerRule) => {
     if (state.automationsPaused) {
       pushToast('Automatizaciones en pausa global. Reanuda el motor para disparar reglas.', 'warn');
@@ -220,6 +238,7 @@ export function AuditoriaView() {
                 <th className="py-3 px-4 font-medium">Aplicación</th>
                 <th className="py-3 px-4 font-medium text-right">Wakelocks/h</th>
                 <th className="py-3 px-4 font-medium">Standby Bucket (am)</th>
+                <th className="py-3 px-4 font-medium">Doze Whitelist</th>
                 <th className="py-3 px-4 font-medium">Estado</th>
               </tr>
             </thead>
@@ -244,6 +263,20 @@ export function AuditoriaView() {
                       <option value="rare">rare</option>
                       <option value="restricted">restricted</option>
                     </select>
+                  </td>
+                  <td className="py-3 px-4">
+                    <button
+                      type="button"
+                      disabled={p.critical}
+                      onClick={() => toggleDozeWhitelist(p)}
+                      className={`px-2.5 py-1.5 rounded border font-mono-tabular text-xs disabled:opacity-50 ac-focus ${
+                        p.dozeWhitelisted
+                          ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                          : 'border-[var(--ac-border)]'
+                      }`}
+                    >
+                      {p.dozeWhitelisted ? '-Doze (Quitar)' : '+Doze (Excepción)'}
+                    </button>
                   </td>
                   <td className="py-3 px-4 text-[var(--ac-ink-muted)]">
                     {p.critical ? 'Exclusión crítica' : p.frozen ? 'Congelada' : 'Reversible'}

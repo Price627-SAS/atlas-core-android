@@ -256,6 +256,18 @@ data class GameEntry(
 )
 
 @Serializable
+data class GameSessionSnapshot(
+    val active: Boolean = false,
+    val packageName: String? = null,
+    val gameName: String? = null,
+    val prevAnimationScale: String = "1.0",
+    val prevDndZenMode: Int? = null,
+    val prevWmSizeOverride: String? = null,
+    val prevFixedPerformance: Boolean = false,
+    val startedAtEpochMs: Long = 0L
+)
+
+@Serializable
 data class AutomationRule(
     val id: String,
     val name: String,
@@ -364,12 +376,18 @@ data class DeviceSnapshot(
     val vpnActive: Boolean = false,
     val privilegeMode: PrivilegeMode = PrivilegeMode.READ_ONLY_NO_SHIZUKU,
     val shizukuInstalled: Boolean = false,
-    val axManagerInstalled: Boolean = false
+    val axManagerInstalled: Boolean = false,
+    val cachedAppsFreezer: String? = null,
+    val fixedPerformanceMode: Boolean? = null,
+    val lowPowerEnabled: Boolean? = null,
+    val adaptiveBatteryEnabled: Boolean? = null,
+    val dndZenMode: Int? = null,
+    val wmSizeSummary: String? = null
 )
 
 @Serializable
 data class AtlasPersistedState(
-    val schemaVersion: Int = 28,
+    val schemaVersion: Int = 29,
     val themePreset: ThemePreset = ThemePreset.CARBON,
     val darkModeOverride: Boolean? = true,
     val cornerRadiusDp: Int = 18,
@@ -413,7 +431,8 @@ data class AtlasPersistedState(
     val autoBackupEnabled: Boolean = false,
     val keyInvalidationDetected: Boolean = false,
     val lastTodoListoMessage: String? = null,
-    val onboardingCompleted: Boolean = true
+    val onboardingCompleted: Boolean = true,
+    val activeGameSession: GameSessionSnapshot? = null
 )
 
 data class HealthDeduction(
@@ -438,7 +457,7 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_8"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_9"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.0f) < 0.03f -> "rendimiento"
@@ -447,6 +466,13 @@ object AtlasDefaults {
         kotlin.math.abs(scale - 0.5f) < 0.03f -> "personalizado"
         else -> "equilibrado"
     }
+
+    /**
+     * Granular animation-scale adjustments MUST NOT overwrite the active preset profile
+     * (e.g. Trabajo, Estudio, Noche) into Diario/Ahorro; they transition cleanly to "personalizado".
+     */
+    fun resolveProfileIdForGranularScale(targetProfileId: String?): String =
+        targetProfileId ?: "personalizado"
 
     /**
      * Resolves the target animation scale for "Todo listo" strictly from the user's
@@ -512,7 +538,7 @@ object AtlasDefaults {
         AllowlistRule("wl.anim_window", "settings put global", "window_animation_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de animación de ventanas con snapshot previo."),
         AllowlistRule("wl.anim_transition", "settings put global", "transition_animation_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de transición de pantallas."),
         AllowlistRule("wl.anim_animator", "settings put global", "animator_duration_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de duración de animadores."),
-        AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | private_dns_specifier | disable_window_blurs | zen_mode", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
+        AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | private_dns_specifier | disable_window_blurs | zen_mode | low_power | cached_apps_freezer | adaptive_battery_management_enabled", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
         AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches | peak_refresh_rate | min_refresh_rate", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
         AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated | navigation_mode", RiskLevel.SEGURO, true, "Lectura de AOD, luz cálida y modo de navegación."),
         AllowlistRule("wl.getprop_safe", "getprop", "", "debug.hwui.renderer | ro.hardware.egl | ro.hardware.vulkan | ro.product.cpu.abilist", RiskLevel.SEGURO, true, "Lectura segura de propiedades hardware/GPU."),
@@ -520,6 +546,7 @@ object AtlasDefaults {
         AllowlistRule("wl.get_standby_bucket", "am", "get-standby-bucket", "<paquete>", RiskLevel.SEGURO, true, "Lectura real de standby bucket para verificación."),
         AllowlistRule("wl.appops_get", "cmd appops", "get", "<paquete> RUN_IN_BACKGROUND", RiskLevel.SEGURO, true, "Lectura real de App Ops para verificación."),
         AllowlistRule("wl.pm_list_disabled", "pm", "list packages -d", "(solo lectura)", RiskLevel.SEGURO, true, "Lista real de paquetes congelados para verificación."),
+        AllowlistRule("wl.pm_list_all", "pm", "list packages", "(solo lectura | -3)", RiskLevel.SEGURO, true, "Respaldo Android 11+ para listar paquetes reales vía Shizuku UID 2000."),
         AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
         AllowlistRule("wl.window_blur", "settings put global", "disable_window_blurs", "0 | 1", RiskLevel.SEGURO, true, "Desactivar o activar desenfoque de ventanas."),
         AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
@@ -541,8 +568,21 @@ object AtlasDefaults {
         AllowlistRule("wl.restart_systemui", "pkill", "-TERM com.android.systemui", "(sin parámetros; confirmación previa)", RiskLevel.AVANZADO, true, "Restablecer cortina y navegación sin reiniciar teléfono."),
         AllowlistRule("wl.standby_bucket", "am", "set-standby-bucket", "active | working_set | frequent | rare | restricted", RiskLevel.NORMAL, true, "Standby bucket reversible para Doze."),
         AllowlistRule("wl.game_mode", "cmd game", "mode", "(standard|performance|battery) <paquete>", RiskLevel.NORMAL, true, "GameManager oficial de Android."),
+        AllowlistRule("wl.game_set", "cmd game", "set", "(--mode ... | --fps ... | --downscale ...) <paquete>", RiskLevel.NORMAL, true, "Game Intervention oficial (FPS / resolución sin root)."),
+        AllowlistRule("wl.dumpsys_game", "dumpsys", "game", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real del estado GameManager / game_overlay."),
+        AllowlistRule("wl.dumpsys_gfxinfo", "dumpsys", "gfxinfo", "<paquete> framestats", RiskLevel.SEGURO, true, "Lectura real de frametimes y jank por paquete."),
         AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
+        AllowlistRule("wl.bg_dexopt", "cmd package", "bg-dexopt-job", "(sin parámetros)", RiskLevel.AVANZADO, true, "Ejecutar trabajo ART bg-dexopt-job oficial de Android."),
         AllowlistRule("wl.wm_density", "wm", "density", "200..640 | reset", RiskLevel.NORMAL, true, "Densidad DPI reversible de pantalla."),
+        AllowlistRule("wl.wm_size", "wm", "size", "reset | <ancho>x<alto>", RiskLevel.NORMAL, true, "Resolución reversible por sesión (Android 10-16)."),
+        AllowlistRule("wl.cmd_power_fixed", "cmd power", "set-fixed-performance-mode-enabled", "true | false", RiskLevel.AVANZADO, true, "Modo de rendimiento sostenido sin root (Android 11+)."),
+        AllowlistRule("wl.low_power", "settings put global", "low_power", "0 | 1", RiskLevel.NORMAL, true, "Ahorro de batería del sistema."),
+        AllowlistRule("wl.adaptive_bat", "settings put global", "adaptive_battery_management_enabled", "0 | 1", RiskLevel.SEGURO, true, "Batería adaptativa del sistema."),
+        AllowlistRule("wl.cached_freezer", "settings put global", "cached_apps_freezer", "enabled | disabled | device_default", RiskLevel.NORMAL, true, "Congelador nativo de procesos en caché (Android 11+)."),
+        AllowlistRule("wl.pm_trim_caches", "pm", "trim-caches", "128M | 256M | 512M internal", RiskLevel.SEGURO, true, "Limpieza segura de cachés temporales del sistema."),
+        AllowlistRule("wl.dnd_zen", "cmd notification", "set_dnd", "on | off | priority", RiskLevel.SEGURO, true, "Alternar No Molestar real durante sesiones de juego o estudio."),
+        AllowlistRule("wl.doze_whitelist", "dumpsys", "deviceidle whitelist", "(lectura o (+|-)<paquete>)", RiskLevel.NORMAL, true, "Gestionar excepciones Doze por paquete."),
+        AllowlistRule("wl.netpolicy_restrict", "cmd netpolicy", "", "(list restrict-background-blacklist | add/remove ... <uid>)", RiskLevel.AVANZADO, true, "Política de datos en segundo plano por UID."),
         AllowlistRule("wl.freeze_pkg", "pm", "disable-user --user 0", "<paquete no crítico>", RiskLevel.AVANZADO, true, "Congelación / debloat reversible usuario 0."),
         AllowlistRule("wl.unfreeze_pkg", "pm", "enable", "<paquete>", RiskLevel.NORMAL, true, "Reactivar paquete congelado."),
         AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> RUN_IN_BACKGROUND (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
@@ -694,6 +734,15 @@ object AtlasDefaults {
             rollbackStrategy = "Solo lectura sin modificaciones",
             sha256Hint = "sha256:5b21...e702"
         )
+    )
+
+    val parityMatrixV29 = listOf(
+        ParityRow("v2.9 Pruebas reales + No-Root", "Visibilidad paquetes Android 11+ (queries + QUERY_ALL_PACKAGES + Shizuku pm list)", "Juegos / Auditoría", "Espejo honesto", "Real (PM + Shizuku)", "Pendiente validar"),
+        ParityRow("v2.9 Pruebas reales + No-Root", "Juegos personalizados validados contra PackageManager (solo accionables si instalados)", "Juegos", "1:1 Exacto", "Real (isPackageInstalled)", "Pendiente validar"),
+        ParityRow("v2.9 Pruebas reales + No-Root", "Escala granular → Personalizado sin sobrescribir perfiles ni otros ajustes", "Inicio / Optimizar", "1:1 Exacto", "Real (AtlasViewModel)", "Pendiente validar"),
+        ParityRow("v2.9 Pruebas reales + No-Root", "Encabezado Buscar / Todo listo limpio sin solapamiento de HUD ni barra estado", "Global / Juegos", "1:1 Exacto", "Real (Compose Scaffold)", "Pendiente validar"),
+        ParityRow("v2.9 Pruebas reales + No-Root", "Game Intervention (cmd game set --fps --downscale) + gfxinfo framestats + Auto-reparación", "Juegos", "Espejo honesto", "Real (UID 2000)", "Pendiente validar"),
+        ParityRow("v2.9 Pruebas reales + No-Root", "cached_apps_freezer, fixed-performance, trim-caches, Doze whitelist, netpolicy y Modo Banco", "Herramientas / Auditoría", "Espejo honesto", "Real (P-S-E-V-J)", "Pendiente validar")
     )
 
     val parityMatrixV28 = listOf(

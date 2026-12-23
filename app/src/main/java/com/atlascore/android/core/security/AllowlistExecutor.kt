@@ -69,7 +69,10 @@ class AllowlistExecutor(
         "disable_window_blurs",
         "development_settings_enabled",
         "adb_enabled",
-        "zen_mode"
+        "zen_mode",
+        "low_power",
+        "adaptive_battery_management_enabled",
+        "cached_apps_freezer"
     )
     private val allowedReadSystemKeys = setOf(
         "screen_brightness",
@@ -211,8 +214,11 @@ class AllowlistExecutor(
                 if (rest in allowedAnimValues) true to ""
                 else false to "Valor de animación inválido: \"$rest\" (permitidos: 0.0, 0.1, 0.2, 0.5, 1.0)."
             }
-            "wl.pidof_systemui", "wl.pm_list_disabled" -> {
-                if (rest.isEmpty()) true to "" else false to "Este comando de lectura no acepta argumentos adicionales."
+            "wl.pidof_systemui", "wl.pm_list_disabled", "wl.dumpsys_game", "wl.bg_dexopt" -> {
+                if (rest.isEmpty()) true to "" else false to "Este comando no acepta argumentos adicionales."
+            }
+            "wl.pm_list_all" -> {
+                if (rest.isEmpty() || rest == "-3") true to "" else false to "Solo se permite listar paquetes (vacío o -3)."
             }
             "wl.get_standby_bucket" -> {
                 if (packageNameRegex.matches(rest)) true to ""
@@ -239,9 +245,27 @@ class AllowlistExecutor(
                 if (rest in allowedReadProps) true to ""
                 else false to "Propiedad getprop no permitida: \"$rest\"."
             }
-            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display", "wl.window_blur", "wl.accel_rotation" -> {
+            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display", "wl.window_blur", "wl.accel_rotation",
+            "wl.low_power", "wl.adaptive_bat" -> {
                 if (rest in allowedBinaryValues) true to ""
                 else false to "Valor binario inválido: \"$rest\" (permitidos: 0, 1)."
+            }
+            "wl.cached_freezer" -> {
+                if (rest in setOf("enabled", "disabled", "device_default")) true to ""
+                else false to "Valor inválido para cached_apps_freezer: \"$rest\"."
+            }
+            "wl.cmd_power_fixed" -> {
+                if (rest in setOf("true", "false")) true to ""
+                else false to "Valor inválido para fixed-performance: \"$rest\" (true | false)."
+            }
+            "wl.dnd_zen" -> {
+                if (rest in setOf("on", "off", "priority")) true to ""
+                else false to "Modo set_dnd inválido: \"$rest\" (on | off | priority)."
+            }
+            "wl.pm_trim_caches" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && parts[0] in setOf("128M", "256M", "512M") && parts[1] == "internal") true to ""
+                else false to "Parámetros trim-caches inválidos: \"$rest\" (permitido: 128M|256M|512M internal)."
             }
             "wl.refresh_rate", "wl.min_refresh_rate" -> {
                 if (rest in allowedRefreshRates) true to ""
@@ -301,6 +325,65 @@ class AllowlistExecutor(
                 val parts = rest.split(whitespaceRegex)
                 if (parts.size == 2 && parts[0] in allowedGameModes && packageNameRegex.matches(parts[1])) true to ""
                 else false to "Modo de juego inválido: \"$rest\"."
+            }
+            "wl.game_set" -> {
+                val parts = rest.split(whitespaceRegex)
+                val pkg = parts.lastOrNull().orEmpty()
+                val validPkg = parts.size >= 3 && packageNameRegex.matches(pkg)
+                val allowedFlags = setOf("--mode", "--fps", "--downscale")
+                var idx = 0
+                var flagsValid = validPkg
+                while (idx < parts.size - 1 && flagsValid) {
+                    val flag = parts[idx]
+                    val value = parts.getOrNull(idx + 1)
+                    if (flag !in allowedFlags || value == null) {
+                        flagsValid = false
+                    } else {
+                        flagsValid = when (flag) {
+                            "--mode" -> value in allowedGameModes
+                            "--fps" -> value in setOf("0", "30", "45", "60", "90", "120")
+                            "--downscale" -> value in setOf("0.5", "0.65", "0.75", "0.85", "0.9", "1.0", "disable")
+                            else -> false
+                        }
+                    }
+                    idx += 2
+                }
+                if (flagsValid && idx == parts.size - 1) true to ""
+                else false to "Parámetros cmd game set inválidos: \"$rest\"."
+            }
+            "wl.dumpsys_gfxinfo" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] == "framestats") true to ""
+                else false to "Parámetros dumpsys gfxinfo inválidos: \"$rest\"."
+            }
+            "wl.wm_size" -> {
+                if (rest == "reset") {
+                    true to ""
+                } else {
+                    val match = Regex("""^(\d{3,4})x(\d{3,4})$""").matchEntire(rest)
+                    val w = match?.groupValues?.get(1)?.toIntOrNull()
+                    val h = match?.groupValues?.get(2)?.toIntOrNull()
+                    if (w != null && h != null && w in 540..2560 && h in 960..4096) true to ""
+                    else false to "Resolución wm size fuera de rango seguro (540..2560 x 960..4096 o reset): \"$rest\"."
+                }
+            }
+            "wl.doze_whitelist" -> {
+                if (rest.isEmpty()) {
+                    true to ""
+                } else if ((rest.startsWith("+") || rest.startsWith("-")) && packageNameRegex.matches(rest.drop(1))) {
+                    true to ""
+                } else {
+                    false to "Parámetro Doze whitelist inválido: \"$rest\" (esperado +paquete o -paquete)."
+                }
+            }
+            "wl.netpolicy_restrict" -> {
+                val parts = rest.split(whitespaceRegex)
+                when {
+                    parts == listOf("list", "restrict-background-blacklist") -> true to ""
+                    parts.size == 3 && parts[0] in setOf("add", "remove") && parts[1] == "restrict-background-blacklist" &&
+                        (parts[2].toIntOrNull()?.let { it >= 10000 } == true) -> true to ""
+                    else -> false to "Parámetros cmd netpolicy inválidos: \"$rest\"."
+                }
             }
             "wl.art_compile" -> {
                 val parts = rest.split(whitespaceRegex)

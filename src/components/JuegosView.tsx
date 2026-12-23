@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
+import { isValidAndroidPackageName } from '../core/allowlist';
 import { GameEntry, GameMode } from '../types/atlas';
 
 export function JuegosView() {
@@ -14,6 +15,7 @@ export function JuegosView() {
   const [newName, setNewName] = useState('');
   const [newPkg, setNewPkg] = useState('');
   const [newRegion, setNewRegion] = useState('Global');
+  const [newInstalledPreview, setNewInstalledPreview] = useState(true);
   const [hudRunning, setHudRunning] = useState(false);
   const [hudSeconds, setHudSeconds] = useState(0);
 
@@ -47,6 +49,10 @@ export function JuegosView() {
   };
 
   const updateGameMode = async (game: GameEntry, mode: GameMode) => {
+    if (!game.installed) {
+      pushToast(`${game.name} no está instalado en este equipo.`, 'warn');
+      return;
+    }
     await executePsevj({
       action: `GameManager ${game.name} → ${mode}`,
       moduleId: 'atlas.games',
@@ -62,7 +68,110 @@ export function JuegosView() {
     });
   };
 
+  const applyGameIntervention = async (game: GameEntry, fps: number, downscale: number) => {
+    if (!game.installed) {
+      pushToast(`${game.name} no está instalado.`, 'warn');
+      return;
+    }
+    await executePsevj({
+      action: `Game Intervention ${game.name}: ${fps} FPS · ${downscale}x`,
+      moduleId: 'atlas.games',
+      command: `cmd game set --mode 2 --fps ${fps} --downscale ${downscale} ${game.packageName}`,
+      risk: 'Normal',
+      requiresUid2000: true,
+      diagnosticDetail: 'En el APK nativo EffectVerifier valida `dumpsys game` antes de confirmar el ajuste.',
+      beforeValue: `${game.targetFps} FPS / ${game.downscaleFactor ?? 1.0}x`,
+      afterValue: `${fps} FPS / ${downscale}x`,
+      apply: (s) => ({
+        ...s,
+        games: s.games.map((g) =>
+          g.id === game.id ? { ...g, mode: 'performance', targetFps: fps, downscaleFactor: downscale } : g,
+        ),
+      }),
+    });
+  };
+
+  const inspectGfxFrametime = async (game: GameEntry) => {
+    if (!game.installed) return;
+    await executePsevj({
+      action: `Inspeccionar frametimes gfxinfo (${game.name})`,
+      moduleId: 'atlas.games',
+      command: `dumpsys gfxinfo ${game.packageName} framestats`,
+      risk: 'Seguro',
+      requiresUid2000: true,
+      reversible: false,
+      apply: (s) => ({
+        ...s,
+        games: s.games.map((g) =>
+          g.id === game.id
+            ? {
+                ...g,
+                lastGfxReport: `Vista previa web · en el APK lee Total frames / Janky frames / P90/P95/P99 real de ${game.packageName}.`,
+              }
+            : g,
+        ),
+      }),
+    });
+  };
+
+  const startSessionWithDnd = async (game: GameEntry) => {
+    if (!game.installed) return;
+    if (state.settings.lowPower) {
+      pushToast('Anti-conflictos: Ahorro (low_power) está activo y puede limitar FPS en sesión.', 'warn');
+    }
+    await executePsevj({
+      action: `Iniciar sesión DND (${game.name})`,
+      moduleId: 'atlas.games',
+      command: 'cmd notification set_dnd on',
+      risk: 'Seguro',
+      requiresUid2000: true,
+      beforeValue: state.settings.dndActive,
+      afterValue: true,
+      apply: (s) => ({
+        ...s,
+        activeGameSession: {
+          active: true,
+          packageName: game.packageName,
+          gameName: game.name,
+          prevAnimationScale: s.settings.animationScale,
+          prevDndActive: s.settings.dndActive,
+          prevFixedPerformance: s.settings.fixedPerformance,
+          startedAtIso: new Date().toISOString(),
+        },
+        settings: { ...s.settings, dndActive: true },
+      }),
+    });
+    setHudRunning(true);
+  };
+
+  const endSessionAutoRepair = async () => {
+    const snap = state.activeGameSession;
+    if (!snap) return;
+    await executePsevj({
+      action: `Auto-reparación post-partida (${snap.gameName})`,
+      moduleId: 'atlas.games',
+      command: 'cmd notification set_dnd off',
+      risk: 'Seguro',
+      requiresUid2000: true,
+      beforeValue: state.settings.dndActive,
+      afterValue: snap.prevDndActive,
+      apply: (s) => ({
+        ...s,
+        activeGameSession: null,
+        settings: {
+          ...s.settings,
+          animationScale: snap.prevAnimationScale,
+          dndActive: snap.prevDndActive,
+          fixedPerformance: snap.prevFixedPerformance,
+        },
+      }),
+    });
+    setHudRunning(false);
+    setHudSeconds(0);
+  };
+
   const compileArt = async (game: GameEntry) => {
+    if (!game.installed) return;
     await executePsevj({
       action: `Compilar ART speed-profile (${game.name})`,
       moduleId: 'atlas.games',
@@ -81,26 +190,36 @@ export function JuegosView() {
 
   const handleAddGame = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newPkg.trim()) return;
+    const cleanPkg = newPkg.trim();
+    if (!newName.trim() || !cleanPkg) return;
+    if (!isValidAndroidPackageName(cleanPkg)) {
+      pushToast('Paquete inválido: usa formato reverso tipo com.estudio.juego.', 'warn');
+      return;
+    }
     const entry: GameEntry = {
       id: `game_${Date.now()}`,
       name: newName.trim(),
-      packageName: newPkg.trim(),
+      packageName: cleanPkg,
       region: newRegion.trim() || 'Global',
       category: 'Personalizado',
       isCustom: true,
-      installed: true,
+      installed: newInstalledPreview,
       mode: 'standard',
       targetFps: 60,
       targetHz: '120',
       artCompiled: false,
     };
     setState((prev) => ({ ...prev, games: [entry, ...prev.games] }));
-    setSelectedId(entry.id);
+    if (entry.installed) {
+      setSelectedId(entry.id);
+      pushToast(`Juego «${entry.name}» añadido como instalado y accionable.`, 'ok');
+    } else {
+      setShowNotInstalled(true);
+      pushToast(`«${entry.name}» añadido como «No instalado» (sin acciones falsas; en APK valida PackageManager).`, 'info');
+    }
     setNewName('');
     setNewPkg('');
     setShowAdd(false);
-    pushToast(`Juego «${entry.name}» añadido como instalado.`, 'ok');
   };
 
   return (
@@ -109,7 +228,7 @@ export function JuegosView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Juegos</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            GameManager nativo (`cmd game mode`), compilación ART (`speed-profile`) y HUD real de sesión. Vista previa web: en el APK consulta PackageManager real.
+            GameManager (`cmd game mode` / `set`), frametimes (`dumpsys gfxinfo`), compilación ART y Auto-reparación post-partida. En el APK la detección usa PackageManager + `&lt;queries&gt;` + Shizuku `pm list packages`.
           </p>
         </div>
         <button
@@ -122,42 +241,83 @@ export function JuegosView() {
         </button>
       </div>
 
-      {showAdd && (
-        <form onSubmit={handleAddGame} className="ac-surface p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-          <div>
-            <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Nombre</label>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ej. Mi juego"
-              className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
-              required
-            />
+      {state.activeGameSession?.active && (
+        <div className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">Sesión activa: {state.activeGameSession.gameName}</p>
+            <p className="text-xs text-[var(--ac-ink-muted)]">
+              No Molestar activo · Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x).
+            </p>
           </div>
-          <div>
-            <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Paquete Android</label>
-            <input
-              type="text"
-              value={newPkg}
-              onChange={(e) => setNewPkg(e.target.value)}
-              placeholder="com.estudio.juego"
-              className="w-full px-3 py-2.5 text-sm font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Variante / Región</label>
-            <input
-              type="text"
-              value={newRegion}
-              onChange={(e) => setNewRegion(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
-            />
-          </div>
-          <button type="submit" className="ac-btn-primary px-4 py-2.5 text-sm font-medium min-h-[42px] ac-focus">
-            Guardar juego
+          <button
+            type="button"
+            onClick={endSessionAutoRepair}
+            className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Terminar sesión y auto-reparar
           </button>
+        </div>
+      )}
+
+      {state.settings.lowPower && (
+        <div className="ac-surface-muted px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--ac-warn)]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            Anti-conflictos: el ahorro del sistema (`low_power = 1`) está activo y puede entrar en conflicto con GameManager rendimiento.
+          </span>
+        </div>
+      )}
+
+      {showAdd && (
+        <form onSubmit={handleAddGame} className="ac-surface p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Nombre</label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ej. Mi juego"
+                className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Paquete Android</label>
+              <input
+                type="text"
+                value={newPkg}
+                onChange={(e) => setNewPkg(e.target.value)}
+                placeholder="com.estudio.juego"
+                className="w-full px-3 py-2.5 text-sm font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Variante / Región</label>
+              <input
+                type="text"
+                value={newRegion}
+                onChange={(e) => setNewRegion(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--ac-ink-muted)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newInstalledPreview}
+                onChange={(e) => setNewInstalledPreview(e.target.checked)}
+                className="h-4 w-4 accent-[var(--ac-accent)]"
+              />
+              Marcar como instalado en vista previa web (en el APK se valida automáticamente con PackageManager)
+            </label>
+            <button type="submit" className="ac-btn-primary px-4 py-2 text-sm font-medium min-h-[40px] ac-focus">
+              Validar y guardar
+            </button>
+          </div>
         </form>
       )}
 
@@ -200,7 +360,7 @@ export function JuegosView() {
                       <div className="min-w-0">
                         <p className="font-medium text-sm truncate">{g.name}</p>
                         <p className="text-xs text-[var(--ac-ink-muted)] truncate mt-0.5">
-                          {g.region} · {g.category} · {g.targetFps} FPS / {g.targetHz} Hz
+                          {g.region} · {g.category} · {g.targetFps} FPS / {g.downscaleFactor ?? 1.0}x
                         </p>
                       </div>
                       <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)] shrink-0">
@@ -221,7 +381,7 @@ export function JuegosView() {
                 <div className="min-w-0">
                   <h2 className="font-display text-xl font-semibold">{selected.name}</h2>
                   <p className="font-mono-tabular text-xs text-[var(--ac-ink-muted)] mt-1 break-all">
-                    {selected.packageName} · {selected.region} · Objetivo {selected.targetFps} FPS / {selected.targetHz} Hz
+                    {selected.packageName} · {selected.region} · Objetivo {selected.targetFps} FPS / {selected.targetHz} Hz · Escala {selected.downscaleFactor ?? 1.0}x
                   </p>
                 </div>
                 {selected.isCustom && (
@@ -261,6 +421,41 @@ export function JuegosView() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Game Intervention + gfxinfo + DND */}
+              <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Game Intervention (`cmd game set`), frametimes (`dumpsys gfxinfo`) y sesión DND sin root:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyGameIntervention(selected, 90, 0.85)}
+                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
+                  >
+                    90 FPS · 0.85x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => inspectGfxFrametime(selected)}
+                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
+                  >
+                    Medir Jank (gfxinfo)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startSessionWithDnd(selected)}
+                    className="ac-btn-primary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
+                  >
+                    Sesión DND
+                  </button>
+                </div>
+                {selected.lastGfxReport && (
+                  <p className="text-xs font-mono-tabular text-[var(--ac-accent)]">
+                    {selected.lastGfxReport}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--ac-border)]">

@@ -161,7 +161,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                {t.healthTitle} · Atlas Core v2.8.0 · P-S-E-V-J
+                {t.healthTitle} · Atlas Core v2.9.0 · P-S-E-V-J
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-1 text-balance">
                 {health.score >= 88
@@ -236,6 +236,56 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           )}
         </div>
       </section>
+
+      {state.activeGameSession?.active && (
+        <section className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">
+              Sesión de juego activa: {state.activeGameSession.gameName}
+            </p>
+            <p className="text-xs text-[var(--ac-ink-muted)]">
+              Auto-reparación restaurará animación {state.activeGameSession.prevAnimationScale}x, DND y rendimiento fijo al terminar.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('juegos')}
+              className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
+            >
+              Ir a Juegos
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const snap = state.activeGameSession!;
+                executePsevj({
+                  action: `Auto-reparación post-partida (${snap.gameName})`,
+                  moduleId: 'atlas.games',
+                  command: `settings put global window_animation_scale ${snap.prevAnimationScale}`,
+                  risk: 'Seguro',
+                  requiresUid2000: true,
+                  beforeValue: state.settings.animationScale,
+                  afterValue: snap.prevAnimationScale,
+                  apply: (s) => ({
+                    ...s,
+                    activeGameSession: null,
+                    settings: {
+                      ...s.settings,
+                      animationScale: snap.prevAnimationScale,
+                      dndActive: snap.prevDndActive,
+                      fixedPerformance: snap.prevFixedPerformance,
+                    },
+                  }),
+                });
+              }}
+              className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] ac-focus"
+            >
+              Auto-reparar ahora
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* 4-column core hardware & DNS strip + Display/Anim strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">

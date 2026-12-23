@@ -87,7 +87,7 @@ class V27RealPhoneFixesTest {
 
     @Test
     fun parityMatrixV27IsPresentAndUsesCorrectGenesis() {
-        assertEquals("GENESIS_ATLAS_CORE_V2_8", AtlasDefaults.GENESIS_HASH)
+        assertEquals("GENESIS_ATLAS_CORE_V2_9", AtlasDefaults.GENESIS_HASH)
         assertTrue(AtlasDefaults.parityMatrixV28.size >= 7)
         assertTrue(AtlasDefaults.parityMatrixV28.all { it.phase == "v2.8 Honor/MagicOS" })
     }

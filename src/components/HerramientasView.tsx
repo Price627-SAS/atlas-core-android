@@ -71,6 +71,7 @@ export function HerramientasView() {
       afterValue: scale,
       apply: (s) => ({
         ...s,
+        activeProfileId: 'personalizado',
         preferredAnimationScale: scale,
         settings: { ...s.settings, animationScale: scale },
       }),
@@ -414,6 +415,199 @@ export function HerramientasView() {
                   <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
                     Nota honesta: Blur verifica WindowManager.isCrossWindowBlurEnabled (API 31+) y puede requerir root en OEMs; en Honor/HyperOS pkill SystemUI falla sin root y «Contraer cortina» es la alternativa segura.
                   </p>
+                </div>
+              </div>
+
+              {/* Optimización extrema sin root (verificable v2.9) */}
+              <div className="ac-surface p-6 space-y-4">
+                <div>
+                  <h2 className="font-display text-lg font-semibold">Optimización extrema sin root (verificable)</h2>
+                  <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                    Controles oficiales de Android 11–16 verificados vía AllowlistExecutor + P-S-E-V-J sin hacks placebo.
+                  </p>
+                </div>
+
+                {state.settings.lowPower && state.settings.fixedPerformance && (
+                  <p className="text-xs text-[var(--ac-warn)] font-medium">
+                    Anti-conflictos: Ahorro (low_power = 1) y Rendimiento fijo están activos al mismo tiempo; desactiva uno para evitar contención térmica/FPS.
+                  </p>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = state.settings.cachedFreezer === 'enabled' ? 'device_default' : 'enabled';
+                      executePsevj({
+                        action: `App Freezer → ${next}`,
+                        moduleId: 'atlas.system_actions',
+                        command: `settings put global cached_apps_freezer ${next}`,
+                        risk: 'Normal',
+                        requiresUid2000: true,
+                        keyPath: 'settings.cachedFreezer',
+                        beforeValue: state.settings.cachedFreezer,
+                        afterValue: next,
+                        apply: (s) => ({ ...s, settings: { ...s.settings, cachedFreezer: next } }),
+                      });
+                    }}
+                    className={`px-3 py-2.5 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[42px] ac-focus ${
+                      state.settings.cachedFreezer === 'enabled'
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                    }`}
+                  >
+                    {state.settings.cachedFreezer === 'enabled' ? 'Freezer: ON' : 'Freezer: Auto'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !state.settings.fixedPerformance;
+                      executePsevj({
+                        action: `Rendimiento fijo sostenido → ${next ? 'ON' : 'OFF'}`,
+                        moduleId: 'atlas.system_actions',
+                        command: `cmd power set-fixed-performance-mode-enabled ${next}`,
+                        risk: 'Avanzado',
+                        requiresUid2000: true,
+                        keyPath: 'settings.fixedPerformance',
+                        beforeValue: state.settings.fixedPerformance,
+                        afterValue: next,
+                        apply: (s) => ({
+                          ...s,
+                          settings: { ...s.settings, fixedPerformance: next, lowPower: next ? false : s.settings.lowPower },
+                        }),
+                      });
+                    }}
+                    className={`px-3 py-2.5 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[42px] ac-focus ${
+                      state.settings.fixedPerformance
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                    }`}
+                  >
+                    {state.settings.fixedPerformance ? 'Perf Fijo: ON' : 'Perf Fijo: OFF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !state.settings.lowPower;
+                      executePsevj({
+                        action: `Ahorro sistema (low_power) → ${next ? '1' : '0'}`,
+                        moduleId: 'atlas.system_actions',
+                        command: `settings put global low_power ${next ? '1' : '0'}`,
+                        risk: 'Normal',
+                        requiresUid2000: true,
+                        keyPath: 'settings.lowPower',
+                        beforeValue: state.settings.lowPower,
+                        afterValue: next,
+                        apply: (s) => ({
+                          ...s,
+                          settings: { ...s.settings, lowPower: next, fixedPerformance: next ? false : s.settings.fixedPerformance },
+                        }),
+                      });
+                    }}
+                    className={`px-3 py-2.5 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[42px] ac-focus ${
+                      state.settings.lowPower
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                    }`}
+                  >
+                    {state.settings.lowPower ? 'low_power: ON' : 'low_power: OFF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      executePsevj({
+                        action: 'Limpiar cachés temporales (pm trim-caches 256M)',
+                        moduleId: 'atlas.telemetry_touch_storage_suite',
+                        command: 'pm trim-caches 256M internal',
+                        risk: 'Seguro',
+                        requiresUid2000: true,
+                        reversible: false,
+                        apply: (s) => s,
+                      })
+                    }
+                    className="ac-btn-secondary px-3 py-2.5 text-xs font-medium min-h-[42px] ac-focus"
+                  >
+                    Trim Cachés 256M
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      executePsevj({
+                        action: 'Compilación global ART (bg-dexopt-job)',
+                        moduleId: 'atlas.system_actions',
+                        command: 'cmd package bg-dexopt-job',
+                        risk: 'Avanzado',
+                        requiresUid2000: true,
+                        reversible: false,
+                        apply: (s) => s,
+                      })
+                    }
+                    className="ac-btn-secondary px-3 py-2.5 text-xs font-medium min-h-[42px] ac-focus"
+                  >
+                    ART bg-dexopt
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = state.settings.wmSizeOverride ? null : '720x1600';
+                      executePsevj({
+                        action: next ? 'Resolución reversible wm size 720x1600' : 'Restablecer wm size reset',
+                        moduleId: 'atlas.system_actions',
+                        command: next ? `wm size ${next}` : 'wm size reset',
+                        risk: 'Normal',
+                        requiresUid2000: true,
+                        keyPath: 'settings.wmSizeOverride',
+                        beforeValue: state.settings.wmSizeOverride,
+                        afterValue: next,
+                        apply: (s) => ({ ...s, settings: { ...s.settings, wmSizeOverride: next } }),
+                      });
+                    }}
+                    className="ac-btn-secondary px-3 py-2.5 text-xs font-medium min-h-[42px] ac-focus"
+                  >
+                    {state.settings.wmSizeOverride ? 'wm size Reset' : 'wm 720p'}
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-[var(--ac-ink-muted)]">
+                    Modo Banco / Emergencia: restablece escalas 1.0x, quita Perf Fijo/wm size/DND y conserva DNS privado protegido.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      executePsevj({
+                        action: 'Activar Modo Banco / Emergencia',
+                        moduleId: 'atlas.system_actions',
+                        command: 'atlas profile apply equilibrado',
+                        risk: 'Seguro',
+                        requiresUid2000: false,
+                        keyPath: 'settings.animationScale',
+                        beforeValue: state.settings.animationScale,
+                        afterValue: '1.0',
+                        apply: (s) => ({
+                          ...s,
+                          activeProfileId: 'equilibrado',
+                          preferredAnimationScale: '1.0',
+                          activeGameSession: null,
+                          settings: {
+                            ...s.settings,
+                            animationScale: '1.0',
+                            fixedPerformance: false,
+                            dndActive: false,
+                            wmSizeOverride: null,
+                          },
+                        }),
+                      })
+                    }
+                    className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] whitespace-nowrap ac-focus"
+                  >
+                    Modo Banco / Emergencia
+                  </button>
                 </div>
               </div>
             </div>

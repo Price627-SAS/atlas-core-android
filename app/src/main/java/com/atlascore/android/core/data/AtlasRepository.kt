@@ -43,11 +43,11 @@ class AtlasRepository(private val context: Context) {
         )
         return when {
             migrated.schemaVersion < 26 -> migrated.copy(
-                schemaVersion = 28,
+                schemaVersion = 29,
                 themePreset = com.atlascore.android.core.model.ThemePreset.CARBON,
                 darkModeOverride = true
             )
-            migrated.schemaVersion < 28 -> migrated.copy(schemaVersion = 28)
+            migrated.schemaVersion < 29 -> migrated.copy(schemaVersion = 29)
             else -> migrated
         }
     }

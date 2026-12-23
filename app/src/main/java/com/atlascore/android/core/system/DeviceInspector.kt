@@ -148,6 +148,18 @@ class DeviceInspector(private val context: Context) {
         val screenTimeout = runCatching {
             Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT)
         }.getOrNull()
+        val cachedFreezer = runCatching {
+            Settings.Global.getString(resolver, "cached_apps_freezer")
+        }.getOrNull()
+        val lowPower = runCatching {
+            Settings.Global.getInt(resolver, "low_power") == 1
+        }.getOrNull()
+        val adaptiveBattery = runCatching {
+            Settings.Global.getInt(resolver, "adaptive_battery_management_enabled") == 1
+        }.getOrNull()
+        val zenMode = runCatching {
+            Settings.Global.getInt(resolver, "zen_mode")
+        }.getOrNull()
 
         var densityDpi = 0
         var refreshRateHz = 60f
@@ -214,7 +226,11 @@ class DeviceInspector(private val context: Context) {
             vpnActive = vpnActive,
             privilegeMode = privilegeMode,
             shizukuInstalled = shizukuInstalled,
-            axManagerInstalled = axManagerInstalled
+            axManagerInstalled = axManagerInstalled,
+            cachedAppsFreezer = cachedFreezer,
+            lowPowerEnabled = lowPower,
+            adaptiveBatteryEnabled = adaptiveBattery,
+            dndZenMode = zenMode
         )
         return InspectionResult(snapshot = snapshot, warnings = warnings)
     }
@@ -260,7 +276,9 @@ class DeviceInspector(private val context: Context) {
                 .mapNotNull { info ->
                     val appInfo = info.applicationInfo ?: return@mapNotNull null
                     val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    val isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME
+                    @Suppress("DEPRECATION")
+                    val legacyGame = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                    val isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME || legacyGame
                     val requested = info.requestedPermissions?.toSet() ?: emptySet()
                     val dangerousCount = requested.count { it in dangerousPerms }
                     val hasBoot = Manifest.permission.RECEIVE_BOOT_COMPLETED in requested
@@ -285,8 +303,12 @@ class DeviceInspector(private val context: Context) {
         return runCatching { Settings.Global.getFloat(resolver, key, fallback) }.getOrDefault(fallback)
     }
 
-    fun getInstalledPackagesSet(): Set<String> {
-        return runCatching {
+    suspend fun getInstalledPackagesSet(
+        shizukuBridge: ShizukuBridge? = null,
+        shizukuStatus: ShizukuStatus? = null
+    ): Set<String> {
+        val result = linkedSetOf<String>()
+        runCatching {
             val pm = context.packageManager
             val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
@@ -294,8 +316,31 @@ class DeviceInspector(private val context: Context) {
                 @Suppress("DEPRECATION")
                 pm.getInstalledPackages(0)
             }
-            packages.map { it.packageName }.toSet()
-        }.getOrDefault(emptySet())
+            packages.forEach { result += it.packageName }
+
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            }
+            activities.mapNotNull { it.activityInfo?.packageName }.forEach { result += it }
+        }
+        if (shizukuBridge != null && shizukuStatus?.binderAlive == true && shizukuStatus.permissionGranted) {
+            runCatching {
+                val res = shizukuBridge.executeValidatedCommand(listOf("pm", "list", "packages"))
+                if (res.exitCode == 0) {
+                    res.stdout.lineSequence()
+                        .map { it.trim() }
+                        .filter { it.startsWith("package:") }
+                        .map { it.removePrefix("package:").trim() }
+                        .filter { it.isNotEmpty() }
+                        .forEach { result += it }
+                }
+            }
+        }
+        return result
     }
 
     fun isPackageInstalled(pkg: String): Boolean {
@@ -308,5 +353,19 @@ class DeviceInspector(private val context: Context) {
             }
             true
         }.getOrDefault(false)
+    }
+
+    suspend fun isPackageInstalledViaPmOrShizuku(pkg: String, shizukuBridge: ShizukuBridge? = null): Boolean {
+        if (isPackageInstalled(pkg)) return true
+        if (shizukuBridge != null) {
+            val st = shizukuBridge.queryStatus()
+            if (st.binderAlive && st.permissionGranted) {
+                val res = shizukuBridge.executeValidatedCommand(listOf("pm", "list", "packages", "-3"))
+                if (res.exitCode == 0 && res.stdout.lineSequence().any { it.trim() == "package:$pkg" }) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
