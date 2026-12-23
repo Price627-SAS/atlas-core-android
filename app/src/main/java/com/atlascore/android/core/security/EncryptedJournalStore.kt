@@ -72,9 +72,11 @@ class EncryptedJournalStore(
             }
         }
 
-    override suspend fun saveListAtomic(entries: List<JournalEntry>) = withContext(Dispatchers.IO) {
-        ioMutex.withLock {
-            runCatching { atomicWrite(json.encodeToString(entries)) }
+    override suspend fun saveListAtomic(entries: List<JournalEntry>) {
+        withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                runCatching { atomicWrite(json.encodeToString(entries)) }
+            }
         }
     }
 

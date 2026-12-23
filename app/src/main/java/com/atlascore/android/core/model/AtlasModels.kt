@@ -782,6 +782,7 @@ object AtlasDefaults {
     )
 
     val parityMatrixV291 = listOf(
+        ParityRow("v2.9.4 Fix CI #14", "EncryptedJournalStore.saveListAtomic alineado a retorno Unit (bloque explícito con Dispatchers.IO + Mutex + atomicWrite)", "Diario", "1:1 Exacto", "Real (override verificado)", "Pendiente validar"),
         ParityRow("v2.9.3 Fix CI #13", "Tipos reales JournalRepository (core.data) y GameMode (core.model) usados por producción y tests + V293JournalAndGameModeTest", "Diario / Juegos", "1:1 Exacto", "Real (Producción + JUnit)", "Pendiente validar"),
         ParityRow("v2.9.2 Fix Diario (CI #12)", "clearAll real en EncryptedJournalStore (Mutex) y AtlasViewModel + alias clearEntriesOnly / clearJournalOnly", "Diario", "1:1 Exacto", "Real (clearAll + clearEntriesOnly)", "Pendiente validar"),
         ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)", "Diario", "1:1 Exacto", "Real (clearAll)", "Pendiente validar"),

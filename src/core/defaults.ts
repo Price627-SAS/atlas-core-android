@@ -343,6 +343,7 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v2.9.4 Fix CI #14', item: 'EncryptedJournalStore.saveListAtomic alineado a retorno Unit (bloque explícito con Dispatchers.IO + Mutex + atomicWrite)', where: 'Diario', web: '1:1 Exacto', android: 'Real (override verificado)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.3 Fix CI #13', item: 'Tipos reales JournalRepository (core.data) y GameMode (core.model) usados por producción y tests + V293JournalAndGameModeTest', where: 'Diario / Juegos', web: '1:1 Exacto', android: 'Real (Producción + JUnit)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.2 Fix Diario (CI #12)', item: 'clearAll real en EncryptedJournalStore (Mutex) y AtlasViewModel + alias clearEntriesOnly / clearJournalOnly', where: 'Diario', web: '1:1 Exacto', android: 'Real (clearAll + clearEntriesOnly)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.1 Diario y Diagnóstico', item: 'Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)', where: 'Diario', web: '1:1 Exacto', android: 'Real (clearAll)', realPhone: 'Pendiente validar' },
@@ -372,6 +373,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.9.4', code: 2904, date: '2026-12-23', sha256: 'e29d9c6f...2904', notes: 'Corrección de compilación CI #14 (EncryptedJournalStore.saveListAtomic retorno incompatible): cambiado de cuerpo de expresión (= withContext { runCatching { ... } } que infería Result<Unit>) a bloque explícito { ... } con retorno Unit exacto coincidiendo con JournalRepository, conservando Dispatchers.IO, Mutex y escritura atómica.' },
   { channel: 'Beta' as const, version: '2.9.3', code: 2903, date: '2026-12-23', sha256: 'd29c8b5e...2903', notes: 'Corrección de compilación CI #13 (JournalClearingAndGameModeTest.kt: JournalRepository y GameMode): creados como tipos reales de producción JournalRepository (core.data, implementado por EncryptedJournalStore y consumido por AtlasViewModel) y GameMode (core.model, usado por GameEntry, EffectVerifier, AtlasViewModel y JuegosScreen), con suite JVM V293JournalAndGameModeTest cubriendo clearAll y modos de juego numéricos.' },
   { channel: 'Beta' as const, version: '2.9.2', code: 2902, date: '2026-12-23', sha256: 'c29b7a4d...2902', notes: 'Corrección de compilación CI #12 (JournalScreen.kt Unresolved reference clearAll): implementado clearAll real y protegido con Mutex en EncryptedJournalStore y en AtlasViewModel (con actualización real del estado y preservación de snapshots, ajustes, claves Keystore y sesión activa), manteniendo alias clearEntriesOnly / clearJournalOnly y paridad 1:1 en espejo web.' },
   { channel: 'Beta' as const, version: '2.9.1', code: 2901, date: '2026-12-23', sha256: 'f14a8c21...9e02', notes: 'Diario y Diagnóstico: botón «Limpiar diario» con confirmación y exportar antes (solo borra registros, nunca snapshots/ajustes/claves/sesión activa); botón «Prueba / Diagnóstico» seguro con antes/después, resultado real, causa exacta y reporte redactado sin tocar DNS/perfil ni ejecutar Riesgo sin confirmar. Correcciones del video v2.9: Game Intervention --mode numérico (1/2/3), ART bg-dexopt timeout 90 s, protección DNS privado, temas claros realmente claros/Auto, Hz LTPO honesto, SystemUI alternativa sin root, Auditoría Standby antes/después y listas en lenguaje simple.' },
@@ -454,7 +456,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v2.9.3',
+        model: 'Atlas Neural Core v2.9.4',
       },
     ],
     aiWeights: {
