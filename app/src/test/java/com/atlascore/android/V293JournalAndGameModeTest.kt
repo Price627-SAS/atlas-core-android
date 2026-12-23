@@ -131,14 +131,14 @@ class V293JournalAndGameModeTest {
         val executor = AllowlistExecutor()
         val ok = executor.validate(
             command = "cmd game set --mode ${GameMode.PERFORMANCE.numericString} --fps 90 --downscale 0.85 com.tencent.ig",
-            rules = AtlasDefaults.factoryAllowlist,
+            allowlist = AtlasDefaults.factoryAllowlist,
             blacklist = AtlasDefaults.factoryBlacklist
         )
         assertTrue(ok.allowed)
 
         val blocked = executor.validate(
             command = "cmd game set --mode ${GameMode.PERFORMANCE.cliValue} --fps 90 --downscale 0.85 com.tencent.ig",
-            rules = AtlasDefaults.factoryAllowlist,
+            allowlist = AtlasDefaults.factoryAllowlist,
             blacklist = AtlasDefaults.factoryBlacklist
         )
         assertFalse(blocked.allowed)

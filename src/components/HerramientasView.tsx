@@ -427,7 +427,7 @@ export function HerramientasView() {
                 </div>
               </div>
 
-              {/* Optimización extrema sin root (verificable v2.9.4) */}
+              {/* Optimización extrema sin root (verificable v2.9.5) */}
               <div className="ac-surface p-6 space-y-4">
                 <div>
                   <h2 className="font-display text-lg font-semibold">Optimización extrema sin root (verificable)</h2>

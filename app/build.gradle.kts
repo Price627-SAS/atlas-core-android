@@ -13,8 +13,8 @@ android {
         applicationId = "com.atlascore.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2904
-        versionName = "2.9.4"
+        versionCode = 2905
+        versionName = "2.9.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

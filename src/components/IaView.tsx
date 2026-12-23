@@ -105,14 +105,14 @@ export function IaView() {
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Neural Core v2.9.4' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Neural Core v2.9.5' },
       ],
     }));
     setChatInput('');
   };
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v2.9.4 (com.atlascore.android)
+    const raw = `App: Atlas Core v2.9.5 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 WriteSecureSettings: ${state.hasWriteSecureSettings}
 ThermalC: ${state.telemetry.tempC} (${thermal})

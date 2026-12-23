@@ -38,23 +38,30 @@ class V29RealDeviceFixesTest {
 
         assertTrue(
             executor.validate(
-                "cmd game set --mode performance --fps 90 --downscale 0.85 com.activision.callofduty.shooter",
-                al,
-                bl
+                command = "cmd game set --mode 2 --fps 90 --downscale 0.85 com.activision.callofduty.shooter",
+                allowlist = al,
+                blacklist = bl
             ).allowed
         )
         assertFalse(
             executor.validate(
-                "cmd game set --mode performance --fps 240 --downscale 0.85 com.activision.callofduty.shooter",
-                al,
-                bl
+                command = "cmd game set --mode performance --fps 90 --downscale 0.85 com.activision.callofduty.shooter",
+                allowlist = al,
+                blacklist = bl
             ).allowed
         )
         assertFalse(
             executor.validate(
-                "cmd game set --mode performance --fps 90 com.android.systemui",
-                al,
-                bl
+                command = "cmd game set --mode 2 --fps 240 --downscale 0.85 com.activision.callofduty.shooter",
+                allowlist = al,
+                blacklist = bl
+            ).allowed
+        )
+        assertFalse(
+            executor.validate(
+                command = "cmd game set --mode 2 --fps 90 com.android.systemui",
+                allowlist = al,
+                blacklist = bl
             ).allowed
         )
 

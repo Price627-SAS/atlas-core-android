@@ -21,7 +21,7 @@ class V291DiarioDiagnosticoTest {
     fun `cmd game set rejects text performance mode and accepts numeric 2`() {
         val textMode = executor.validate(
             command = "cmd game set --mode performance --fps 90 --downscale 0.85 com.tencent.ig",
-            rules = AtlasDefaults.factoryAllowlist,
+            allowlist = AtlasDefaults.factoryAllowlist,
             blacklist = AtlasDefaults.factoryBlacklist
         )
         assertFalse("Text mode must be rejected to prevent NumberFormatException", textMode.allowed)
@@ -29,7 +29,7 @@ class V291DiarioDiagnosticoTest {
 
         val numericMode = executor.validate(
             command = "cmd game set --mode 2 --fps 90 --downscale 0.85 com.tencent.ig",
-            rules = AtlasDefaults.factoryAllowlist,
+            allowlist = AtlasDefaults.factoryAllowlist,
             blacklist = AtlasDefaults.factoryBlacklist
         )
         assertTrue("Numeric mode 2 must pass allowlist", numericMode.allowed)
