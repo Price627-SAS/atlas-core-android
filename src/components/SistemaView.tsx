@@ -1,18 +1,19 @@
 import React, { useState } from 'react';
-import { Copy, Download, Languages, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
+import { Copy, Download, Languages, QrCode, RotateCcw, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
+import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
-import { CustomTheme, RadiusPreset, ThemeConfig, UpdateChannel } from '../types/atlas';
+import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
 export function SistemaView() {
-  const { state, setState, resetState, pushToast } = useAtlas();
-  const [tab, setTab] = useState<'temas' | 'idioma' | 'respaldo' | 'roadmap'>('temas');
+  const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
+  const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'roadmap'>('temas');
 
-  // Custom theme draft
+  // Custom theme draft & QR payload
   const [customThemeName, setCustomThemeName] = useState('Mi tema Atlas');
+  const [qrPayload, setQrPayload] = useState('');
 
   // Translator
   const [srcText, setSrcText] = useState('Todo listo: reversión automática y DNS privado protegido.');
@@ -25,8 +26,14 @@ export function SistemaView() {
   const [restorePreview, setRestorePreview] = useState<{ rawBundle: unknown; parsedPreview: string; integrityOk: boolean } | null>(null);
   const [restoreCandidate, setRestoreCandidate] = useState<Record<string, unknown> | null>(null);
 
+  const adbWssCommand = 'adb shell pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS';
+
   const applyThemePreset = (t: ThemeConfig) => {
-    setState((prev) => ({ ...prev, theme: { ...t, blurPx: prev.theme.blurPx, radius: prev.theme.radius, fontScale: prev.theme.fontScale } }));
+    setState((prev) => ({
+      ...prev,
+      darkModePreference: t.id === 'material-you' ? prev.darkModePreference : t.isDark ? 'dark' : 'light',
+      theme: { ...t, blurPx: prev.theme.blurPx, radius: prev.theme.radius, fontScale: prev.theme.fontScale },
+    }));
   };
 
   const handleSaveCustomTheme = () => {
@@ -40,6 +47,47 @@ export function SistemaView() {
     };
     setState((prev) => ({ ...prev, customThemes: [saved, ...prev.customThemes] }));
     pushToast(`Tema «${name}» guardado con miniatura.`, 'ok');
+  };
+
+  const handleGenerateQrPayload = () => {
+    const t = state.theme;
+    const mode = state.darkModePreference;
+    const payload = `atlascore-theme://v1/${t.id}|${t.seedColor}|${mode}|${t.fontScale.toFixed(2)}|${t.radius}`;
+    setQrPayload(payload);
+    pushToast('Payload QR generado (compatible 1:1 con el APK).', 'ok');
+  };
+
+  const handleImportQrPayload = () => {
+    const raw = qrPayload.trim();
+    if (!raw.startsWith('atlascore-theme://v1/')) {
+      pushToast('Formato inválido: debe iniciar con atlascore-theme://v1/', 'warn');
+      return;
+    }
+    const parts = raw.replace('atlascore-theme://v1/', '').split('|');
+    if (parts.length < 4) {
+      pushToast('Payload QR incompleto.', 'warn');
+      return;
+    }
+    const [presetId, seedHex, modeRaw, fontRaw, radiusRaw] = parts;
+    const matched = THEME_PRESETS.find((p) => p.id === presetId) ?? THEME_PRESETS[0];
+    const nextPref: DarkModePreference =
+      modeRaw === 'light' || modeRaw === 'dark' || modeRaw === 'auto' ? modeRaw : 'dark';
+    const nextFont = Math.max(0.85, Math.min(1.3, Number(fontRaw) || 1));
+    const nextRadius: RadiusPreset =
+      radiusRaw === 'compact' || radiusRaw === 'medium' || radiusRaw === 'expressive'
+        ? radiusRaw
+        : matched.radius;
+    setState((prev) => ({
+      ...prev,
+      darkModePreference: nextPref,
+      theme: {
+        ...matched,
+        seedColor: /^#[0-9A-Fa-f]{6}$/.test(seedHex) ? seedHex : matched.seedColor,
+        fontScale: nextFont,
+        radius: nextRadius,
+      },
+    }));
+    pushToast(`Tema QR importado: ${matched.name} (${nextPref}).`, 'ok');
   };
 
   const handleExportTheme = () => {
@@ -81,7 +129,10 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
+        version: '2.8.0',
         locale: state.locale,
+        uxMode: state.uxMode,
+        darkModePreference: state.darkModePreference,
         theme: state.theme,
         customThemes: state.customThemes,
         profiles: state.profiles,
@@ -123,7 +174,6 @@ export function SistemaView() {
           integrityOk: res.integrityOk,
         });
       } else {
-        // Legacy backup assistant migration
         setRestoreCandidate(parsed);
         setRestorePreview({
           rawBundle: parsed,
@@ -147,13 +197,14 @@ export function SistemaView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Temas dinámicos, idiomas, respaldos AES-256-GCM, actualizaciones, paridad v2.2 y créditos.
+            9 temas (4 oscuros + 4 claros + Material You), QR, Auto tema, permisos WSS/AxManager, respaldos AES-256-GCM y paridad v2.8.0.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'temas', label: 'Temas' },
+            { id: 'temas', label: 'Temas y QR' },
+            { id: 'permisos', label: 'Permisos y Compat' },
             { id: 'idioma', label: 'Idiomas' },
             { id: 'respaldo', label: 'Respaldo' },
             { id: 'roadmap', label: 'Paridad y créditos' },
@@ -174,7 +225,64 @@ export function SistemaView() {
 
       {tab === 'temas' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+          {/* Auto/Día/Noche + Principiante/Avanzado */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold">Auto tema (Día / Noche)</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Auto sigue el sistema o cambia a oscuro entre 19:00 y 06:59.
+                </p>
+              </div>
+              <div className="flex gap-1 p-1 ac-surface-muted">
+                {([
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'light', label: 'Día' },
+                  { id: 'dark', label: 'Noche' },
+                ] as { id: DarkModePreference; label: string }[]).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setState((prev) => ({ ...prev, darkModePreference: m.id }))}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[36px] ac-focus ${
+                      state.darkModePreference === m.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold">Modo de interfaz</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Principiante prioriza seguridad guiada; Avanzado expone detalle técnico.
+                </p>
+              </div>
+              <div className="flex gap-1 p-1 ac-surface-muted">
+                {([
+                  { id: 'principiante', label: 'Principiante' },
+                  { id: 'avanzado', label: 'Avanzado' },
+                ] as { id: UxMode; label: string }[]).map((ux) => (
+                  <button
+                    key={ux.id}
+                    type="button"
+                    onClick={() => setState((prev) => ({ ...prev, uxMode: ux.id }))}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[36px] ac-focus ${
+                      state.uxMode === ux.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+                    }`}
+                  >
+                    {ux.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 9 Theme Presets (4 dark + 4 light + Material You) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {THEME_PRESETS.map((preset) => {
               const active = state.theme.id === preset.id;
               return (
@@ -187,10 +295,13 @@ export function SistemaView() {
                   }`}
                 >
                   <div
-                    className="h-10 rounded-lg border border-black/10 flex items-end p-1.5"
-                    style={{ backgroundColor: preset.isDark ? '#111518' : '#F4F6F5' }}
+                    className="h-10 rounded-lg border border-black/10 flex items-end justify-between p-1.5"
+                    style={{ backgroundColor: preset.isDark ? '#0E1113' : '#F4F7F6' }}
                   >
                     <span className="h-3 w-8 rounded-full" style={{ backgroundColor: preset.seedColor }} />
+                    <span className="text-[10px] font-mono-tabular" style={{ color: preset.isDark ? '#9BA6AE' : '#52625D' }}>
+                      {preset.isDark ? 'Oscuro' : 'Claro'}
+                    </span>
                   </div>
                   <p className="text-xs font-medium mt-2 leading-tight truncate">{preset.name}</p>
                 </button>
@@ -200,10 +311,10 @@ export function SistemaView() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-7 ac-surface p-6 space-y-5">
-              <h2 className="font-display text-lg font-semibold">Ajuste fino en vivo</h2>
+              <h2 className="font-display text-lg font-semibold">Ajuste fino en vivo y QR</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Color de acento / semilla Material You</label>
+                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Color semilla Material You</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -211,7 +322,7 @@ export function SistemaView() {
                       onChange={(e) =>
                         setState((prev) => ({
                           ...prev,
-                          theme: { ...prev.theme, seedColor: e.target.value },
+                          theme: { ...prev.theme, id: 'material-you', seedColor: e.target.value },
                         }))
                       }
                       className="h-10 w-14 rounded border border-[var(--ac-border)] bg-transparent cursor-pointer"
@@ -268,13 +379,13 @@ export function SistemaView() {
 
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-[var(--ac-ink-muted)]">Escala tipográfica</span>
+                    <span className="text-[var(--ac-ink-muted)]">Escala tipográfica (0.85x–1.30x)</span>
                     <span className="font-mono-tabular">{state.theme.fontScale.toFixed(2)}x</span>
                   </div>
                   <input
                     type="range"
-                    min={0.9}
-                    max={1.15}
+                    min={0.85}
+                    max={1.30}
                     step={0.05}
                     value={state.theme.fontScale}
                     onChange={(e) =>
@@ -310,8 +421,39 @@ export function SistemaView() {
                   className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Exportar JSON
+                  JSON
                 </button>
+              </div>
+
+              {/* QR payload 1:1 with AtlasViewModel */}
+              <div className="pt-4 border-t border-[var(--ac-border)] space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[var(--ac-accent)]" />
+                  <p className="text-xs font-semibold">Compartir tema vía QR (`atlascore-theme://v1/`)</p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={qrPayload}
+                    onChange={(e) => setQrPayload(e.target.value)}
+                    placeholder="atlascore-theme://v1/carbon|#34BFA4|dark|1.00|expressive"
+                    className="flex-1 px-3 py-2 text-xs font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateQrPayload}
+                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+                  >
+                    Generar QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleImportQrPayload}
+                    className="ac-btn-primary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+                  >
+                    Importar QR
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -319,7 +461,7 @@ export function SistemaView() {
               <h2 className="font-display text-lg font-semibold">Mis temas guardados ({state.customThemes.length})</h2>
               {state.customThemes.length === 0 ? (
                 <p className="text-xs text-[var(--ac-ink-muted)] py-4">
-                  Guarda tu combinación de acento, blur y radio en un toque.
+                  Guarda tu combinación de acento, blur y radio en un toque o impórtala por QR desde el APK.
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--ac-border)]">
@@ -379,6 +521,82 @@ export function SistemaView() {
         </div>
       )}
 
+      {tab === 'permisos' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="ac-surface p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
+              <h2 className="font-display text-lg font-semibold">WRITE_SECURE_SETTINGS y AxManager</h2>
+            </div>
+            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+              Conceder `WRITE_SECURE_SETTINGS` permite que `Settings.Global` y `Settings.Secure` funcionen incluso si reinicias el teléfono y Shizuku aún no se ha reactivado.
+            </p>
+            <div className="ac-surface-muted p-3.5 space-y-1 text-xs">
+              <p>
+                Estado WRITE_SECURE_SETTINGS:{' '}
+                <strong className={state.hasWriteSecureSettings ? 'text-[var(--ac-ok)]' : 'text-[var(--ac-warn)]'}>
+                  {state.hasWriteSecureSettings ? 'Concedido' : 'Pendiente'}
+                </strong>
+              </p>
+              <p>
+                AxManager:{' '}
+                <strong className="text-[var(--ac-ink-muted)]">
+                  {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
+                </strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  executePsevj({
+                    action: 'Conceder WRITE_SECURE_SETTINGS vía Shizuku',
+                    moduleId: 'atlas.privileges',
+                    command: 'pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS',
+                    risk: 'Normal',
+                    requiresUid2000: true,
+                    reversible: false,
+                    beforeValue: state.hasWriteSecureSettings,
+                    afterValue: true,
+                    apply: (s) => ({ ...s, hasWriteSecureSettings: true }),
+                  })
+                }
+                className="ac-btn-primary px-4 py-2 text-xs font-medium min-h-[40px] ac-focus"
+              >
+                Conceder con Shizuku (1 toque)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(adbWssCommand);
+                  pushToast('Comando ADB copiado al portapapeles.', 'ok');
+                }}
+                className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Copiar ADB
+              </button>
+            </div>
+            <pre className="p-3 ac-surface-muted font-mono-tabular text-[11px] overflow-x-auto">{adbWssCommand}</pre>
+          </div>
+
+          <div className="ac-surface p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold">Compatibilidad universal (API 29–36 / OEM)</h2>
+            <p className="text-xs text-[var(--ac-ink-muted)]">
+              APK compatible con arm64-v8a / armeabi-v7a / x86_64 y Android 10–16. Lectura honesta por fabricante:
+            </p>
+            <ul className="divide-y divide-[var(--ac-border)] text-xs">
+              {OEM_COMPAT_MATRIX.map((row) => (
+                <li key={row.oem} className="py-2.5 space-y-0.5">
+                  <p className="font-semibold">{row.oem}</p>
+                  <p className="text-[var(--ac-ink-muted)] leading-snug">{row.note}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {tab === 'idioma' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="ac-surface p-6 space-y-4">
@@ -403,7 +621,7 @@ export function SistemaView() {
               ))}
             </div>
             <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-              Soporte preparado para escala de fuente, TalkBack, navegación RTL y pantallas plegables/tablet.
+              Soporte preparado para escala de fuente (0.85x–1.30x), TalkBack, navegación RTL y pantallas plegables/tablet.
             </p>
           </div>
 
@@ -538,16 +756,17 @@ export function SistemaView() {
       {tab === 'roadmap' && (
         <div className="space-y-6">
           <div className="ac-surface p-6 space-y-3">
-            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK (v2.2)</h2>
+            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK / Teléfono real (v2.8.0)</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
                     <th className="py-2.5 px-3 font-medium">Fase</th>
                     <th className="py-2.5 px-3 font-medium">Función</th>
-                    <th className="py-2.5 px-3 font-medium">Dónde se ve</th>
-                    <th className="py-2.5 px-3 font-medium">Web preview</th>
-                    <th className="py-2.5 px-3 font-medium">APK real</th>
+                    <th className="py-2.5 px-3 font-medium">Dónde</th>
+                    <th className="py-2.5 px-3 font-medium">Web</th>
+                    <th className="py-2.5 px-3 font-medium">APK</th>
+                    <th className="py-2.5 px-3 font-medium">Teléfono real</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--ac-border)]">
@@ -557,6 +776,7 @@ export function SistemaView() {
                       <td className="py-2.5 px-3 font-medium">{row.item}</td>
                       <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.where}</td>
                       <td className="py-2.5 px-3 whitespace-nowrap">{row.web}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{row.android}</td>
                       <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.realPhone}</td>
                     </tr>
                   ))}
@@ -572,7 +792,7 @@ export function SistemaView() {
                 {OSS_SBOM.map((item) => (
                   <li key={item.name} className="py-2 flex items-center justify-between gap-2">
                     <span className="font-medium">
-                      {item.name} <span className="font-mono-tabular text-[var(--ac-ink-muted)]">v{item.version}</span>
+                      {item.name} <span className="font-mono-tabular text-[var(--ac-ink-muted)]">{item.version}</span>
                     </span>
                     <span className="text-[var(--ac-ink-muted)]">{item.license}</span>
                   </li>
@@ -583,7 +803,7 @@ export function SistemaView() {
             <div className="ac-surface p-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <h2 className="font-display text-lg font-semibold">Créditos oficiales</h2>
-                <p className="text-sm font-medium">Atlas Core · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
+                <p className="text-sm font-medium">Atlas Core v2.8.0 · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
                   Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
                   «Tu equipo, en su mejor punto.»

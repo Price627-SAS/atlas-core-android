@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   AtlasState,
+  DarkModePreference,
   JournalEntry,
   JournalStatus,
   JournalStepTrace,
@@ -8,11 +9,12 @@ import {
   ThemeConfig,
   ToolSettings,
 } from '../types/atlas';
-import { createInitialState } from './defaults';
-import { encryptJournalEntry, sha256Hex } from './crypto';
+import { createInitialState, resolveTodoListoTarget } from './defaults';
+import { encryptJournalEntry, GENESIS_HASH, sha256Hex } from './crypto';
 import { getThermalZone, validateAllowlistCommand } from './allowlist';
 
-const STORAGE_KEY = 'atlas_core_state_v2_2';
+const STORAGE_KEY = 'atlas_core_state_v2_8';
+const LEGACY_STORAGE_KEY = 'atlas_core_state_v2_2';
 
 export interface PsevjParams {
   action: string;
@@ -27,6 +29,7 @@ export interface PsevjParams {
   keyPath?: string;
   beforeValue?: unknown;
   afterValue?: unknown;
+  diagnosticDetail?: string;
   snapshotLabel?: string;
   apply: (state: AtlasState) => AtlasState;
 }
@@ -87,19 +90,53 @@ function luminance(hex: string): number {
   return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
 }
 
-function applyThemeToDocument(theme: ThemeConfig) {
-  const root = document.documentElement;
-  const isDark = theme.isDark || theme.id === 'carbon' || theme.id === 'amoled';
+/**
+ * Mirrors ThemeResolver.kt: Auto uses prefers-color-scheme OR night window (19:00–06:59).
+ */
+export function resolveUseDark(pref: DarkModePreference): boolean {
+  if (pref === 'dark') return true;
+  if (pref === 'light') return false;
+  const sysDark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const hour = new Date().getHours();
+  return sysDark || hour >= 19 || hour < 7;
+}
 
-  if (isDark) {
+function resolveDataThemeAttr(themeId: ThemeConfig['id'], useDark: boolean): string {
+  switch (themeId) {
+    case 'carbon':
+      return useDark ? 'carbon' : 'sinfonia';
+    case 'amoled':
+      return useDark ? 'amoled' : 'claro';
+    case 'bosque':
+      return useDark ? 'bosque' : 'sinfonia';
+    case 'grafito':
+      return useDark ? 'grafito' : 'lab';
+    case 'sinfonia':
+      return useDark ? 'carbon' : 'sinfonia';
+    case 'claro':
+      return useDark ? 'grafito' : 'claro';
+    case 'lab':
+      return useDark ? 'carbon' : 'lab';
+    case 'candy':
+      return useDark ? 'carbon' : 'candy';
+    default:
+      return useDark ? 'carbon' : 'sinfonia';
+  }
+}
+
+function applyThemeToDocument(theme: ThemeConfig, pref: DarkModePreference) {
+  const root = document.documentElement;
+  const useDark = resolveUseDark(pref);
+
+  if (useDark) {
     root.classList.add('dark');
   } else {
     root.classList.remove('dark');
   }
 
-  root.setAttribute('data-theme', theme.id === 'custom' || theme.id === 'material-you' ? (isDark ? 'carbon' : 'sinfonia') : theme.id);
+  const resolvedTheme = resolveDataThemeAttr(theme.id, useDark);
+  root.setAttribute('data-theme', resolvedTheme);
 
-  // Radius mapping
   const rad =
     theme.radius === 'compact'
       ? { sm: '6px', md: '10px', lg: '14px' }
@@ -113,17 +150,16 @@ function applyThemeToDocument(theme: ThemeConfig) {
   root.style.setProperty('--ac-blur', `${theme.blurPx}px`);
   root.style.setProperty('--ac-scale', String(theme.fontScale));
 
-  // Clear inline dynamic overrides first so preset CSS rules apply cleanly
   const dynamicProps = ['--ac-bg', '--ac-surface', '--ac-surface-2', '--ac-accent', '--ac-accent-hover', '--ac-accent-soft', '--ac-accent-ink'];
   if (theme.id === 'material-you' || theme.id === 'custom') {
-    const seed = theme.seedColor || '#6750A4';
+    const seed = theme.seedColor || (useDark ? '#34BFA4' : '#0E6B59');
     const { r, g, b } = hexToRgb(seed);
     const accentInk = luminance(seed) > 0.42 ? '#0B1210' : '#FFFFFF';
     root.style.setProperty('--ac-accent', seed);
-    root.style.setProperty('--ac-accent-hover', isDark ? mixHex(seed, '#FFFFFF', 0.85) : mixHex(seed, '#000000', 0.84));
-    root.style.setProperty('--ac-accent-soft', `rgba(${r}, ${g}, ${b}, ${isDark ? 0.18 : 0.12})`);
+    root.style.setProperty('--ac-accent-hover', useDark ? mixHex(seed, '#FFFFFF', 0.85) : mixHex(seed, '#000000', 0.84));
+    root.style.setProperty('--ac-accent-soft', `rgba(${r}, ${g}, ${b}, ${useDark ? 0.18 : 0.12})`);
     root.style.setProperty('--ac-accent-ink', accentInk);
-    if (isDark) {
+    if (useDark) {
       root.style.setProperty('--ac-bg', mixHex(seed, '#090B0C', 0.06));
       root.style.setProperty('--ac-surface', mixHex(seed, '#111517', 0.07));
       root.style.setProperty('--ac-surface-2', mixHex(seed, '#1B2124', 0.09));
@@ -134,39 +170,37 @@ function applyThemeToDocument(theme: ThemeConfig) {
     }
   } else {
     dynamicProps.forEach((p) => root.style.removeProperty(p));
-    // Still allow custom accent if user picked one outside default presets
-    const defaultSeeds: Record<string, string> = {
-      sinfonia: '#0E6B59',
-      claro: '#1D4ED8',
-      carbon: '#34BFA4',
-      lab: '#0B57D0',
-      candy: '#AD1D5E',
-      amoled: '#2DD4BF',
-    };
-    if (defaultSeeds[theme.id] && theme.seedColor.toLowerCase() !== defaultSeeds[theme.id].toLowerCase()) {
-      const seed = theme.seedColor;
-      const { r, g, b } = hexToRgb(seed);
-      root.style.setProperty('--ac-accent', seed);
-      root.style.setProperty('--ac-accent-hover', isDark ? mixHex(seed, '#FFFFFF', 0.86) : mixHex(seed, '#000000', 0.84));
-      root.style.setProperty('--ac-accent-soft', `rgba(${r}, ${g}, ${b}, ${isDark ? 0.18 : 0.12})`);
-      root.style.setProperty('--ac-accent-ink', luminance(seed) > 0.42 ? '#0B1210' : '#FFFFFF');
+    // Candy in dark mode keeps subtle magenta accent matching AtlasTheme.kt
+    if (theme.id === 'candy' && useDark) {
+      root.style.setProperty('--ac-accent', '#F472B6');
+      root.style.setProperty('--ac-accent-hover', '#EC4899');
+      root.style.setProperty('--ac-accent-soft', 'rgba(244, 114, 182, 0.15)');
+      root.style.setProperty('--ac-accent-ink', '#2B0B1B');
     }
   }
 }
 
 function loadPersistedState(): AtlasState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as Partial<AtlasState>;
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     const base = createInitialState();
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<AtlasState>;
+    // Schema < 28 migration: adopt Carbon dark by default without carrying stale presets/0.5x profiles
+    if ((parsed.version ?? 0) < 28) {
+      return {
+        ...base,
+        locale: parsed.locale === 'en' ? 'en' : 'es',
+        journal: Array.isArray(parsed.journal) ? parsed.journal : [],
+        customThemes: Array.isArray(parsed.customThemes) ? parsed.customThemes : [],
+      };
+    }
     return {
       ...base,
       ...parsed,
       theme: { ...base.theme, ...(parsed.theme ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       telemetry: { ...base.telemetry, ...(parsed.telemetry ?? {}) },
-      crosshair: { ...base.crosshair, ...(parsed.crosshair ?? {}) },
       aiWeights: { ...base.aiWeights, ...(parsed.aiWeights ?? {}) },
     };
   } catch {
@@ -192,21 +226,19 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Persist single source of truth immediately on change
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Storage quota fallback — keep running cleanly in memory
+      // Storage quota fallback
     }
   }, [state]);
 
-  // Apply dynamic Material 3 Expressive theme tokens
   useEffect(() => {
-    applyThemeToDocument(state.theme);
-  }, [state.theme]);
+    applyThemeToDocument(state.theme, state.darkModePreference);
+  }, [state.theme, state.darkModePreference]);
 
-  // Honest browser telemetry probe (battery, network, storage estimate, RAM hint)
+  // Honest browser telemetry probe
   useEffect(() => {
     let active = true;
     const probe = async () => {
@@ -214,7 +246,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         const nav = navigator as Navigator & {
           getBattery?: () => Promise<{ level: number; charging: boolean }>;
           deviceMemory?: number;
-          connection?: { effectiveType?: string; saveData?: boolean };
+          connection?: { effectiveType?: string };
         };
         let batteryPct: number | null = null;
         let charging: boolean | null = null;
@@ -255,7 +287,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current;
     const prevLatest = current.journal[0];
     const seq = prevLatest ? prevLatest.seq + 1 : 1;
-    const prevHash = prevLatest ? prevLatest.hash : 'GENESIS_ATLAS_CORE_V2_2';
+    const prevHash = prevLatest ? prevLatest.hash : GENESIS_HASH;
 
     const encrypted = await encryptJournalEntry(
       {
@@ -263,6 +295,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         command: draft.command,
         beforeValue: draft.beforeValue,
         afterValue: draft.afterValue,
+        diagnosticDetail: draft.diagnosticDetail,
         steps: draft.steps,
       },
       draft.id,
@@ -295,17 +328,11 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       const now = () => new Date().toISOString();
       const id = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const steps: JournalStepTrace[] = [];
-
-      // 1. PRE-CHECK: Privilege, Thermal, fstrim, Allowlist
       const thermal = getThermalZone(current.telemetry.tempC);
 
       if (params.requiresUid2000 && current.privilegeMode === 'none') {
-        steps.push({
-          phase: 'Pre-check',
-          status: 'blocked',
-          detail: 'Requiere Shizuku o AxManager (UID 2000). Modo actual: solo lectura.',
-          at: now(),
-        });
+        const detail = 'Requiere Shizuku UID 2000 o WRITE_SECURE_SETTINGS. Modo actual: solo lectura.';
+        steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
         steps.push({ phase: 'Journal', status: 'ok', detail: 'Intento bloqueado auditado.', at: now() });
         await appendJournal({
           id,
@@ -317,20 +344,17 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           status: 'BLOCKED_PRIVILEGE',
           reversible: false,
           rolledBack: false,
+          diagnosticDetail: detail,
           snapshotLabel: params.snapshotLabel ?? 'N/A',
           steps,
         });
-        pushToast('Acción UID 2000 bloqueada: conecta Shizuku o AxManager.', 'warn');
-        return { ok: false, status: 'BLOCKED_PRIVILEGE', message: 'Modo sin Shizuku (solo lectura).', entryId: id };
+        pushToast('Acción UID 2000 bloqueada: autoriza Shizuku o concede WSS.', 'warn');
+        return { ok: false, status: 'BLOCKED_PRIVILEGE', message: detail, entryId: id };
       }
 
       if (thermal === 'critical' && !params.riskOverrideConfirmed) {
-        steps.push({
-          phase: 'Pre-check',
-          status: 'blocked',
-          detail: `Guarda térmica crítica (${current.telemetry.tempC} °C ≥ 42 °C). Escrituras bloqueadas.`,
-          at: now(),
-        });
+        const detail = `Guarda térmica crítica (${current.telemetry.tempC} °C ≥ 42 °C). Escrituras bloqueadas.`;
+        steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
         steps.push({ phase: 'Journal', status: 'ok', detail: 'Bloqueo térmico registrado.', at: now() });
         await appendJournal({
           id,
@@ -342,21 +366,18 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           status: 'BLOCKED_THERMAL',
           reversible: false,
           rolledBack: false,
+          diagnosticDetail: detail,
           snapshotLabel: 'Guarda térmica',
           steps,
         });
-        pushToast(`Bloqueado por temperatura crítica (${current.telemetry.tempC} °C).`, 'danger');
-        return { ok: false, status: 'BLOCKED_THERMAL', message: 'Temperatura crítica.', entryId: id };
+        pushToast(detail, 'danger');
+        return { ok: false, status: 'BLOCKED_THERMAL', message: detail, entryId: id };
       }
 
       if (params.requiresFstrimGuards) {
         if (thermal !== 'normal') {
-          steps.push({
-            phase: 'Pre-check',
-            status: 'blocked',
-            detail: `fstrim bloqueado: temperatura ${current.telemetry.tempC} °C (requiere ≤38 °C).`,
-            at: now(),
-          });
+          const detail = `fstrim bloqueado: temperatura ${current.telemetry.tempC} °C (requiere ≤38 °C).`;
+          steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
           await appendJournal({
             id,
             timestamp: now(),
@@ -367,19 +388,16 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
             status: 'BLOCKED_THERMAL',
             reversible: false,
             rolledBack: false,
+            diagnosticDetail: detail,
             snapshotLabel: 'Guarda fstrim',
             steps,
           });
-          pushToast('fstrim bloqueado: requiere temperatura Normal (≤38 °C).', 'warn');
-          return { ok: false, status: 'BLOCKED_THERMAL', message: 'Temperatura fuera de rango fstrim.', entryId: id };
+          pushToast(detail, 'warn');
+          return { ok: false, status: 'BLOCKED_THERMAL', message: detail, entryId: id };
         }
         if (current.telemetry.batteryPct < 30 && !current.telemetry.charging) {
-          steps.push({
-            phase: 'Pre-check',
-            status: 'blocked',
-            detail: `fstrim bloqueado: batería ${current.telemetry.batteryPct}% sin carga (requiere ≥30%).`,
-            at: now(),
-          });
+          const detail = `fstrim bloqueado: batería ${current.telemetry.batteryPct}% sin carga (requiere ≥30%).`;
+          steps.push({ phase: 'Pre-check', status: 'blocked', detail, at: now() });
           await appendJournal({
             id,
             timestamp: now(),
@@ -390,23 +408,19 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
             status: 'BLOCKED_THERMAL',
             reversible: false,
             rolledBack: false,
+            diagnosticDetail: detail,
             snapshotLabel: 'Guarda batería fstrim',
             steps,
           });
-          pushToast('fstrim requiere batería ≥30% o estar cargando.', 'warn');
-          return { ok: false, status: 'BLOCKED_THERMAL', message: 'Batería insuficiente para fstrim.', entryId: id };
+          pushToast(detail, 'warn');
+          return { ok: false, status: 'BLOCKED_THERMAL', message: detail, entryId: id };
         }
       }
 
       if (!params.skipAllowlist) {
         const validation = validateAllowlistCommand(params.command, current.allowlist, current.blacklist);
         if (!validation.allowed && !params.riskOverrideConfirmed) {
-          steps.push({
-            phase: 'Pre-check',
-            status: 'blocked',
-            detail: validation.reason,
-            at: now(),
-          });
+          steps.push({ phase: 'Pre-check', status: 'blocked', detail: validation.reason, at: now() });
           steps.push({ phase: 'Journal', status: 'ok', detail: 'Rechazo registrado.', at: now() });
           await appendJournal({
             id,
@@ -418,6 +432,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
             status: 'BLOCKED_ALLOWLIST',
             reversible: false,
             rolledBack: false,
+            diagnosticDetail: validation.reason,
             snapshotLabel: 'AllowlistExecutor',
             steps,
           });
@@ -434,37 +449,14 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         steps.push({ phase: 'Pre-check', status: 'ok', detail: 'Operación interna validada.', at: now() });
       }
 
-      // 2. SNAPSHOT
       const snapLabel = params.snapshotLabel ?? `${params.keyPath ?? params.moduleId} = ${JSON.stringify(params.beforeValue ?? 'prev')}`;
-      steps.push({
-        phase: 'Snapshot',
-        status: 'ok',
-        detail: `Instantánea guardada (${snapLabel}).`,
-        at: now(),
-      });
+      steps.push({ phase: 'Snapshot', status: 'ok', detail: `Instantánea guardada (${snapLabel}).`, at: now() });
+      steps.push({ phase: 'Execute', status: 'ok', detail: `Ejecutado: ${params.command}`, at: now() });
 
-      // 3. EXECUTE
-      steps.push({
-        phase: 'Execute',
-        status: 'ok',
-        detail: `Ejecutado: ${params.command}`,
-        at: now(),
-      });
-
-      // 4. VERIFY (supports intentional verification failure test to demonstrate auto-rollback)
       if (current.simulateVerifyFailure) {
-        steps.push({
-          phase: 'Verify',
-          status: 'fail',
-          detail: 'La verificación de lectura no coincidió. Rollback automático ejecutado.',
-          at: now(),
-        });
-        steps.push({
-          phase: 'Journal',
-          status: 'ok',
-          detail: 'Entrada cifrada AES-256-GCM marcada FAILED_VERIFICATION.',
-          at: now(),
-        });
+        const detail = 'EffectVerifier simulado: lectura posterior no coincide o el OEM requiere root. Rollback automático ejecutado.';
+        steps.push({ phase: 'Verify', status: 'fail', detail, at: now() });
+        steps.push({ phase: 'Journal', status: 'ok', detail: 'Entrada cifrada marcada FAILED_VERIFICATION.', at: now() });
         await appendJournal({
           id,
           timestamp: now(),
@@ -478,34 +470,19 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           keyPath: params.keyPath,
           beforeValue: params.beforeValue,
           afterValue: params.afterValue,
+          diagnosticDetail: detail,
           snapshotLabel: snapLabel,
           steps,
         });
         pushToast('FAILED_VERIFICATION: se aplicó rollback automático.', 'danger');
-        return {
-          ok: false,
-          status: 'FAILED_VERIFICATION',
-          message: 'Verificación fallida; cambio revertido automáticamente.',
-          entryId: id,
-        };
+        return { ok: false, status: 'FAILED_VERIFICATION', message: detail, entryId: id };
       }
 
       setState((prev) => params.apply(prev));
-      steps.push({
-        phase: 'Verify',
-        status: 'ok',
-        detail: 'Estado persistido y verificado correctamente.',
-        at: now(),
-      });
+      steps.push({ phase: 'Verify', status: 'ok', detail: 'Estado persistido y verificado correctamente.', at: now() });
 
-      // 5. JOURNAL
       const finalStatus: JournalStatus = params.riskOverrideConfirmed ? 'RISK_OVERRIDE' : 'OK';
-      steps.push({
-        phase: 'Journal',
-        status: 'ok',
-        detail: 'Sellado con AES-256-GCM + cadena SHA-256.',
-        at: now(),
-      });
+      steps.push({ phase: 'Journal', status: 'ok', detail: 'Sellado con AES-256-GCM + cadena SHA-256.', at: now() });
 
       await appendJournal({
         id,
@@ -520,6 +497,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         keyPath: params.keyPath,
         beforeValue: params.beforeValue,
         afterValue: params.afterValue,
+        diagnosticDetail: params.diagnosticDetail,
         snapshotLabel: snapLabel,
         steps,
       });
@@ -549,33 +527,19 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       }
       if (keyPath.startsWith('package.boot:')) {
         const pkgId = keyPath.replace('package.boot:', '');
-        return {
-          ...prev,
-          packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, bootContained: Boolean(value) } : p)),
-        };
+        return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, bootContained: Boolean(value) } : p)) };
       }
       if (keyPath.startsWith('package.bg:')) {
         const pkgId = keyPath.replace('package.bg:', '');
-        return {
-          ...prev,
-          packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, bgRestricted: Boolean(value) } : p)),
-        };
+        return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, bgRestricted: Boolean(value) } : p)) };
       }
       if (keyPath.startsWith('package.frozen:')) {
         const pkgId = keyPath.replace('package.frozen:', '');
-        return {
-          ...prev,
-          packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, frozen: Boolean(value) } : p)),
-        };
+        return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, frozen: Boolean(value) } : p)) };
       }
       if (keyPath.startsWith('package.bucket:')) {
         const pkgId = keyPath.replace('package.bucket:', '');
-        return {
-          ...prev,
-          packages: prev.packages.map((p) =>
-            p.id === pkgId ? { ...p, standbyBucket: value as typeof p.standbyBucket } : p,
-          ),
-        };
+        return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, standbyBucket: value as typeof p.standbyBucket } : p)) };
       }
       return prev;
     });
@@ -655,6 +619,10 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     return reversible.length;
   }, [appendJournal, pushToast, restoreKeyValue]);
 
+  /**
+   * Mirrors AtlasViewModel.runTodoListo() 1:1:
+   * Idempotent, honors user's selected profile/preferred scale, NEVER imposes 0.5x.
+   */
   const runTodoListo = useCallback(async (): Promise<{ touched: number; message: string }> => {
     const current = stateRef.current;
     const thermal = getThermalZone(current.telemetry.tempC);
@@ -663,86 +631,57 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       pushToast(msg, 'danger');
       return { touched: 0, message: msg };
     }
-
-    let touched = 0;
-
-    if (current.privilegeMode !== 'none') {
-      const activeProfile = current.profiles.find((p) => p.id === current.activeProfileId);
-      const targetScale = activeProfile?.target.animationScale ?? '0.2';
-      if (current.settings.animationScale === '1.0' && targetScale !== '1.0') {
-        const before = current.settings.animationScale;
-        const r = await executePsevj({
-          action: `Escala de animaciones a ${targetScale}x (perfil ${activeProfile?.name ?? 'Diario'})`,
-          moduleId: 'atlas.animation_scale_override',
-          command: `settings put global window_animation_scale ${targetScale}`,
-          risk: 'Seguro',
-          requiresUid2000: true,
-          keyPath: 'settings.animationScale',
-          beforeValue: before,
-          afterValue: targetScale,
-          apply: (s) => ({ ...s, settings: { ...s.settings, animationScale: targetScale } }),
-        });
-        if (r.ok) touched++;
-      }
-
-      if (!current.settings.wifiScanThrottling) {
-        const r = await executePsevj({
-          action: 'Activar limitación de escaneo Wi-Fi',
-          moduleId: 'atlas.telemetry_touch_storage_suite',
-          command: 'settings put global wifi_scan_throttle_enabled 1',
-          risk: 'Seguro',
-          requiresUid2000: true,
-          keyPath: 'settings.wifiScanThrottling',
-          beforeValue: false,
-          afterValue: true,
-          apply: (s) => ({ ...s, settings: { ...s.settings, wifiScanThrottling: true } }),
-        });
-        if (r.ok) touched++;
-      }
-
-      const uncontainedRisk = current.packages.find((p) => !p.critical && p.trackersCount >= 4 && !p.bootContained);
-      if (uncontainedRisk) {
-        const r = await executePsevj({
-          action: `Contener arranque de ${uncontainedRisk.label}`,
-          moduleId: 'atlas.autostart_boot_audit',
-          command: `cmd appops set ${uncontainedRisk.packageName} RUN_IN_BACKGROUND ignore`,
-          risk: 'Seguro',
-          requiresUid2000: true,
-          keyPath: `package.boot:${uncontainedRisk.id}`,
-          beforeValue: false,
-          afterValue: true,
-          apply: (s) => ({
-            ...s,
-            packages: s.packages.map((p) =>
-              p.id === uncontainedRisk.id ? { ...p, bootContained: true, standbyBucket: 'rare' } : p,
-            ),
-          }),
-        });
-        if (r.ok) touched++;
-      }
+    if (current.privilegeMode === 'none') {
+      const msg = 'Modo solo lectura activo: autoriza Shizuku o concede WRITE_SECURE_SETTINGS.';
+      pushToast(msg, 'warn');
+      return { touched: 0, message: msg };
     }
 
-    if (current.telemetry.reclaimableCacheMb > 0) {
-      setState((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, safeCacheLastCleaned: new Date().toISOString() },
-        telemetry: { ...prev.telemetry, reclaimableCacheMb: 0 },
-      }));
-      touched++;
+    let touched = 0;
+    const targetScale = resolveTodoListoTarget(current);
+    if (current.settings.animationScale !== targetScale) {
+      const before = current.settings.animationScale;
+      const r = await executePsevj({
+        action: `Escala de animaciones a ${targetScale}x`,
+        moduleId: 'atlas.animation_scale_override',
+        command: `settings put global window_animation_scale ${targetScale}`,
+        risk: 'Seguro',
+        requiresUid2000: true,
+        keyPath: 'settings.animationScale',
+        beforeValue: before,
+        afterValue: targetScale,
+        apply: (s) => ({ ...s, settings: { ...s.settings, animationScale: targetScale } }),
+      });
+      if (r.ok) touched++;
+    }
+
+    if (!current.settings.wifiScanThrottling) {
+      const r = await executePsevj({
+        action: 'Activar limitación de escaneo Wi-Fi',
+        moduleId: 'atlas.telemetry_touch_storage_suite',
+        command: 'settings put global wifi_scan_throttle_enabled 1',
+        risk: 'Seguro',
+        requiresUid2000: true,
+        keyPath: 'settings.wifiScanThrottling',
+        beforeValue: false,
+        afterValue: true,
+        apply: (s) => ({ ...s, settings: { ...s.settings, wifiScanThrottling: true } }),
+      });
+      if (r.ok) touched++;
     }
 
     if (touched === 0) {
       const msg =
         current.locale === 'en'
-          ? 'Already optimal. Nothing was touched.'
-          : 'Ya está óptimo. No se tocó nada.';
+          ? `Already optimal (${targetScale}x & Wi-Fi throttle active). Nothing was touched.`
+          : `Ya está óptimo (${targetScale}x y escaneo Wi-Fi activo). No se tocó nada.`;
       pushToast(msg, 'ok');
       return { touched: 0, message: msg };
     }
 
     const msg =
       current.locale === 'en'
-        ? `Done: ${touched} safe reversible improvement(s) verified.`
+        ? `Done: ${touched} safe reversible adjustment(s) verified.`
         : `Listo: ${touched} mejora(s) segura(s) y reversible(s) verificada(s).`;
     return { touched, message: msg };
   }, [executePsevj, pushToast]);
@@ -756,12 +695,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       const prevSnapshot = current.exitProfileSnapshot ?? {
         animationScale: current.settings.animationScale,
         refreshMode: current.settings.refreshMode,
-        windowBlur: current.settings.windowBlur,
-        dndEnabled: current.settings.dndEnabled,
-        fixedPerformance: current.settings.fixedPerformance,
         wifiScanThrottling: current.settings.wifiScanThrottling,
         warmLight: current.settings.warmLight,
-        alwaysOnDisplay: current.settings.alwaysOnDisplay,
       };
 
       await executePsevj({
@@ -776,6 +711,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         apply: (s) => ({
           ...s,
           activeProfileId: profile.id,
+          preferredAnimationScale: profile.target.animationScale,
           exitProfileSnapshot: s.exitProfileSnapshot ?? prevSnapshot,
           settings: { ...s.settings, ...profile.target },
         }),
@@ -790,7 +726,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     await executePsevj({
       action: 'Salir de perfil y restaurar snapshot exacto',
       moduleId: 'atlas.profiles',
-      command: 'atlas profile apply diario',
+      command: 'atlas profile apply equilibrado',
       risk: 'Seguro',
       keyPath: 'profile.snapshot',
       beforeValue: stateRef.current.settings,
@@ -798,7 +734,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       snapshotLabel: 'Restauración exacta al salir',
       apply: (s) => ({
         ...s,
-        activeProfileId: 'diario',
+        activeProfileId: 'equilibrado',
+        preferredAnimationScale: null,
         exitProfileSnapshot: null,
         settings: { ...s.settings, ...snap },
       }),
@@ -807,8 +744,9 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
 
   const resetState = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales.', 'info');
+    pushToast('Estado restablecido a valores iniciales (Carbon v2.8.0).', 'info');
   }, [pushToast]);
 
   return (

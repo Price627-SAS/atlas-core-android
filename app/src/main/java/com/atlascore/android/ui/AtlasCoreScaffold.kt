@@ -142,7 +142,7 @@ private val MORE_SHEET_TABS = listOf(
     AtlasTab.AUDITORIA to "Permisos y BOOT",
     AtlasTab.DIARIO to "AES-256-GCM y rollback",
     AtlasTab.IA to "Tendencias y chat local",
-    AtlasTab.SISTEMA to "7 temas, respaldo y QR",
+    AtlasTab.SISTEMA to "4 oscuros + 4 claros, QR y permisos",
     AtlasTab.OPTIMIZAR to "Animaciones y reglas",
     AtlasTab.LISTAS to "Lista blanca / negra"
 )
@@ -1317,7 +1317,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             FeatureCard(
                 id = "feat.game_${game.packageName}",
                 title = "${game.name} (${game.region})",
-                description = "Paquete instalado: ${game.packageName}. Render: ${(game.renderScale * 100).toInt()}% · Objetivo: ${game.targetFps} FPS.",
+                description = "Paquete instalado: ${game.packageName}. Modo GameManager (${game.mode}) · Compilación ART speed-profile.",
                 currentValue = "Modo: ${game.mode} · ${game.targetHzLabel} · ${game.targetFps} FPS",
                 normalParam = "standard",
                 optimalParam = "performance",
@@ -1362,7 +1362,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
                 OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.ejemplo.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.estudio.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Button(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),

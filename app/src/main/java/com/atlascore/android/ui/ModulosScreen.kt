@@ -282,7 +282,7 @@ private fun LazyColumnModulos(
                 OutlinedTextField(
                     value = newSourceUrl,
                     onValueChange = onSourceChange,
-                    label = { Text("https://repo.ejemplo/catalog.json") },
+                    label = { Text("https://repo.mi-servidor.dev/catalog.json") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )

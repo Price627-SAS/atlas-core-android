@@ -6,7 +6,7 @@
   --ac-font-body: "DM Sans", system-ui, -apple-system, sans-serif;
   --ac-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Default: Sinfonía Orgánica */
+  /* Default Light: Sinfonía Orgánica (1:1 con AtlasTheme.kt) */
   --ac-bg: #F4F6F3;
   --ac-surface: #FFFFFF;
   --ac-surface-2: #EBF0EA;
@@ -32,20 +32,52 @@
   --ac-scale: 1;
 }
 
+/* Claro #2: Auto claro expresivo (verde salvia coherente, sin azul discordante) */
 [data-theme="claro"] {
-  --ac-bg: #F4F5F8;
+  --ac-bg: #F6F7F6;
   --ac-surface: #FFFFFF;
-  --ac-surface-2: #ECEFF5;
-  --ac-border: rgba(18, 26, 40, 0.10);
-  --ac-border-strong: rgba(18, 26, 40, 0.18);
-  --ac-ink: #121A28;
-  --ac-ink-muted: #536074;
-  --ac-accent: #1D4ED8;
-  --ac-accent-hover: #1E40AF;
-  --ac-accent-soft: rgba(29, 78, 216, 0.10);
+  --ac-surface-2: #ECF0EE;
+  --ac-border: rgba(21, 31, 26, 0.10);
+  --ac-border-strong: rgba(21, 31, 26, 0.18);
+  --ac-ink: #141C19;
+  --ac-ink-muted: #51605A;
+  --ac-accent: #0F766E;
+  --ac-accent-hover: #0D5E58;
+  --ac-accent-soft: rgba(15, 118, 110, 0.10);
   --ac-accent-ink: #FFFFFF;
 }
 
+/* Claro #3: Lab */
+[data-theme="lab"] {
+  --ac-bg: #F1F3F2;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #E5EAE8;
+  --ac-border: rgba(17, 25, 23, 0.11);
+  --ac-border-strong: rgba(17, 25, 23, 0.22);
+  --ac-ink: #111917;
+  --ac-ink-muted: #475753;
+  --ac-accent: #115E59;
+  --ac-accent-hover: #0E4D49;
+  --ac-accent-soft: rgba(17, 94, 89, 0.10);
+  --ac-accent-ink: #FFFFFF;
+}
+
+/* Claro #4: Candy */
+[data-theme="candy"] {
+  --ac-bg: #FBF5F7;
+  --ac-surface: #FFFFFF;
+  --ac-surface-2: #F4E9EE;
+  --ac-border: rgba(56, 20, 38, 0.10);
+  --ac-border-strong: rgba(56, 20, 38, 0.18);
+  --ac-ink: #2B131F;
+  --ac-ink-muted: #704B5D;
+  --ac-accent: #AD1D5E;
+  --ac-accent-hover: #8C154B;
+  --ac-accent-soft: rgba(173, 29, 94, 0.10);
+  --ac-accent-ink: #FFFFFF;
+}
+
+/* Oscuro #1 (Por defecto): Carbon verdoso */
 [data-theme="carbon"] {
   --ac-bg: #0E1113;
   --ac-surface: #161B1F;
@@ -66,34 +98,7 @@
   --ac-danger-soft: rgba(248, 113, 113, 0.14);
 }
 
-[data-theme="lab"] {
-  --ac-bg: #EEF1F5;
-  --ac-surface: #FFFFFF;
-  --ac-surface-2: #E4E9F0;
-  --ac-border: rgba(15, 23, 42, 0.11);
-  --ac-border-strong: rgba(15, 23, 42, 0.22);
-  --ac-ink: #0F172A;
-  --ac-ink-muted: #475569;
-  --ac-accent: #0B57D0;
-  --ac-accent-hover: #0842A0;
-  --ac-accent-soft: rgba(11, 87, 208, 0.10);
-  --ac-accent-ink: #FFFFFF;
-}
-
-[data-theme="candy"] {
-  --ac-bg: #FBF5F7;
-  --ac-surface: #FFFFFF;
-  --ac-surface-2: #F4E9EE;
-  --ac-border: rgba(56, 20, 38, 0.10);
-  --ac-border-strong: rgba(56, 20, 38, 0.18);
-  --ac-ink: #2B131F;
-  --ac-ink-muted: #704B5D;
-  --ac-accent: #AD1D5E;
-  --ac-accent-hover: #8C154B;
-  --ac-accent-soft: rgba(173, 29, 94, 0.10);
-  --ac-accent-ink: #FFFFFF;
-}
-
+/* Oscuro #2: AMOLED */
 [data-theme="amoled"] {
   --ac-bg: #000000;
   --ac-surface: #0B0D0E;
@@ -106,6 +111,48 @@
   --ac-accent-hover: #14B8A6;
   --ac-accent-soft: rgba(45, 212, 191, 0.14);
   --ac-accent-ink: #042420;
+  --ac-ok: #4ADE80;
+  --ac-ok-soft: rgba(74, 222, 128, 0.12);
+  --ac-warn: #FBBF24;
+  --ac-warn-soft: rgba(251, 191, 36, 0.12);
+  --ac-danger: #F87171;
+  --ac-danger-soft: rgba(248, 113, 113, 0.14);
+}
+
+/* Oscuro #3: Bosque nocturno */
+[data-theme="bosque"] {
+  --ac-bg: #0B120E;
+  --ac-surface: #121C16;
+  --ac-surface-2: #1A2820;
+  --ac-border: rgba(235, 242, 240, 0.10);
+  --ac-border-strong: rgba(235, 242, 240, 0.20);
+  --ac-ink: #EEF3F2;
+  --ac-ink-muted: #98A7A5;
+  --ac-accent: #34D399;
+  --ac-accent-hover: #10B981;
+  --ac-accent-soft: rgba(52, 211, 153, 0.14);
+  --ac-accent-ink: #052014;
+  --ac-ok: #4ADE80;
+  --ac-ok-soft: rgba(74, 222, 128, 0.12);
+  --ac-warn: #FBBF24;
+  --ac-warn-soft: rgba(251, 191, 36, 0.12);
+  --ac-danger: #F87171;
+  --ac-danger-soft: rgba(248, 113, 113, 0.14);
+}
+
+/* Oscuro #4: Grafito */
+[data-theme="grafito"] {
+  --ac-bg: #111314;
+  --ac-surface: #191C1E;
+  --ac-surface-2: #23272A;
+  --ac-border: rgba(235, 242, 240, 0.10);
+  --ac-border-strong: rgba(235, 242, 240, 0.20);
+  --ac-ink: #EEF3F2;
+  --ac-ink-muted: #98A7A5;
+  --ac-accent: #5EEAD4;
+  --ac-accent-hover: #2DD4BF;
+  --ac-accent-soft: rgba(94, 234, 212, 0.13);
+  --ac-accent-ink: #082320;
   --ac-ok: #4ADE80;
   --ac-ok-soft: rgba(74, 222, 128, 0.12);
   --ac-warn: #FBBF24;

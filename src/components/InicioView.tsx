@@ -5,18 +5,22 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Eye,
+  EyeOff,
   ExternalLink,
   HardDrive,
   Lock,
   Plus,
   RotateCcw,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Thermometer,
   Wifi,
 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { computeHealthScore, getThermalZone } from '../core/allowlist';
+import { OEM_COMPAT_MATRIX, resolveTodoListoTarget } from '../core/defaults';
 import { AtlasProfile, NavSection, PrivilegeMode } from '../types/atlas';
 import { UI_TEXT } from '../core/i18n';
 
@@ -25,17 +29,18 @@ interface InicioViewProps {
 }
 
 export function InicioView({ onNavigate }: InicioViewProps) {
-  const { state, setState, runTodoListo, applyProfile, exitActiveProfile, pushToast } = useAtlas();
+  const { state, setState, runTodoListo, applyProfile, exitActiveProfile, executePsevj, pushToast } = useAtlas();
   const [todoMsg, setTodoMsg] = useState<string | null>(null);
   const [runningTodo, setRunningTodo] = useState(false);
   const [showAdbGuide, setShowAdbGuide] = useState(false);
+  const [showDnsHost, setShowDnsHost] = useState(false);
   const [showNewProfile, setShowNewProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState('');
   const [newProfileDesc, setNewProfileDesc] = useState('');
 
   const t = UI_TEXT[state.locale];
   const thermal = getThermalZone(state.telemetry.tempC);
-  const uncontainedRiskCount = state.packages.filter((p) => !p.critical && p.trackersCount >= 4 && !p.bootContained).length;
+  const todoTargetScale = resolveTodoListoTarget(state);
 
   const health = useMemo(
     () =>
@@ -47,14 +52,9 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         ramTotalGb: state.telemetry.ramTotalGb,
         storageUsedGb: state.telemetry.storageUsedGb,
         storageTotalGb: state.telemetry.storageTotalGb,
-        privateDnsHost: state.settings.privateDnsHost,
-        privateDnsProtected: state.settings.privateDnsProtected,
-        animationScale: state.settings.animationScale,
-        wifiScanThrottling: state.settings.wifiScanThrottling,
         privilegeMode: state.privilegeMode,
-        riskPackagesCount: uncontainedRiskCount,
       }),
-    [state, uncontainedRiskCount],
+    [state],
   );
 
   const handleTodo = async () => {
@@ -66,12 +66,29 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
   const handleSetPrivilege = (mode: PrivilegeMode) => {
     setState((prev) => ({ ...prev, privilegeMode: mode }));
-    pushToast(
+    const label =
       mode === 'none'
         ? 'Modo sin Shizuku activo: diagnóstico, IA local y temas disponibles.'
-        : `Modo ${mode === 'shizuku' ? 'Shizuku (UID 2000)' : 'AxManager'} seleccionado.`,
-      'info',
-    );
+        : mode === 'shizuku'
+          ? 'Modo Shizuku (UID 2000) seleccionado.'
+          : mode === 'wss'
+            ? 'Modo WRITE_SECURE_SETTINGS seleccionado.'
+            : 'AxManager seleccionado (en APK verifica si el paquete está instalado).';
+    pushToast(label, 'info');
+  };
+
+  const handleGrantWss = async () => {
+    await executePsevj({
+      action: 'Conceder WRITE_SECURE_SETTINGS vía Shizuku',
+      moduleId: 'atlas.privileges',
+      command: 'pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS',
+      risk: 'Normal',
+      requiresUid2000: true,
+      reversible: false,
+      beforeValue: state.hasWriteSecureSettings,
+      afterValue: true,
+      apply: (s) => ({ ...s, hasWriteSecureSettings: true }),
+    });
   };
 
   const handleCreateProfile = (e: React.FormEvent) => {
@@ -85,12 +102,8 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       target: {
         animationScale: state.settings.animationScale,
         refreshMode: state.settings.refreshMode,
-        windowBlur: state.settings.windowBlur,
-        dndEnabled: state.settings.dndEnabled,
-        fixedPerformance: state.settings.fixedPerformance,
         wifiScanThrottling: state.settings.wifiScanThrottling,
         warmLight: state.settings.warmLight,
-        alwaysOnDisplay: state.settings.alwaysOnDisplay,
       },
     };
     setState((prev) => ({ ...prev, profiles: [...prev.profiles, custom] }));
@@ -99,6 +112,12 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     setShowNewProfile(false);
     pushToast(`Perfil «${custom.name}» guardado.`, 'ok');
   };
+
+  const maskedDns = state.settings.privateDnsHost
+    ? showDnsHost
+      ? state.settings.privateDnsHost
+      : '•••••.••• (oculto)'
+    : 'Automático del operador';
 
   const circumference = 2 * Math.PI * 54;
   const dashOffset = circumference - (health.score / 100) * circumference;
@@ -142,7 +161,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                {t.healthTitle} · Atlas Core · P-S-E-V-J
+                {t.healthTitle} · Atlas Core v2.8.0 · P-S-E-V-J
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-1 text-balance">
                 {health.score >= 88
@@ -152,7 +171,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                     : 'Atención térmica o de seguridad requerida'}
               </h1>
               <p className="text-sm text-[var(--ac-ink-muted)] mt-2 leading-relaxed max-w-xl">
-                {t.tagline} Cada punto descontado se calcula con reglas transparentes y sin cifras inventadas.
+                {t.tagline} Todo listo respeta tu perfil actual ({todoTargetScale}x) sin imponer 0.5x ni descontar puntos por 1.0x de fábrica.
               </p>
             </div>
           </div>
@@ -166,7 +185,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 className="ac-btn-primary px-5 py-3 text-sm font-semibold min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap ac-focus"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                {runningTodo ? 'Verificando…' : t.todoListo}
+                {runningTodo ? 'Verificando…' : `${t.todoListo} (${todoTargetScale}x)`}
               </button>
               <button
                 type="button"
@@ -197,7 +216,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             <div className="flex-1 flex flex-col justify-center py-8 text-center">
               <p className="text-sm font-medium">Sin deducciones activas.</p>
               <p className="text-xs text-[var(--ac-ink-muted)] mt-1">
-                Ya está óptimo. Todos los controles verificados están en su mejor punto.
+                Temperatura, batería, RAM, disco y privilegios dentro de rango óptimo.
               </p>
             </div>
           ) : (
@@ -218,7 +237,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </div>
       </section>
 
-      {/* 4-column core hardware & DNS strip */}
+      {/* 4-column core hardware & DNS strip + Display/Anim strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="ac-surface p-5">
           <div className="flex items-center justify-between text-[var(--ac-ink-muted)]">
@@ -272,20 +291,57 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         <div className="ac-surface p-5">
           <div className="flex items-center justify-between text-[var(--ac-ink-muted)]">
             <span className="text-xs">Red y DNS privado</span>
-            <Lock className="w-4 h-4 shrink-0" />
+            <button
+              type="button"
+              onClick={() => setShowDnsHost((v) => !v)}
+              aria-label={showDnsHost ? 'Ocultar DNS privado' : 'Mostrar DNS privado'}
+              className="p-1 rounded hover:bg-[var(--ac-surface-2)] ac-focus"
+            >
+              {showDnsHost ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
           </div>
-          <p className="font-mono-tabular text-sm font-semibold truncate mt-2.5">
-            {state.settings.privateDnsHost || 'Sin fijar'}
+          <p className="font-mono-tabular text-sm font-semibold truncate mt-2.5 flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-[var(--ac-accent)] shrink-0" />
+            <span className="truncate">{maskedDns}</span>
           </p>
           <p className="text-xs text-[var(--ac-ink-muted)] mt-1.5">
-            {state.settings.privateDnsProtected ? 'Protegido (no se sobrescribe)' : 'Sin protección'} · {state.telemetry.networkLabel.split(' · ')[0]}
+            {state.settings.privateDnsProtected ? 'Protegido (enmascarado)' : 'Sin fijar'} · {state.telemetry.networkLabel.split(' · ')[0]}
           </p>
+        </div>
+      </section>
+
+      {/* Display & Animation strip (1:1 with InicioScreen) */}
+      <section className="ac-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Sliders className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs text-[var(--ac-ink-muted)]">Pantalla y escalas activas (3 claves)</p>
+            <p className="font-mono-tabular text-sm font-semibold truncate">
+              w={state.settings.animationScale}x · t={state.settings.animationScale}x · a={state.settings.animationScale}x · {state.settings.refreshMode} Hz · Blur {state.settings.windowBlur ? 'ON' : 'OFF'}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('herramientas')}
+            className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+          >
+            Ajustar escalas / Hz
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('sistema')}
+            className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
+          >
+            Temas y permisos
+          </button>
         </div>
       </section>
 
       {/* Shizuku / Privileges + Thermal guard tester */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 ac-surface p-6">
+        <div className="lg:col-span-7 ac-surface p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold">{t.shizukuTitle}</h2>
@@ -294,14 +350,21 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               </p>
             </div>
             <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)] shrink-0">
-              {state.privilegeMode === 'none' ? 'Solo lectura UID 2000' : 'UID 2000 activo'}
+              {state.privilegeMode === 'none'
+                ? 'Solo lectura UID 2000'
+                : state.privilegeMode === 'wss'
+                  ? 'WRITE_SECURE_SETTINGS'
+                  : state.privilegeMode === 'axmanager'
+                    ? state.axManagerInstalled ? 'AxManager activo' : 'AxManager no instalado'
+                    : 'Shizuku UID 2000'}
             </span>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2 p-1 ac-surface-muted w-fit">
+          <div className="flex flex-wrap gap-2 p-1 ac-surface-muted w-fit">
             {([
               { id: 'shizuku', label: 'Shizuku' },
               { id: 'axmanager', label: 'AxManager' },
+              { id: 'wss', label: 'WSS' },
               { id: 'none', label: 'Sin Shizuku' },
             ] as { id: PrivilegeMode; label: string }[]).map((opt) => (
               <button
@@ -319,14 +382,27 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ))}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          {state.privilegeMode === 'axmanager' && !state.axManagerInstalled && (
+            <p className="text-xs text-[var(--ac-warn)] leading-relaxed">
+              AxManager no detectado en este equipo (en el APK se valida con PackageManager; usa Shizuku UID 2000 o WRITE_SECURE_SETTINGS).
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleGrantWss}
+              className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] whitespace-nowrap ac-focus"
+            >
+              {state.hasWriteSecureSettings ? 'WSS concedido (UID 2000)' : 'Conceder WRITE_SECURE_SETTINGS'}
+            </button>
             <a
               href="https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
               target="_blank"
               rel="noreferrer"
               className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
             >
-              Shizuku en Play Store
+              Shizuku Play Store
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
             <a
@@ -335,7 +411,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               rel="noreferrer"
               className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
             >
-              Shizuku en GitHub
+              GitHub
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
             <button
@@ -349,7 +425,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           </div>
 
           {showAdbGuide && (
-            <ol className="mt-4 p-4 ac-surface-muted space-y-2 text-xs leading-relaxed text-[var(--ac-ink)] list-decimal list-inside">
+            <ol className="p-4 ac-surface-muted space-y-2 text-xs leading-relaxed text-[var(--ac-ink)] list-decimal list-inside">
               <li>Activa Opciones de desarrollador tocando 7 veces en Número de compilación.</li>
               <li>Conecta a una red Wi-Fi y activa Depuración inalámbrica.</li>
               <li>En Shizuku, elige Emparejar e introduce el código de 6 dígitos en la notificación.</li>
@@ -358,12 +434,12 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           )}
         </div>
 
-        {/* Thermal guard preview control */}
+        {/* Thermal guard web simulator */}
         <div className="lg:col-span-5 ac-surface p-6 flex flex-col justify-between">
           <div>
-            <h2 className="font-display text-lg font-semibold">{t.thermalTitle}</h2>
+            <h2 className="font-display text-lg font-semibold">Simulador térmico web</h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-relaxed">
-              Normal ≤38 °C todo permitido · Precaución 39–41 °C bloquea fstrim e inferencia · Crítico ≥42 °C bloquea escrituras y automatizaciones.
+              En el APK lee el sensor real de batería/dispositivo. Normal ≤38 °C · Precaución 39–41 °C (pausa fstrim/IA) · Crítico ≥42 °C (bloquea escrituras).
             </p>
             <div className="mt-4 grid grid-cols-3 gap-2">
               {[
@@ -408,11 +484,11 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </div>
       </section>
 
-      {/* Perfiles */}
+      {/* 11 Perfiles situacionales */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-xl font-semibold">{t.profilesTitle}</h2>
+            <h2 className="font-display text-xl font-semibold">{t.profilesTitle} ({state.profiles.length})</h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
               Cada perfil aplica cambios mediante P-S-E-V-J y restaura el snapshot exacto al salir.
             </p>
@@ -447,7 +523,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 type="text"
                 value={newProfileName}
                 onChange={(e) => setNewProfileName(e.target.value)}
-                placeholder="Ej. Viaje nocturno"
+                placeholder="Ej. Lectura nocturna"
                 className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
                 required
               />
@@ -486,7 +562,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 <div className="flex items-start justify-between gap-2 w-full">
                   <span className="font-display font-semibold text-base">{p.name}</span>
                   <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
-                    {active ? 'Activo' : `${p.target.refreshMode}${p.target.refreshMode === 'LTPO' ? '' : ' Hz'}`}
+                    {active ? 'Activo' : `${p.target.animationScale}x · ${p.target.refreshMode} Hz`}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--ac-ink-muted)] mt-2 leading-snug">{p.description}</p>
@@ -496,15 +572,28 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </div>
       </section>
 
-      {/* Accesos directos de Novedades */}
+      {/* Compatibilidad OEM honesta */}
+      <section className="space-y-3">
+        <h2 className="font-display text-lg font-semibold">Compatibilidad OEM honesta</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {OEM_COMPAT_MATRIX.map((row) => (
+            <div key={row.oem} className="ac-surface p-4 space-y-1">
+              <p className="text-sm font-semibold">{row.oem}</p>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">{row.note}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Novedades y accesos directos */}
       <section className="space-y-3">
         <h2 className="font-display text-lg font-semibold">Novedades y accesos directos</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { section: 'modulos' as NavSection, title: 'Lista blanca y negra', desc: 'Reglas AllowlistExecutor editables con firma HMAC.', icon: ShieldCheck },
             { section: 'ia' as NavSection, title: 'IA local anticipatoria', desc: 'Pronóstico sin API key y chat local persistente.', icon: Sparkles },
-            { section: 'herramientas' as NavSection, title: 'Laboratorio CPU/IO', desc: 'Benchmark real en navegador y fstrim con guardas.', icon: Cpu },
-            { section: 'sistema' as NavSection, title: 'Temas y respaldo cifrado', desc: '7 estilos Material You y exportación AES-256-GCM.', icon: Wifi },
+            { section: 'herramientas' as NavSection, title: 'EffectVerifier y CPU/IO', desc: 'Blur/Hz/cortina verificados y fstrim con guardas.', icon: Cpu },
+            { section: 'sistema' as NavSection, title: 'Temas, QR y respaldo', desc: '9 temas (4 oscuros + 4 claros + Material You), QR y permisos.', icon: Wifi },
           ].map((item) => {
             const Icon = item.icon;
             return (

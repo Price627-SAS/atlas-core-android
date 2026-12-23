@@ -31,7 +31,6 @@ export function validateAllowlistCommand(
     };
   }
 
-  // Check blacklist entries that are still protected
   for (const b of blacklist) {
     if (b.protected && clean.toLowerCase().includes(b.target.toLowerCase())) {
       return {
@@ -65,6 +64,10 @@ export function hasInjectionChars(value: string): boolean {
   return INJECTION_PATTERN.test(value);
 }
 
+/**
+ * Mirrors AtlasDefaults.calculateHealthReport in AtlasModels.kt 1:1.
+ * Never deducts points for animationScale == 1.0x or suggests 0.5x.
+ */
 export function computeHealthScore(params: {
   tempC: number;
   batteryPct: number;
@@ -73,111 +76,80 @@ export function computeHealthScore(params: {
   ramTotalGb: number;
   storageUsedGb: number;
   storageTotalGb: number;
-  privateDnsHost: string;
-  privateDnsProtected: boolean;
-  animationScale: string;
-  wifiScanThrottling: boolean;
   privilegeMode: string;
-  riskPackagesCount: number;
 }): { score: number; deductions: { label: string; points: number; fixHint: string }[] } {
   let score = 100;
   const deductions: { label: string; points: number; fixHint: string }[] = [];
 
   if (params.tempC >= 42) {
-    score -= 22;
+    score -= 28;
     deductions.push({
-      label: `Temperatura crítica (${params.tempC} °C)`,
-      points: -22,
-      fixHint: 'Guardas térmicas activas: esperar enfriamiento antes de escrituras.',
+      label: `Temperatura crítica (≥42 °C)`,
+      points: -28,
+      fixHint: 'Deja reposar el equipo; escrituras bloqueadas.',
     });
-  } else if (params.tempC >= 39) {
-    score -= 10;
+  } else if (params.tempC > 38) {
+    score -= 12;
     deductions.push({
-      label: `Temperatura en precaución (${params.tempC} °C)`,
-      points: -10,
-      fixHint: 'fstrim e inferencia local suspendidos temporalmente.',
-    });
-  }
-
-  const storageRatio = params.storageTotalGb > 0 ? params.storageUsedGb / params.storageTotalGb : 0;
-  if (storageRatio > 0.85) {
-    score -= 14;
-    deductions.push({
-      label: `Almacenamiento elevado (${Math.round(storageRatio * 100)}%)`,
-      points: -14,
-      fixHint: 'Limpiar caché segura o revisar archivos duplicados.',
-    });
-  } else if (storageRatio > 0.72) {
-    score -= 6;
-    deductions.push({
-      label: `Almacenamiento moderado (${Math.round(storageRatio * 100)}%)`,
-      points: -6,
-      fixHint: 'Ejecutar análisis de almacenamiento cuando haya ≥30% de batería.',
+      label: `Temperatura elevada (${params.tempC} °C)`,
+      points: -12,
+      fixHint: 'fstrim e inferencia pesada en pausa.',
     });
   }
 
-  const ramRatio = params.ramTotalGb > 0 ? params.ramUsedGb / params.ramTotalGb : 0;
-  if (ramRatio > 0.82) {
-    score -= 8;
-    deductions.push({
-      label: `Presión de memoria RAM (${Math.round(ramRatio * 100)}%)`,
-      points: -8,
-      fixHint: 'Revisar apps en segundo plano en Auditoría.',
-    });
-  }
-
-  if (!params.privateDnsProtected || !params.privateDnsHost) {
-    score -= 7;
-    deductions.push({
-      label: 'DNS privado sin protección fijada',
-      points: -7,
-      fixHint: 'Protege tu DNS personal sin reemplazarlo silenciosamente.',
-    });
-  }
-
-  if (params.animationScale === '1.0') {
-    score -= 4;
-    deductions.push({
-      label: 'Escalas de animación en 1.0x',
-      points: -4,
-      fixHint: 'Todo listo ajusta a 0.5x reversible con P-S-E-V-J.',
-    });
-  }
-
-  if (!params.wifiScanThrottling) {
-    score -= 5;
-    deductions.push({
-      label: 'Limitación de escaneo Wi-Fi desactivada',
-      points: -5,
-      fixHint: 'Activar ahorro de escaneo Wi-Fi en segundo plano.',
-    });
-  }
-
-  if (params.riskPackagesCount > 0) {
-    const pts = Math.min(12, params.riskPackagesCount * 4);
-    score -= pts;
-    deductions.push({
-      label: `${params.riskPackagesCount} paquete(s) con permisos/autostart sin contener`,
-      points: -pts,
-      fixHint: 'Revisar y aplicar App Ops / Standby Bucket en Auditoría.',
-    });
-  }
-
-  if (params.batteryPct < 20 && !params.charging) {
-    score -= 6;
+  if (params.batteryPct >= 1 && params.batteryPct <= 20 && !params.charging) {
+    score -= 15;
     deductions.push({
       label: `Batería baja (${params.batteryPct}%)`,
-      points: -6,
-      fixHint: 'Activar perfil Ahorro; fstrim requiere ≥30% o carga.',
+      points: -15,
+      fixHint: 'Activa perfil Ahorro o conecta el cargador.',
     });
+  }
+
+  if (params.ramTotalGb > 0) {
+    const ramRatio = params.ramUsedGb / params.ramTotalGb;
+    if (ramRatio > 0.88) {
+      score -= 14;
+      deductions.push({
+        label: `RAM muy ocupada (${Math.round(ramRatio * 100)}%)`,
+        points: -14,
+        fixHint: 'Cierra apps pesadas en segundo plano.',
+      });
+    } else if (ramRatio > 0.78) {
+      score -= 6;
+      deductions.push({
+        label: `RAM moderada (${Math.round(ramRatio * 100)}%)`,
+        points: -6,
+        fixHint: 'Monitorea apps con autostart.',
+      });
+    }
+  }
+
+  if (params.storageTotalGb > 0) {
+    const diskRatio = params.storageUsedGb / params.storageTotalGb;
+    if (diskRatio > 0.90) {
+      score -= 14;
+      deductions.push({
+        label: 'Almacenamiento casi lleno',
+        points: -14,
+        fixHint: 'Libera espacio antes de ejecutar fstrim.',
+      });
+    } else if (diskRatio > 0.80) {
+      score -= 6;
+      deductions.push({
+        label: 'Almacenamiento >80%',
+        points: -6,
+        fixHint: 'Revisa descargas o archivos grandes.',
+      });
+    }
   }
 
   if (params.privilegeMode === 'none') {
-    score -= 4;
+    score -= 5;
     deductions.push({
-      label: 'Modo sin Shizuku (solo lectura UID 2000)',
-      points: -4,
-      fixHint: 'Diagnóstico, IA local y temas siguen 100% operativos.',
+      label: 'Sin Shizuku autorizado',
+      points: -5,
+      fixHint: 'Modo solo lectura UID 2000 activo.',
     });
   }
 

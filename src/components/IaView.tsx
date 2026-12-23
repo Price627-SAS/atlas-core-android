@@ -3,6 +3,7 @@ import { Cloud, Cpu, Download, Send, Sparkles, ThumbsDown, ThumbsUp } from 'luci
 import { useAtlas } from '../core/AtlasContext';
 import { getThermalZone } from '../core/allowlist';
 import { redactDiagnosticText } from '../core/crypto';
+import { resolveTodoListoTarget } from '../core/defaults';
 import { AutonomyLevel, LocalModelSpec } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -17,10 +18,11 @@ export function IaView() {
   const [downloadModelTarget, setDownloadModelTarget] = useState<LocalModelSpec | null>(null);
 
   const thermal = getThermalZone(state.telemetry.tempC);
+  const targetScale = resolveTodoListoTarget(state);
 
   const forecasts = useMemo(() => {
     const w = state.aiWeights;
-    const storagePct = Math.round((state.telemetry.storageUsedGb / state.telemetry.storageTotalGb) * 100);
+    const storagePct = Math.round((state.telemetry.storageUsedGb / Math.max(1, state.telemetry.storageTotalGb)) * 100);
     const uncontained = state.packages.filter((p) => !p.critical && !p.bootContained && p.trackersCount >= 3).length;
 
     const list = [
@@ -49,8 +51,8 @@ export function IaView() {
         id: 'fc-storage',
         domain: 'storage' as const,
         weight: w.storage,
-        title: storagePct > 75 ? 'Presión de almacenamiento moderada' : 'Espacio disponible adecuado',
-        detail: `${storagePct}% ocupado · ${state.telemetry.reclaimableCacheMb} MB de caché segura y ${state.telemetry.duplicateFilesMb} MB de duplicados revisables.`,
+        title: storagePct > 80 ? 'Presión de almacenamiento elevada' : 'Espacio disponible adecuado',
+        detail: `Uso ${storagePct}% (${state.telemetry.storageUsedGb}/${state.telemetry.storageTotalGb} GB). ${thermal === 'normal' ? 'fstrim disponible bajo demanda.' : 'Esperando temperatura ≤38 °C para fstrim.'}`,
         confidence: 84,
       },
       {
@@ -58,7 +60,7 @@ export function IaView() {
         domain: 'privacy' as const,
         weight: w.privacy,
         title: uncontained > 0 ? `${uncontained} app(s) con rastreadores y arranque activo` : 'Contención de permisos al día',
-        detail: `DNS privado ${state.settings.privateDnsProtected ? 'protegido' : 'sin fijar'}. Revisión sugerida en Auditoría.`,
+        detail: `DNS privado ${state.settings.privateDnsProtected ? 'protegido y enmascarado' : 'automático'}. Revisión sugerida en Auditoría.`,
         confidence: 91,
       },
     ];
@@ -86,15 +88,15 @@ export function IaView() {
     const lower = q.toLowerCase();
     let reply = '';
     if (lower.includes('batería') || lower.includes('battery')) {
-      reply = `Con ${state.telemetry.batteryPct}% (${state.telemetry.charging ? 'cargando' : 'descarga'}) y escaneo Wi-Fi ${state.settings.wifiScanThrottling ? 'activo' : 'inactivo'}, recomiendo ${state.settings.wifiScanThrottling ? 'mantener el perfil Diario o Ahorro' : 'ejecutar Todo listo para activar la limitación Wi-Fi y bajar animaciones a 0.5x'}.`;
+      reply = `Con ${state.telemetry.batteryPct}% (${state.telemetry.charging ? 'cargando' : 'descarga'}) y escaneo Wi-Fi ${state.settings.wifiScanThrottling ? 'activo' : 'inactivo'}, recomiendo ${state.settings.wifiScanThrottling ? 'mantener el perfil actual o Ahorro' : `ejecutar Todo listo para activar la limitación Wi-Fi respetando tu escala ${targetScale}x`}.`;
     } else if (lower.includes('temp') || lower.includes('calor') || lower.includes('térmic')) {
       reply = `Temperatura actual: ${state.telemetry.tempC} °C (zona ${thermal}). ${thermal === 'normal' ? 'Todas las operaciones seguras están habilitadas.' : 'Las guardas térmicas protegen el equipo restringiendo fstrim/inferencia/escrituras.'}`;
     } else if (lower.includes('dns')) {
-      reply = `Tu DNS privado está configurado y ${state.settings.privateDnsProtected ? 'protegido contra reemplazos silenciosos' : 'sin protección fija'}. Al exportar diagnósticos se redacta automáticamente.`;
+      reply = `Tu DNS privado está ${state.settings.privateDnsProtected ? 'protegido contra reemplazos silenciosos y enmascarado en pantalla' : 'en modo automático'}. Al exportar diagnósticos se redacta automáticamente.`;
     } else if (lower.includes('riesgo') || lower.includes('shizuku')) {
       reply = `Autonomía actual: «${state.autonomyLevel}». Incluso en el nivel más alto nunca ejecuto acciones de Riesgo ni desbloqueo la Lista Negra sin tu doble confirmación.`;
     } else {
-      reply = `Resumen local (sin nube): Salud depende de ${state.telemetry.tempC} °C, RAM ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB, modo ${state.privilegeMode === 'none' ? 'sin Shizuku' : 'UID 2000'} y ${state.journal.length} entrada(s) en el diario cifrado. Pregúntame por batería, temperatura, DNS, almacenamiento o riesgo.`;
+      reply = `Resumen local (sin nube): Salud depende de ${state.telemetry.tempC} °C, RAM ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB, modo ${state.privilegeMode === 'none' ? 'sin Shizuku' : state.privilegeMode.toUpperCase()} y ${state.journal.length} entrada(s) en el diario cifrado. Pregúntame por batería, temperatura, DNS, almacenamiento o riesgo.`;
     }
 
     const now = new Date().toISOString();
@@ -103,21 +105,22 @@ export function IaView() {
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Local v2.2' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Neural Core v2.8' },
       ],
     }));
     setChatInput('');
   };
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v2.2 (com.atlascore.android)
+    const raw = `App: Atlas Core v2.8.0 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
+WriteSecureSettings: ${state.hasWriteSecureSettings}
 ThermalC: ${state.telemetry.tempC} (${thermal})
 Battery: ${state.telemetry.batteryPct}% charging=${state.telemetry.charging}
 RAM: ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB
 Storage: ${state.telemetry.storageUsedGb}/${state.telemetry.storageTotalGb} GB
 AnimationScale: ${state.settings.animationScale}x
-RefreshMode: ${state.settings.refreshMode}
+RefreshMode: ${state.settings.refreshMode} Hz
 WifiScanThrottle: ${state.settings.wifiScanThrottling}
 PrivateDNS: ${state.settings.privateDnsHost} (protected=${state.settings.privateDnsProtected})
 ActiveProfile: ${state.activeProfileId}
@@ -169,15 +172,15 @@ JournalEntries: ${state.journal.length}`;
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Inteligencia local y opcional</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Red anticipatoria local sin API key, runtime cuantizado opcional bajo demanda y asesor en línea con confirmación previa.
+            Atlas Neural Core local sin API key, runtime cuantizado opcional bajo consentimiento y asesor en línea opcional.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
             { id: 'local', label: 'IA local' },
-            { id: 'runtime', label: 'Modelos descargables' },
-            { id: 'online', label: 'Asesor en línea' },
+            { id: 'runtime', label: 'Runtimes locales' },
+            { id: 'online', label: 'IA online opcional' },
           ] as const).map((t) => (
             <button
               key={t.id}
@@ -195,19 +198,18 @@ JournalEntries: ${state.journal.length}`;
 
       {tab === 'local' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Forecasts + Autonomy */}
+          {/* Forecasts + Autonomy (3 levels matching APK AiAutonomyLevel) */}
           <div className="lg:col-span-5 space-y-5">
             <div className="ac-surface p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[var(--ac-accent)]" />
                 <h2 className="font-display text-base font-semibold">Nivel de autonomía local</h2>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {([
-                  { id: 'propose', label: 'Solo proponer' },
+                  { id: 'propose', label: 'Solo avisar' },
                   { id: 'safe', label: 'Aplicar seguro' },
-                  { id: 'plan', label: 'Delegar con plan' },
-                  { id: 'allowlist', label: 'Total (lista blanca)' },
+                  { id: 'allowlist', label: 'Autónomo total' },
                 ] as { id: AutonomyLevel; label: string }[]).map((opt) => (
                   <button
                     key={opt.id}
@@ -215,7 +217,7 @@ JournalEntries: ${state.journal.length}`;
                     onClick={() =>
                       setState((prev) => ({ ...prev, autonomyLevel: opt.id }))
                     }
-                    className={`py-2 px-2.5 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[40px] ac-focus ${
+                    className={`py-2 px-2 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[40px] ac-focus ${
                       state.autonomyLevel === opt.id
                         ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
                         : 'border-[var(--ac-border)]'
@@ -297,7 +299,7 @@ JournalEntries: ${state.journal.length}`;
                       m.role === 'user' ? 'opacity-80' : 'text-[var(--ac-ink-muted)]'
                     }`}
                   >
-                    {m.role === 'user' ? 'Tú' : m.model || 'Atlas Local'} · {new Date(m.at).toLocaleTimeString()}
+                    {m.role === 'user' ? 'Tú' : m.model || 'Atlas Neural Core'} · {new Date(m.at).toLocaleTimeString()}
                   </p>
                 </div>
               ))}
@@ -347,48 +349,48 @@ JournalEntries: ${state.journal.length}`;
                       {mod.runtime} · {mod.quantization} · {mod.license}
                     </p>
                   </div>
-                  <span className="font-mono-tabular text-xs font-semibold">{mod.sizeGb} GB</span>
+                  <span className="font-mono-tabular text-xs font-semibold">{mod.sizeLabel}</span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="ac-surface-muted p-2.5">
                     <p className="text-[var(--ac-ink-muted)]">RAM mín.</p>
                     <p className="font-mono-tabular font-semibold mt-0.5">{mod.minRamGb} GB</p>
                   </div>
                   <div className="ac-surface-muted p-2.5">
-                    <p className="text-[var(--ac-ink-muted)]">Límite hilos</p>
-                    <p className="font-mono-tabular font-semibold mt-0.5">{mod.maxThreads}</p>
-                  </div>
-                  <div className="ac-surface-muted p-2.5">
-                    <p className="text-[var(--ac-ink-muted)]">Descarga inact.</p>
-                    <p className="font-mono-tabular font-semibold mt-0.5">{mod.idleUnloadMin} min</p>
+                    <p className="text-[var(--ac-ink-muted)]">Estado</p>
+                    <p className="font-mono-tabular font-semibold mt-0.5">
+                      {mod.installed ? 'Listo / Integrado' : 'Bajo demanda'}
+                    </p>
                   </div>
                 </div>
 
                 <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] break-all">
-                  SHA-256: {mod.sha256.slice(0, 32)}…
+                  SHA-256: {mod.sha256}
                 </p>
 
-                <button
-                  type="button"
-                  disabled={thermal !== 'normal'}
-                  onClick={() =>
-                    mod.downloaded
-                      ? setState((prev) => ({
-                          ...prev,
-                          localModels: prev.localModels.map((m) =>
-                            m.id === mod.id ? { ...m, downloaded: false } : m,
-                          ),
-                        }))
-                      : setDownloadModelTarget(mod)
-                  }
-                  className={`w-full py-2.5 text-sm font-medium min-h-[42px] inline-flex items-center justify-center gap-2 ac-focus ${
-                    mod.downloaded ? 'ac-btn-secondary' : 'ac-btn-primary'
-                  }`}
-                >
-                  <Download className="w-4 h-4" />
-                  {mod.downloaded ? 'Eliminar modelo local' : 'Solicitar descarga con consentimiento'}
-                </button>
+                {mod.id !== 'rt.atlas_tiny_mlp' && (
+                  <button
+                    type="button"
+                    disabled={thermal !== 'normal'}
+                    onClick={() =>
+                      mod.installed
+                        ? setState((prev) => ({
+                            ...prev,
+                            localModels: prev.localModels.map((m) =>
+                              m.id === mod.id ? { ...m, installed: false } : m,
+                            ),
+                          }))
+                        : setDownloadModelTarget(mod)
+                    }
+                    className={`w-full py-2.5 text-sm font-medium min-h-[42px] inline-flex items-center justify-center gap-2 ac-focus ${
+                      mod.installed ? 'ac-btn-secondary' : 'ac-btn-primary'
+                    }`}
+                  >
+                    <Download className="w-4 h-4" />
+                    {mod.installed ? 'Quitar registro local' : 'Solicitar descarga con consentimiento'}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -418,7 +420,7 @@ JournalEntries: ${state.journal.length}`;
               rows={3}
               value={onlineQuestion}
               onChange={(e) => setOnlineQuestion(e.target.value)}
-              placeholder="Ej. ¿Conviene bajar la escala de animación y activar ahorro Wi-Fi antes de jugar?"
+              placeholder="Ej. ¿Conviene activar limitación de escaneo Wi-Fi antes de viajar?"
               className="w-full px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
             />
           </div>
@@ -450,8 +452,8 @@ JournalEntries: ${state.journal.length}`;
       <ConfirmModal
         open={Boolean(downloadModelTarget)}
         title={`Consentimiento de descarga: ${downloadModelTarget?.name ?? ''}`}
-        description={`Runtime: ${downloadModelTarget?.runtime ?? ''} · Tamaño: ${downloadModelTarget?.sizeGb ?? 0} GB · RAM mínima: ${downloadModelTarget?.minRamGb ?? 0} GB · Licencia: ${downloadModelTarget?.license ?? ''}.`}
-        warning={`SHA-256 esperado: ${downloadModelTarget?.sha256 ?? ''}. En esta vista previa web no se descargan archivos binarios de gran tamaño; solo se registra la selección del modelo para el APK.`}
+        description={`Runtime: ${downloadModelTarget?.runtime ?? ''} · Tamaño: ${downloadModelTarget?.sizeLabel ?? ''} · RAM mínima: ${downloadModelTarget?.minRamGb ?? 0} GB · Licencia: ${downloadModelTarget?.license ?? ''}.`}
+        warning={`Verificación: ${downloadModelTarget?.sha256 ?? ''}. En esta vista previa web no se descargan archivos binarios de gran tamaño; solo se registra la selección para el APK.`}
         confirmLabel="Confirmar registro"
         onClose={() => setDownloadModelTarget(null)}
         onConfirm={() => {
@@ -459,7 +461,7 @@ JournalEntries: ${state.journal.length}`;
           setState((prev) => ({
             ...prev,
             localModels: prev.localModels.map((m) =>
-              m.id === downloadModelTarget.id ? { ...m, downloaded: true } : m,
+              m.id === downloadModelTarget.id ? { ...m, installed: true } : m,
             ),
           }));
           pushToast(`Modelo «${downloadModelTarget.name}» registrado para runtime bajo demanda.`, 'ok');

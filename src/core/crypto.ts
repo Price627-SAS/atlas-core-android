@@ -101,12 +101,15 @@ export async function decryptJournalEntry(env: EncryptedPayload): Promise<unknow
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+export const GENESIS_HASH = 'GENESIS_ATLAS_CORE_V2_8';
+
 export async function verifyJournalChain(
   entries: JournalEntry[],
 ): Promise<{ valid: boolean; checked: number; brokenAtId: string | null }> {
   // Entries are stored newest-first in state; verify oldest -> newest
   const ordered = [...entries].sort((a, b) => a.seq - b.seq);
-  let expectedPrev = 'GENESIS_ATLAS_CORE_V2_2';
+  if (ordered.length === 0) return { valid: true, checked: 0, brokenAtId: null };
+  let expectedPrev = ordered[0].prevHash === 'GENESIS_ATLAS_CORE_V2_2' ? 'GENESIS_ATLAS_CORE_V2_2' : GENESIS_HASH;
   for (const entry of ordered) {
     if (entry.prevHash !== expectedPrev) {
       return { valid: false, checked: ordered.length, brokenAtId: entry.id };
@@ -130,7 +133,7 @@ export async function encryptBackupBundle(
   const json = JSON.stringify(data);
   const sha256 = await sha256Hex(json);
 
-  const effectiveSecret = password.trim() || 'ATLAS-DEVICE-LOCAL-KEY-V2.2';
+  const effectiveSecret = password.trim() || 'ATLAS-DEVICE-LOCAL-KEY-V2.8';
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const baseKey = await crypto.subtle.importKey(
@@ -155,7 +158,7 @@ export async function encryptBackupBundle(
 
   return {
     format: 'atlas-core-backup',
-    version: '2.2.0',
+    version: '2.8.0',
     createdAt,
     sha256,
     encrypted: true,
@@ -168,6 +171,7 @@ export async function encryptBackupBundle(
 export async function decryptBackupBundle(
   bundle: {
     format?: string;
+    version?: string;
     sha256?: string;
     saltB64?: string;
     ivB64?: string;
@@ -178,7 +182,9 @@ export async function decryptBackupBundle(
   if (!bundle.saltB64 || !bundle.ivB64 || !bundle.ciphertextB64) {
     throw new Error('Formato de respaldo incompleto o inválido.');
   }
-  const effectiveSecret = password.trim() || 'ATLAS-DEVICE-LOCAL-KEY-V2.2';
+  const defaultKey =
+    bundle.version === '2.2.0' ? 'ATLAS-DEVICE-LOCAL-KEY-V2.2' : 'ATLAS-DEVICE-LOCAL-KEY-V2.8';
+  const effectiveSecret = password.trim() || defaultKey;
   const baseKey = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(effectiveSecret),

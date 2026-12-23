@@ -12,6 +12,8 @@ export function DiarioView() {
   const [decryptedId, setDecryptedId] = useState<string | null>(null);
   const [decryptedText, setDecryptedText] = useState<string>('');
 
+  const newestReversible = state.journal.find((j) => j.reversible && !j.rolledBack && j.keyPath);
+
   const filtered = state.journal.filter((j) => {
     if (statusFilter !== 'ALL' && j.status !== statusFilter) return false;
     if (!search.trim()) return true;
@@ -19,7 +21,8 @@ export function DiarioView() {
     return (
       j.action.toLowerCase().includes(q) ||
       j.command.toLowerCase().includes(q) ||
-      j.moduleId.toLowerCase().includes(q)
+      j.moduleId.toLowerCase().includes(q) ||
+      (j.diagnosticDetail?.toLowerCase().includes(q) ?? false)
     );
   });
 
@@ -47,7 +50,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core',
+        app: 'Atlas Core v2.8.0',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -59,6 +62,7 @@ export function DiarioView() {
           status: j.status,
           moduleId: j.moduleId,
           command: j.command,
+          diagnosticDetail: j.diagnosticDetail,
           hash: j.hash,
           prevHash: j.prevHash,
         })),
@@ -106,11 +110,20 @@ export function DiarioView() {
           </button>
           <button
             type="button"
+            disabled={!newestReversible}
+            onClick={() => newestReversible && rollbackEntry(newestReversible.id)}
+            className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 ac-focus"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Deshacer último
+          </button>
+          <button
+            type="button"
             onClick={() => rollbackAll()}
             className="ac-btn-primary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Rollback global
+            Deshacer todo
           </button>
         </div>
       </div>
@@ -137,7 +150,7 @@ export function DiarioView() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar acción, comando o módulo…"
+            placeholder="Buscar acción, comando o detalle…"
             className="w-full pl-9 pr-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface)] ac-focus"
           />
         </div>
@@ -197,6 +210,11 @@ export function DiarioView() {
                     <p className="font-mono-tabular text-xs text-[var(--ac-ink-muted)] mt-0.5 break-all">
                       {entry.command}
                     </p>
+                    {entry.diagnosticDetail && (
+                      <p className="text-xs text-[var(--ac-warn)] mt-1 leading-snug">
+                        Causa / detalle: {entry.diagnosticDetail}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, Plus, ShieldCheck, Zap } from 'lucide-react';
+import { Info, Pause, Play, Plus, ShieldCheck, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { AuditedPackage, StandbyBucket, TriggerRule } from '../types/atlas';
 
@@ -21,7 +21,7 @@ export function AuditoriaView() {
   const toggleBootContain = async (pkg: AuditedPackage) => {
     const next = !pkg.bootContained;
     await executePsevj({
-      action: `${next ? 'Contener' : 'Restaurar'} arranque BOOT_COMPLETED de ${pkg.label}`,
+      action: `${next ? 'Contener' : 'Restaurar'} segundo plano / BOOT_COMPLETED de ${pkg.label}`,
       moduleId: 'atlas.autostart_boot_audit',
       command: `cmd appops set ${pkg.packageName} RUN_IN_BACKGROUND ${next ? 'ignore' : 'allow'}`,
       risk: 'Avanzado',
@@ -42,7 +42,7 @@ export function AuditoriaView() {
       action: `Standby bucket ${pkg.label} → ${bucket}`,
       moduleId: 'atlas.doze_wakelock_control',
       command: `am set-standby-bucket ${pkg.packageName} ${bucket}`,
-      risk: 'Seguro',
+      risk: 'Normal',
       requiresUid2000: true,
       keyPath: `package.bucket:${pkg.id}`,
       beforeValue: before,
@@ -57,10 +57,10 @@ export function AuditoriaView() {
   const toggleFreeze = async (pkg: AuditedPackage) => {
     const next = !pkg.frozen;
     await executePsevj({
-      action: `${next ? 'Congelar' : 'Descongelar'} usuario 0: ${pkg.label}`,
+      action: `${next ? 'Congelar' : 'Reactivar'} usuario 0: ${pkg.label}`,
       moduleId: 'atlas.debloat',
-      command: `pm disable-user --user 0 ${pkg.packageName}`,
-      risk: 'Experto',
+      command: next ? `pm disable-user --user 0 ${pkg.packageName}` : `pm enable ${pkg.packageName}`,
+      risk: next ? 'Avanzado' : 'Normal',
       requiresUid2000: true,
       keyPath: `package.frozen:${pkg.id}`,
       beforeValue: pkg.frozen,
@@ -73,12 +73,16 @@ export function AuditoriaView() {
   };
 
   const evaluateTrigger = async (rule: TriggerRule) => {
+    if (state.automationsPaused) {
+      pushToast('Automatizaciones en pausa global. Reanuda el motor para disparar reglas.', 'warn');
+      return;
+    }
     await executePsevj({
       action: `Disparador evaluado: ${rule.name}`,
-      moduleId: 'atlas.trigger_automation_engine',
+      moduleId: 'atlas.trigger_engine',
       command: rule.command,
       risk: 'Seguro',
-      requiresUid2000: true,
+      requiresUid2000: false,
       apply: (s) => ({
         ...s,
         triggers: s.triggers.map((t) =>
@@ -115,7 +119,7 @@ export function AuditoriaView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Auditoría y automatización</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Permisos, sensores, rastreadores, arranque BOOT_COMPLETED, Doze/wakelocks y disparadores con histéresis de 120 s.
+            Permisos, sensores, BOOT_COMPLETED, Doze/Standby y disparadores con histéresis de 120 s.
           </p>
         </div>
 
@@ -137,6 +141,13 @@ export function AuditoriaView() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="ac-surface-muted px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--ac-ink-muted)]">
+        <Info className="w-4 h-4 text-[var(--ac-accent)] shrink-0 mt-0.5" />
+        <span>
+          Vista previa web — en el APK nativo `PackageManager` y `SensorManager` auditan todas las aplicaciones reales instaladas en tu teléfono.
+        </span>
       </div>
 
       {tab === 'permisos' && (
@@ -183,14 +194,14 @@ export function AuditoriaView() {
                         onClick={() => toggleBootContain(p)}
                         className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
                       >
-                        {p.bootContained ? 'Permitir arranque' : 'Contener arranque'}
+                        {p.bootContained ? 'Permitir fondo' : 'Fondo Off'}
                       </button>
                       <button
                         type="button"
                         onClick={() => toggleFreeze(p)}
                         className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
                       >
-                        {p.frozen ? 'Descongelar' : 'Congelar (u0)'}
+                        {p.frozen ? 'Reactivar' : 'Congelar (u0)'}
                       </button>
                     </>
                   )}
@@ -208,7 +219,7 @@ export function AuditoriaView() {
               <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
                 <th className="py-3 px-4 font-medium">Aplicación</th>
                 <th className="py-3 px-4 font-medium text-right">Wakelocks/h</th>
-                <th className="py-3 px-4 font-medium">Standby Bucket</th>
+                <th className="py-3 px-4 font-medium">Standby Bucket (am)</th>
                 <th className="py-3 px-4 font-medium">Estado</th>
               </tr>
             </thead>
@@ -246,6 +257,32 @@ export function AuditoriaView() {
 
       {tab === 'disparadores' && (
         <div className="space-y-5">
+          {/* Global pause matching APK OptimizarScreen */}
+          <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-base font-semibold">Automatización (histéresis 120 s)</h2>
+              <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                {state.automationsPaused
+                  ? 'Motor en pausa global: ninguna regla se dispara automáticamente.'
+                  : 'Motor activo: evalúa batería, temperatura y horario nocturno pasando por AllowlistExecutor.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !state.automationsPaused;
+                setState((prev) => ({ ...prev, automationsPaused: next }));
+                pushToast(next ? 'Automatizaciones pausadas globalmente.' : 'Automatizaciones activas.', 'info');
+              }}
+              className={`px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus ${
+                state.automationsPaused ? 'ac-btn-primary' : 'ac-btn-secondary'
+              }`}
+            >
+              {state.automationsPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              {state.automationsPaused ? 'Reanudar motor' : 'Pausar todo'}
+            </button>
+          </div>
+
           <form onSubmit={handleAddTrigger} className="ac-surface p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Nombre de la regla</label>
@@ -285,7 +322,7 @@ export function AuditoriaView() {
                   </div>
                   <p className="text-xs text-[var(--ac-ink-muted)]">{rule.actionLabel}</p>
                   <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
-                    Histéresis {rule.hysteresisSec} s · Cooldown {rule.cooldownMin} min · {rule.lastTriggeredAt ? `Última: ${new Date(rule.lastTriggeredAt).toLocaleTimeString()}` : 'Sin disparos recientes'}
+                    Métrica: {rule.metric} {rule.operator} {rule.threshold} · Histéresis {rule.hysteresisSec} s · Cooldown {rule.cooldownMin} min · {rule.lastTriggeredAt ? `Última: ${new Date(rule.lastTriggeredAt).toLocaleTimeString()}` : 'Sin disparos recientes'}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
@@ -307,8 +344,9 @@ export function AuditoriaView() {
                   </label>
                   <button
                     type="button"
+                    disabled={state.automationsPaused}
                     onClick={() => evaluateTrigger(rule)}
-                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
+                    className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] inline-flex items-center gap-1.5 disabled:opacity-40 ac-focus"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Probar regla

@@ -10,20 +10,26 @@ export type NavSection =
 
 export type Locale = 'es' | 'en';
 
-export type RiskLevel = 'Seguro' | 'Avanzado' | 'Experto' | 'Riesgo';
+export type RiskLevel = 'Seguro' | 'Normal' | 'Avanzado' | 'Experto' | 'Riesgo';
 
-export type PrivilegeMode = 'shizuku' | 'axmanager' | 'none';
+export type PrivilegeMode = 'shizuku' | 'axmanager' | 'wss' | 'none';
 
 export type ThermalZone = 'normal' | 'caution' | 'critical';
 
+export type UxMode = 'principiante' | 'avanzado';
+
+export type DarkModePreference = 'auto' | 'light' | 'dark';
+
 export type ThemePresetId =
+  | 'carbon'
+  | 'amoled'
+  | 'bosque'
+  | 'grafito'
   | 'sinfonia'
   | 'claro'
-  | 'carbon'
   | 'lab'
   | 'candy'
   | 'material-you'
-  | 'amoled'
   | 'custom';
 
 export type RadiusPreset = 'compact' | 'medium' | 'expressive';
@@ -45,41 +51,41 @@ export interface CustomTheme extends ThemeConfig {
 }
 
 export type AnimationScale = '0.0' | '0.1' | '0.2' | '0.5' | '1.0';
-export type RefreshMode = '60' | '120' | 'LTPO';
+export type RefreshMode = '60' | '90' | '120';
 export type GameMode = 'standard' | 'performance' | 'battery';
 export type StandbyBucket = 'active' | 'working_set' | 'frequent' | 'rare' | 'restricted';
-export type AutonomyLevel = 'propose' | 'safe' | 'plan' | 'allowlist';
+export type AutonomyLevel = 'propose' | 'safe' | 'allowlist';
 export type UpdateChannel = 'Canary' | 'Alfa' | 'Beta' | 'Estable';
+
+export interface DnsProfileSpec {
+  id: string;
+  name: string;
+  hostname: string;
+  mode: 'automatic' | 'hostname';
+  situation: string;
+  plainDescription: string;
+}
 
 export interface ToolSettings {
   animationScale: AnimationScale;
   privateDnsHost: string;
   privateDnsProtected: boolean;
+  selectedDnsProfileId: string;
   alwaysOnDisplay: boolean;
   windowBlur: boolean;
   wifiScanThrottling: boolean;
-  bleScanDisabled: boolean;
   warmLight: boolean;
   showTouches: boolean;
-  dndEnabled: boolean;
-  fixedPerformance: boolean;
   refreshMode: RefreshMode;
-  resolutionScale: '100%' | '85%' | '75%';
-  safeCacheLastCleaned: string | null;
+  fstrimRetryWhenCool: boolean;
   lastFstrim: string | null;
-  touchHighSensitivity: boolean;
-  hapticsEnabled: boolean;
 }
 
 export interface ProfileSnapshot {
   animationScale: AnimationScale;
   refreshMode: RefreshMode;
-  windowBlur: boolean;
-  dndEnabled: boolean;
-  fixedPerformance: boolean;
   wifiScanThrottling: boolean;
   warmLight: boolean;
-  alwaysOnDisplay: boolean;
 }
 
 export interface AtlasProfile {
@@ -134,7 +140,7 @@ export interface EncryptedPayload {
 }
 
 export interface JournalEntry {
-  id: string;
+  id: StringOrEmpty;
   seq: number;
   timestamp: string;
   action: string;
@@ -147,6 +153,7 @@ export interface JournalEntry {
   keyPath?: string;
   beforeValue?: unknown;
   afterValue?: unknown;
+  diagnosticDetail?: string;
   snapshotLabel: string;
   steps: JournalStepTrace[];
   prevHash: string;
@@ -154,10 +161,13 @@ export interface JournalEntry {
   encrypted: EncryptedPayload;
 }
 
+type StringOrEmpty = string;
+
 export interface AtlasModuleSpec {
   id: string;
   version: string;
   title: string;
+  category: string;
   description: string;
   requiresUid2000: boolean;
   readOnlyFallback: boolean;
@@ -169,22 +179,10 @@ export interface AtlasModuleSpec {
   experimental: boolean;
   risk: RiskLevel;
   enabled: boolean;
+  revoked?: boolean;
+  installed?: boolean;
+  updateAvailable?: boolean;
   note?: string;
-}
-
-export interface DownloadableModule {
-  id: string;
-  name: string;
-  version: string;
-  sourceUrl: string;
-  compat: string;
-  signer: string;
-  publicKeyFingerprint: string;
-  sha256: string;
-  verified: boolean;
-  installed: boolean;
-  revoked: boolean;
-  description: string;
 }
 
 export interface GameEntry {
@@ -196,20 +194,9 @@ export interface GameEntry {
   isCustom?: boolean;
   installed: boolean;
   mode: GameMode;
-  renderScale: number;
-  targetHz: RefreshMode | '90';
-  dndOnLaunch: boolean;
+  targetFps: number;
+  targetHz: RefreshMode;
   artCompiled: boolean;
-  angleExperimental: boolean;
-  frozenBgPackages: string[];
-}
-
-export interface CrosshairConfig {
-  enabled: boolean;
-  style: 'dot' | 'cross' | 'ring';
-  size: number;
-  opacity: number;
-  color: string;
 }
 
 export interface AuditedPackage {
@@ -233,7 +220,7 @@ export interface TriggerRule {
   id: string;
   name: string;
   enabled: boolean;
-  metric: 'battery' | 'charging' | 'temp' | 'network' | 'dns';
+  metric: 'battery' | 'charging' | 'temp' | 'night';
   operator: '<=' | '>=' | '==';
   threshold: string;
   actionLabel: string;
@@ -246,15 +233,13 @@ export interface TriggerRule {
 export interface LocalModelSpec {
   id: string;
   name: string;
-  runtime: 'LiteRT / MediaPipe' | 'llama.cpp';
+  runtime: 'Atlas Neural MLP' | 'LiteRT / GGUF opcional';
   quantization: string;
-  sizeGb: number;
+  sizeLabel: string;
   minRamGb: number;
   license: string;
   sha256: string;
-  downloaded: boolean;
-  maxThreads: number;
-  idleUnloadMin: number;
+  installed: boolean;
 }
 
 export interface AiChatMessage {
@@ -284,32 +269,33 @@ export interface DeviceTelemetry {
   storageUsedGb: number;
   storageTotalGb: number;
   networkLabel: string;
-  duplicateFilesMb: number;
-  reclaimableCacheMb: number;
-  batteryHealthNote: string;
   isBrowserBatteryReal: boolean;
 }
 
 export interface AtlasState {
   version: number;
   locale: Locale;
+  uxMode: UxMode;
+  darkModePreference: DarkModePreference;
   theme: ThemeConfig;
   customThemes: CustomTheme[];
   privilegeMode: PrivilegeMode;
+  hasWriteSecureSettings: boolean;
+  axManagerInstalled: boolean;
   activeProfileId: string;
+  preferredAnimationScale: AnimationScale | null;
   exitProfileSnapshot: ProfileSnapshot | null;
   profiles: AtlasProfile[];
   settings: ToolSettings;
   telemetry: DeviceTelemetry;
   modules: AtlasModuleSpec[];
-  downloadableModules: DownloadableModule[];
   communitySources: string[];
   allowlist: AllowlistRule[];
   blacklist: BlacklistEntry[];
   games: GameEntry[];
-  crosshair: CrosshairConfig;
   packages: AuditedPackage[];
   triggers: TriggerRule[];
+  automationsPaused: boolean;
   journal: JournalEntry[];
   simulateVerifyFailure: boolean;
   autonomyLevel: AutonomyLevel;
@@ -320,6 +306,5 @@ export interface AtlasState {
   lastBackupAt: string | null;
   autoBackupEnabled: boolean;
   safeModeActive: boolean;
-  checklistDoneIds: string[];
-  savedMacros: { id: string; name: string; description: string; steps: string[] }[];
+  favoriteFeatureIds: string[];
 }

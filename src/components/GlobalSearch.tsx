@@ -36,26 +36,29 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
   const index = useMemo<SearchHit[]>(() => {
     const items: SearchHit[] = [
       { id: 'nav-inicio', title: 'Salud del equipo y Todo listo', meta: 'Inicio', section: 'inicio' },
-      { id: 'nav-dns', title: 'DNS privado protegido', meta: 'Herramientas · Red', section: 'herramientas' },
-      { id: 'nav-fstrim', title: 'Almacenamiento y sm fstrim', meta: 'Herramientas · Guardas', section: 'herramientas' },
-      { id: 'nav-bench', title: 'Laboratorio CPU / Memoria / IO', meta: 'Herramientas', section: 'herramientas' },
+      { id: 'nav-blur-hz', title: 'EffectVerifier: Blur, Hz y SystemUI', meta: 'Herramientas · Verificado', section: 'herramientas' },
+      { id: 'nav-statusbar', title: 'Contraer cortina sin root (cmd statusbar)', meta: 'Herramientas', section: 'herramientas' },
+      { id: 'nav-dns', title: '10 perfiles DNS sobre TLS + latencia DoT', meta: 'Herramientas · Red', section: 'herramientas' },
+      { id: 'nav-fstrim', title: 'Almacenamiento, fstrim y reintento automático', meta: 'Herramientas · Guardas', section: 'herramientas' },
+      { id: 'nav-cpu-gpu', title: 'CPU / GPU / zRAM (Requiere root / Solo lectura)', meta: 'Herramientas · Experto', section: 'herramientas' },
       { id: 'nav-wl', title: 'Lista blanca AllowlistExecutor', meta: 'Módulos · Seguridad', section: 'modulos' },
       { id: 'nav-bl', title: 'Lista negra y desbloqueo Riesgo', meta: 'Módulos · Seguridad', section: 'modulos' },
-      { id: 'nav-triggers', title: 'Motor de disparadores (120 s)', meta: 'Auditoría', section: 'auditoria' },
-      { id: 'nav-journal', title: 'Diario AES-256-GCM y rollback', meta: 'Diario', section: 'diario' },
-      { id: 'nav-ai', title: 'IA local anticipatoria y chat', meta: 'IA', section: 'ia' },
-      { id: 'nav-themes', title: 'Temas dinámicos y Material You', meta: 'Sistema', section: 'sistema' },
-      { id: 'nav-backup', title: 'Respaldo cifrado y migración', meta: 'Sistema', section: 'sistema' },
-      { id: 'nav-parity', title: 'Matriz de paridad Web/APK y créditos', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-triggers', title: 'Motor de disparadores (histéresis 120 s)', meta: 'Auditoría', section: 'auditoria' },
+      { id: 'nav-journal', title: 'Diario AES-256-GCM y Deshacer último / todo', meta: 'Diario', section: 'diario' },
+      { id: 'nav-ai', title: 'Atlas Neural Core local y chat persistente', meta: 'IA', section: 'ia' },
+      { id: 'nav-themes', title: '9 temas, Auto tema y QR (atlascore-theme://v1/)', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-wss', title: 'Permisos WRITE_SECURE_SETTINGS y AxManager', meta: 'Sistema · Permisos', section: 'sistema' },
+      { id: 'nav-backup', title: 'Respaldo cifrado AES-256-GCM y migración', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v2.8.0', meta: 'Sistema', section: 'sistema' },
     ];
     state.modules.forEach((m) =>
       items.push({ id: `m_${m.id}`, title: m.title, meta: `Módulo · ${m.id}`, section: 'modulos' }),
     );
     state.games.forEach((g) =>
-      items.push({ id: `g_${g.id}`, title: g.name, meta: `Juego · ${g.region}`, section: 'juegos' }),
+      items.push({ id: `g_${g.id}`, title: g.name, meta: `Juego · ${g.installed ? 'Instalado' : 'No instalado'}`, section: 'juegos' }),
     );
     state.profiles.forEach((p) =>
-      items.push({ id: `p_${p.id}`, title: `Perfil ${p.name}`, meta: 'Inicio · Perfiles', section: 'inicio' }),
+      items.push({ id: `p_${p.id}`, title: `Perfil ${p.name} (${p.target.animationScale}x)`, meta: 'Inicio · 11 Perfiles', section: 'inicio' }),
     );
     return items;
   }, [state.modules, state.games, state.profiles]);
