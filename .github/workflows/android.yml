@@ -3,9 +3,14 @@ name: Android CI (Atlas Core v4.0.3)
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -25,18 +30,18 @@ jobs:
       - name: Verify required signing secrets are present (values never printed)
         shell: bash
         env:
-          ATLAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.ATLAS_RELEASE_KEYSTORE_BASE64 }}
-          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
-          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
-          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           MISSING=()
           for VAR in \
-            ATLAS_RELEASE_KEYSTORE_BASE64 \
-            ATLAS_RELEASE_STORE_PASSWORD \
-            ATLAS_RELEASE_KEY_ALIAS \
-            ATLAS_RELEASE_KEY_PASSWORD; do
+            RELEASE_KEYSTORE_BASE64 \
+            RELEASE_KEYSTORE_PASSWORD \
+            RELEASE_KEY_ALIAS \
+            RELEASE_KEY_PASSWORD; do
             if [ -z "${!VAR:-}" ]; then
               MISSING+=("$VAR")
             fi
@@ -45,7 +50,7 @@ jobs:
             echo "::error::Missing or empty required GitHub Actions secret(s): ${MISSING[*]}. See docs/SIGNING_AND_RELEASE.md." >&2
             exit 1
           fi
-          echo "All 4 required ATLAS_RELEASE_* secrets are present (values redacted)."
+          echo "All 4 required RELEASE_* secrets are present (values redacted)."
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
@@ -76,11 +81,11 @@ jobs:
       - name: Decode production release keystore into runner temp
         shell: bash
         env:
-          ATLAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.ATLAS_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           KEYSTORE_FILE="$RUNNER_TEMP/atlas-release.jks"
-          printf '%s' "$ATLAS_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
           if [ ! -s "$KEYSTORE_FILE" ]; then
             echo "::error::Decoded release keystore is empty." >&2
@@ -97,9 +102,9 @@ jobs:
 
       - name: Build Signed Release APK (assembleRelease)
         env:
-          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
-          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
-          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
+          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 
       - name: Verify signed release APK, signature, badging and SHA-256
@@ -192,3 +197,12 @@ jobs:
             dist/atlas-core-v4.0.3.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/atlas-core-v4.0.3.apk
+            dist/atlas-core-v4.0.3.apk.sha256
+          generate_release_notes: true

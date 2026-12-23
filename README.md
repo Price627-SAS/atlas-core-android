@@ -166,11 +166,11 @@ El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android
 
 ### Firma de producción estricta en CI
 El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *fail-closed*:
-- Exige la presencia de los 4 secretos de entorno: `ATLAS_RELEASE_KEYSTORE_BASE64`, `ATLAS_RELEASE_STORE_PASSWORD`, `ATLAS_RELEASE_KEY_ALIAS` y `ATLAS_RELEASE_KEY_PASSWORD`.
+- Exige la presencia de los 4 secretos en GitHub Settings: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` (mapeados internamente a las variables `ATLAS_RELEASE_*` de Gradle).
 - Comprueba su existencia sin imprimir sus valores.
 - Rechaza cualquier binario `app-release-unsigned.apk` y **nunca** utiliza `debug.keystore` como reemplazo en release.
 - Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4003`, `versionName = 4.0.3`) con `aapt2`/`aapt dump badging`.
-- Genera el paquete final `dist/atlas-core-v4.0.3.apk` y su suma `dist/atlas-core-v4.0.3.apk.sha256`.
+- Genera el paquete final `dist/atlas-core-v4.0.3.apk` y su suma `dist/atlas-core-v4.0.3.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
 - Para más detalles, consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---

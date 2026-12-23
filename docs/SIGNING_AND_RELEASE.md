@@ -4,30 +4,33 @@ A partir de **v4.0.2** y endurecido en **v4.0.3**, Atlas Core **nunca** firma un
 
 ## Estado actual en GitHub Actions
 
-- Los 4 secretos `ATLAS_RELEASE_*` **ya están cargados** en **Settings → Secrets and variables → Actions** del repositorio `Price627-SAS/atlas-core-android`.
+- Los 4 secretos **ya están cargados** en **Settings → Secrets and variables → Actions** del repositorio `Price627-SAS/atlas-core-android` bajo los nombres exactos `RELEASE_*`.
 - El workflow `.github/workflows/android.yml` **falla de inmediato** si cualquiera de los 4 secretos falta o está vacío, comprobando únicamente su presencia (nunca imprime ni registra sus valores).
+- El workflow mapea los secretos de GitHub a las variables internas de compilación que consume Gradle (`ATLAS_RELEASE_*`).
 - Un run verde de CI **garantiza** que el artefacto generado está firmado con la clave de producción, pasó `apksigner verify --verbose --print-certs` y coincide en metadatos (`com.atlascore.android`, `versionCode = 4003`, `versionName = 4.0.3`).
+- Al hacer push a un tag que comience por `v*` (p. ej. `v4.0.3`), el workflow publica automáticamente la release en GitHub con `dist/atlas-core-v4.0.3.apk` y `dist/atlas-core-v4.0.3.apk.sha256`.
 
-## Secretos configurados en GitHub Actions
+## Secretos configurados en GitHub Actions (Settings → Secrets and variables → Actions)
 
-| Secreto | Descripción |
-|---|---|
-| `ATLAS_RELEASE_KEYSTORE_BASE64` | Contenido del keystore de producción codificado en Base64 (`base64 -w0 atlas-release.jks`). |
-| `ATLAS_RELEASE_STORE_PASSWORD` | Contraseña del keystore. |
-| `ATLAS_RELEASE_KEY_ALIAS` | Alias de la clave privada. |
-| `ATLAS_RELEASE_KEY_PASSWORD` | Contraseña de la clave privada. |
+| Secreto en GitHub | Variable interna Gradle (`System.getenv`) | Descripción |
+|---|---|---|
+| `RELEASE_KEYSTORE_BASE64` | `ATLAS_RELEASE_KEYSTORE` | Contenido del keystore de producción en Base64 (`base64 -w0 atlas-release.jks`), decodificado al vuelo en `$RUNNER_TEMP/atlas-release.jks`. |
+| `RELEASE_KEYSTORE_PASSWORD` | `ATLAS_RELEASE_STORE_PASSWORD` | Contraseña del keystore de release. |
+| `RELEASE_KEY_ALIAS` | `ATLAS_RELEASE_KEY_ALIAS` | Alias de la clave privada (p. ej. `atlascore`). |
+| `RELEASE_KEY_PASSWORD` | `ATLAS_RELEASE_KEY_PASSWORD` | Contraseña de la clave privada de release. |
 
 Nunca subas el archivo `.jks` ni sus contraseñas al repositorio (protegidos por `.gitignore`). Conserva una copia de seguridad cifrada fuera de Git: Android no permite actualizar una app instalada si cambia la firma.
 
 ## Qué valida cada ejecución de `.github/workflows/android.yml`
 
-1. **Presencia de secretos**: falla al inicio si falta o está vacío cualquiera de los 4 `ATLAS_RELEASE_*` (sin imprimir valores).
-2. **Decodificación temporal segura**: escribe el keystore en `$RUNNER_TEMP/atlas-release.jks` con permisos `600` y lo elimina en un paso `if: always()`.
-3. **Compilación y tests**: ejecuta `testDebugUnitTest`, `assembleDebug` y `assembleRelease`.
+1. **Presencia de secretos**: falla al inicio si falta o está vacío cualquiera de los 4 secretos `RELEASE_*` (sin imprimir valores).
+2. **Decodificación temporal segura**: escribe el keystore en `$RUNNER_TEMP/atlas-release.jks` con permisos `600`, expone `ATLAS_RELEASE_KEYSTORE` en el entorno y lo elimina en un paso `if: always()`.
+3. **Compilación y tests**: ejecuta `testDebugUnitTest`, `assembleDebug` y `assembleRelease` pasando las variables `ATLAS_RELEASE_*` a Gradle.
 4. **Rechazo de APK sin firmar**: exige `app/build/outputs/apk/release/app-release.apk` y falla si existe `app-release-unsigned.apk`.
 5. **Firma verificada**: ejecuta `apksigner verify --verbose --print-certs` desde `$ANDROID_HOME/build-tools/*/apksigner`.
 6. **Metadatos exactos**: usa `aapt2`/`aapt dump badging` para validar `package='com.atlascore.android'`, `versionCode='4003'` y `versionName='4.0.3'`.
 7. **Integridad y artefacto**: genera `dist/atlas-core-v4.0.3.apk` y `dist/atlas-core-v4.0.3.apk.sha256` y los sube como `atlas-core-v4.0.3-release-apk` (`if-no-files-found: error`).
+8. **Publicación automática en tags**: en pushes con tag `v*`, publica la release con `softprops/action-gh-release@v2`.
 
 ## Compilación local firmada (opcional)
 
