@@ -1,0 +1,15 @@
+# Atlas Core v2.7.0 Baseline Profile (safe class-level ART AOT rules)
+# No runtime telemetry or debug dependencies are added to release builds.
+Lcom/atlascore/android/MainActivity;
+Lcom/atlascore/android/AtlasApplication;
+Lcom/atlascore/android/ui/AtlasCoreScaffoldKt;
+Lcom/atlascore/android/ui/AtlasViewModel;
+Lcom/atlascore/android/ui/theme/AtlasThemeKt;
+Lcom/atlascore/android/ui/theme/ThemeResolver;
+Lcom/atlascore/android/core/data/AtlasRepository;
+Lcom/atlascore/android/core/model/AtlasDefaults;
+Lcom/atlascore/android/core/model/AtlasPersistedState;
+Lcom/atlascore/android/core/system/DeviceInspector;
+Lcom/atlascore/android/core/system/ProcessRunner;
+Lcom/atlascore/android/core/security/AllowlistExecutor;
+Lcom/atlascore/android/core/engine/PsevjEngine;

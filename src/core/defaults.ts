@@ -232,10 +232,10 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'diario',
     name: 'Diario',
-    description: 'Fluidez equilibrada, escaneo Wi-Fi optimizado y animaciones ágiles.',
+    description: 'Fluidez ágil 0.2x, escaneo Wi-Fi optimizado y respuesta equilibrada.',
     isBuiltIn: true,
     target: {
-      animationScale: '0.5',
+      animationScale: '0.2',
       refreshMode: 'LTPO',
       windowBlur: true,
       dndEnabled: false,
@@ -248,10 +248,10 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'jugar',
     name: 'Jugar',
-    description: '120 Hz, No Molestar, blur reducido y animaciones rápidas.',
+    description: '0.0x instantáneo, 120 Hz, No Molestar y blur reducido.',
     isBuiltIn: true,
     target: {
-      animationScale: '0.2',
+      animationScale: '0.0',
       refreshMode: '120',
       windowBlur: false,
       dndEnabled: true,
@@ -264,10 +264,10 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'trabajar',
     name: 'Trabajar',
-    description: 'Lectura cómoda, distracciones bajas y LTPO constante.',
+    description: 'Lectura cómoda, 0.2x ágil y distracciones bajas.',
     isBuiltIn: true,
     target: {
-      animationScale: '0.5',
+      animationScale: '0.2',
       refreshMode: 'LTPO',
       windowBlur: true,
       dndEnabled: true,
@@ -280,7 +280,7 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'ahorro',
     name: 'Ahorro',
-    description: '60 Hz, sin AOD ni blur para maximizar autonomía.',
+    description: '60 Hz, 0.1x, sin AOD ni blur para maximizar autonomía.',
     isBuiltIn: true,
     target: {
       animationScale: '0.1',
@@ -296,10 +296,10 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'privacidad',
     name: 'Privacidad',
-    description: 'Escaneo reducido y contención estricta de fondo.',
+    description: '0.1x, escaneo reducido y contención estricta de fondo.',
     isBuiltIn: true,
     target: {
-      animationScale: '0.5',
+      animationScale: '0.1',
       refreshMode: '60',
       windowBlur: true,
       dndEnabled: false,
@@ -312,10 +312,10 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   {
     id: 'rendimiento',
     name: 'Rendimiento',
-    description: 'Prioridad de respuesta inmediata en 120 Hz con animaciones 0.1x.',
+    description: 'Prioridad de respuesta inmediata en 120 Hz con animaciones 0.0x.',
     isBuiltIn: true,
     target: {
-      animationScale: '0.1',
+      animationScale: '0.0',
       refreshMode: '120',
       windowBlur: false,
       dndEnabled: false,
@@ -848,6 +848,17 @@ export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v2.7 Correcciones', item: 'Tema Auto/Día/Noche sigue sistema y hora (19:00–06:59)', where: 'Global / Sistema', web: 'Referencia', android: 'Real (ThemeResolver)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Todo listo respeta perfil/escala sin imponer 0.5x', where: 'TopBar', web: 'Operativo', android: 'Real (idempotente)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Escalas optimizadas 0.0x / 0.1x / 0.2x / 0.5x / 1.0x', where: 'Optimizar', web: 'Operativo', android: 'Real (allowlist 0.0x)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Verificación real antes/después (sin falsos OK)', where: 'P-S-E-V-J', web: 'Operativo', android: 'Real (pidof/appops/pm)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Juegos instalados accionables; catálogo desactivado', where: 'Juegos', web: 'Espejo', android: 'Real (PackageManager)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'SystemUI verificado por PID + Wi-Fi throttle real', where: 'Herramientas', web: 'Espejo', android: 'Real (FAILED si OEM bloquea)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'fstrim con reintento automático al enfriar (≤38 °C)', where: 'Herramientas', web: 'Espejo', android: 'Real (ThermalGuard)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Lazy lists con keys, paginación y Baseline Profile + R8', where: 'Global / Build', web: 'N/A', android: 'Real (baseline-prof.txt)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'StrictMode solo debug (cero telemetría en release)', where: 'Build debug', web: 'N/A', android: 'Real (src/debug)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Firma debug estable cacheada en CI', where: 'GitHub Actions', web: 'N/A', android: 'Real (android.yml)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Coherencia Carbon verdoso sin azules inesperados', where: 'Global', web: 'Referencia', android: '1:1 Compose', realPhone: 'Pendiente validar' },
   { phase: 'v2.6 Operativo', item: 'ProcessRunner (daemon stdout/stderr + waitFor + retry exitValue)', where: 'ShizukuBridge', web: 'N/A', android: 'Real + JUnit', realPhone: 'No (validar v2.6.0)' },
   { phase: 'v2.6 Operativo', item: 'Migración automática a Carbon oscuro (#0E1113/#161B1F/#34BFA4)', where: 'Global', web: 'Referencia', android: 'Real (schemaVersion 26)', realPhone: 'No (validar v2.6.0)' },
   { phase: 'v2.6 Operativo', item: 'Auditoría con acciones por app (Standby, App Ops, Congelar)', where: 'Auditoría', web: 'Operativo', android: 'Real (P-S-E-V-J)', realPhone: 'No (validar v2.6.0)' },
@@ -882,6 +893,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.7.0', code: 2700, date: '2026-12-22', sha256: 'a71c3f9e...4b20', notes: 'Atlas Core v2.7.0 — Correcciones de prueba real: Auto/Día/Noche sigue sistema y hora (19:00–06:59) sin perder Carbon verdoso, Todo listo respeta perfil/escala sin imponer 0.5x, escala 0.0x soportada, perfiles optimizados (0.0x/0.1x/0.2x), verificación real antes/después (SystemUI PID, Wi-Fi throttle, Standby, AppOps, Congelar), juegos separados entre instalados y catálogo desactivado, paginación/keys en Auditoría, Baseline Profile + R8 + StrictMode solo debug, fstrim con reintento al enfriar y firma debug estable cacheada en CI.' },
   { channel: 'Beta' as const, version: '2.6.0', code: 2600, date: '2026-12-22', sha256: 'f62d8a4b...9e01', notes: 'Atlas Core v2.6.0 — Accionable y operativo: ProcessRunner concurrente (fix IllegalArgumentException: process hasn\'t exited en Shizuku UID 2000), migración a Carbon oscuro (schemaVersion 26), 10 perfiles DNS con latencia TCP DoT real, acciones por app en Auditoría, interruptores reales por módulo, Liberar RAM/Wi-Fi/Datos/SystemUI con confirmación, sonda CPU/GPU/zRAM/HWUI solo lectura, botón Explícamelo, modo Principiante/Avanzado, Es/En, 4 temas oscuros + 4 claros + Material You, matriz universal API 29–36/ABI/OEM/GPU, ProGuard R8 y tests JUnit V26OperationalTest.' },
   { channel: 'Beta' as const, version: '2.5.0', code: 2500, date: '2026-12-22', sha256: 'e52b1c9f...7d14', notes: 'Paridad visual 1:1 con la web de referencia en la app nativa: tema Carbon (#0E1113/#161B1F/#34BFA4) por defecto, cabecera con AtlasMark + Buscar + Todo listo, barra inferior fija de 5 ítems con hoja Más (ModalBottomSheet), Inicio con anillo Salud, Deducciones explicadas, rejilla 2×2 de métricas reales, Privilegios y conexión, Guardas térmicas, 11 perfiles en 2 columnas, Novedades en 2 columnas y 10 módulos deduplicados.' },
   { channel: 'Beta' as const, version: '2.4.0', code: 2400, date: '2026-12-22', sha256: 'd19c4a2e...88f0', notes: 'Adenda completa v2.4.0: pestaña propia Módulos con los 10 contratos v2.2 y sonda real de audio (NS/AEC/AGC), accesos Novedades, perfiles Privacidad y Rendimiento (11), matriz OEM honesta, guarda térmica inferencia pesada (39–41 °C), tendencias IA + Esto ayudó/No ayudó, Deshacer último/todo en Diario, respaldo PBKDF2/AES-GCM con vista previa, QR tema propio, HUD real de juegos y presupuesto JVM.' },
@@ -905,7 +917,7 @@ export function createInitialState(): AtlasState {
   return {
     version: 2,
     locale: 'es',
-    theme: { ...THEME_PRESETS[0] },
+    theme: { ...THEME_PRESETS[2] },
     customThemes: [],
     privilegeMode: 'shizuku',
     activeProfileId: 'diario',

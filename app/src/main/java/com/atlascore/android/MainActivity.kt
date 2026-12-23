@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +34,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlascore.android.ui.AtlasCoreScaffold
 import com.atlascore.android.ui.AtlasViewModel
 import com.atlascore.android.ui.theme.AtlasTheme
+import com.atlascore.android.ui.theme.ThemeResolver
+import com.atlascore.android.ui.theme.resolveAtlasPalette
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,19 +49,23 @@ class MainActivity : ComponentActivity() {
             val persisted by vm.persistedState.collectAsState()
             val startupError by vm.startupError.collectAsState()
             val context = LocalContext.current
-            val useDark = persisted.darkModeOverride ?: persisted.themePreset.isDark
+            val systemDark = isSystemInDarkTheme()
+            val useDark = ThemeResolver.resolveUseDark(persisted.darkModeOverride, systemDark)
+            val activePalette = resolveAtlasPalette(persisted.themePreset, useDark)
 
-            LaunchedEffect(useDark) {
+            LaunchedEffect(useDark, activePalette.bg, activePalette.surface) {
+                val bgArgb = activePalette.bg.toArgb()
+                val surfaceArgb = activePalette.surface.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (useDark) {
-                        SystemBarStyle.dark(AndroidColor.parseColor("#0E1113"))
+                        SystemBarStyle.dark(bgArgb)
                     } else {
-                        SystemBarStyle.light(AndroidColor.parseColor("#F4F6F3"), AndroidColor.parseColor("#141D18"))
+                        SystemBarStyle.light(bgArgb, AndroidColor.parseColor("#141D18"))
                     },
                     navigationBarStyle = if (useDark) {
-                        SystemBarStyle.dark(AndroidColor.parseColor("#161B1F"))
+                        SystemBarStyle.dark(surfaceArgb)
                     } else {
-                        SystemBarStyle.light(AndroidColor.parseColor("#FFFFFF"), AndroidColor.parseColor("#141D18"))
+                        SystemBarStyle.light(surfaceArgb, AndroidColor.parseColor("#141D18"))
                     }
                 )
             }

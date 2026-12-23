@@ -267,7 +267,20 @@ class DeviceInspector(private val context: Context) {
         return runCatching { Settings.Global.getFloat(resolver, key, fallback) }.getOrDefault(fallback)
     }
 
-    private fun isPackageInstalled(pkg: String): Boolean {
+    fun getInstalledPackagesSet(): Set<String> {
+        return runCatching {
+            val pm = context.packageManager
+            val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledPackages(0)
+            }
+            packages.map { it.packageName }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    fun isPackageInstalled(pkg: String): Boolean {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))

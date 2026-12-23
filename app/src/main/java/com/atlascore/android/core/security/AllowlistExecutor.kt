@@ -37,7 +37,7 @@ class AllowlistExecutor(
     private val injectionRegex = Regex("""[;&|`$<>\\!\n\r]""")
     private val whitespaceRegex = Regex("""\s+""")
 
-    private val allowedAnimValues = setOf("0.1", "0.2", "0.5", "1.0")
+    private val allowedAnimValues = setOf("0.0", "0", "0.1", "0.2", "0.5", "1.0")
     private val allowedBinaryValues = setOf("0", "1")
     private val allowedRefreshRates = setOf("60", "90", "120", "60.0", "90.0", "120.0")
     private val allowedBuckets = setOf("active", "working_set", "frequent", "rare", "restricted")
@@ -160,11 +160,17 @@ class AllowlistExecutor(
             entry.protected && lower.contains(entry.target.lowercase())
         }
         if (blocked != null) {
-            // Allow safe restart of SystemUI ONLY via the dedicated allowlisted rule (`pkill -TERM com.android.systemui`)
+            // Allow safe restart or PID read of SystemUI ONLY via dedicated allowlisted rules.
             if (clean == "pkill -TERM com.android.systemui") {
                 val sysuiRule = allowlist.firstOrNull { it.id == "wl.restart_systemui" && it.enabled }
                 if (sysuiRule != null) {
                     return ValidationOutcome(true, "Autorizado por wl.restart_systemui (Avanzado, con confirmación).", sysuiRule, clean)
+                }
+            }
+            if (clean == "pidof com.android.systemui") {
+                val pidRule = allowlist.firstOrNull { it.id == "wl.pidof_systemui" && it.enabled }
+                if (pidRule != null) {
+                    return ValidationOutcome(true, "Autorizado por wl.pidof_systemui (solo lectura).", pidRule, clean)
                 }
             }
             return ValidationOutcome(
@@ -203,7 +209,19 @@ class AllowlistExecutor(
         return when (rule.id) {
             "wl.anim_window", "wl.anim_transition", "wl.anim_animator" -> {
                 if (rest in allowedAnimValues) true to ""
-                else false to "Valor de animación inválido: \"$rest\" (permitidos: 0.1, 0.2, 0.5, 1.0)."
+                else false to "Valor de animación inválido: \"$rest\" (permitidos: 0.0, 0.1, 0.2, 0.5, 1.0)."
+            }
+            "wl.pidof_systemui", "wl.pm_list_disabled" -> {
+                if (rest.isEmpty()) true to "" else false to "Este comando de lectura no acepta argumentos adicionales."
+            }
+            "wl.get_standby_bucket" -> {
+                if (packageNameRegex.matches(rest)) true to ""
+                else false to "Nombre de paquete inválido: \"$rest\"."
+            }
+            "wl.appops_get" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] == "RUN_IN_BACKGROUND") true to ""
+                else false to "Parámetros de lectura App Ops inválidos: \"$rest\"."
             }
             "wl.anim_get_global" -> {
                 if (rest in allowedReadGlobalKeys) true to ""

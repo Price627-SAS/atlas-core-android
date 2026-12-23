@@ -1,32 +1,49 @@
-# Atlas Core — Especificación Maestra Definitiva (v2.6.0)
+# Atlas Core — Especificación Maestra Definitiva (v2.7.0)
 
 - **Nombre único:** Atlas Core
 - **Paquete:** `com.atlascore.android`
 - **Repositorio:** `Price627-SAS/atlas-core-android`
-- **Versión:** `2.6.0` (`versionCode = 2600`)
+- **Versión:** `2.7.0` (`versionCode = 2700`)
 - **Créditos:** Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
 - **Frase:** «Tu equipo, en su mejor punto.»
-- **Compatibilidad:** `minSdk = 29` (Android 10), `compileSdk = 35` / `targetSdk = 35` (universal puro Kotlin/JVM compatible con `arm64-v8a`, `armeabi-v7a`, `x86_64`). *Nota CI:* AGP 8.7.3 soporta oficialmente hasta API 35; API 36 se sondea en GitHub Actions sin romper el build hasta migrar a AGP 8.9+.
+- **Compatibilidad:** `minSdk = 29` (Android 10), `compileSdk = 35` / `targetSdk = 35` (universal puro Kotlin/JVM compatible con `arm64-v8a`, `armeabi-v7a`, `x86_64`). *Nota CI:* AGP 8.7.3 soporta oficialmente hasta API 35; API 36 se sondea en GitHub Actions sin romper el build.
 
-## Cambios críticos v2.6.0
-1. **Fix Shizuku `IllegalArgumentException: process hasn't exited`:** Nuevo `ProcessRunner` con 2 hilos daemon concurrentes para drenar `stdout`/`stderr` (buffer acotado 64 KB), 1 hilo waiter bloqueante llamando `process.waitFor()`, timeout con `destroyForcibly()`, y reintento seguro ante `IllegalArgumentException`/`IllegalThreadStateException` en `exitValue()`.
-2. **Migración automática a Carbon oscuro:** `schemaVersion = 26` asegura `#0E1113` / `#161B1F` / `#34BFA4` por defecto al actualizar desde versiones anteriores, sincronizando barras del sistema (`enableEdgeToEdge`).
-3. **Todo accionable y lenguaje claro:**
-   - **Auditoría:** acciones reales por app (Standby Bucket `frequent`/`rare`, `RUN_IN_BACKGROUND ignore/allow`, congelar/habilitar reversible con confirmación).
-   - **Módulos:** 10 contratos deduplicados con interruptor activar/desactivar real persistente + revocación + sonda de audio hardware.
-   - **DNS por situación (10 perfiles):** latencia TCP real medida (DoT 853), aplicar/restaurar con confirmación, DNS redactado por defecto.
-   - **Botones Liberar/Impulsar y mantenimiento:** Liberar RAM (`am kill-all`), `sm fstrim` (guardas térmicas ≤38 °C y batería ≥30% o carga), reiniciar Wi-Fi/datos (`svc`) con confirmación y «Restablecer cortina y navegación» (`pkill -TERM com.android.systemui` + modo navegación + rotación) con aviso de parpadeo.
-   - **Gobernadores CPU/GPU/zRAM y Renderer HWUI:** lectura real honesta desde `/sys` / `/proc` / `SystemProperties` (sin prometer cambios de kernel sin root).
-   - **Selector de protocolo granular + Modo Principiante/Avanzado + Botón «Explícamelo»** con IA local.
-   - **Temas parejos:** 4 oscuros (Carbon, AMOLED, Bosque nocturno, Grafito) + 4 claros (Sinfonía Orgánica, Claro, Lab, Candy) + Material You dinámico.
-   - **Compatibilidad universal OEM/GPU/ABI** visible en Sistema.
+## Correcciones críticas de prueba real (v2.7.0)
+1. **Tema automático Auto/Día/Noche (`ThemeResolver`):** Sigue `isSystemInDarkTheme()` **y** horario nocturno (`19:00–06:59`) cuando el usuario elige `Auto`, persiste en DataStore (`schemaVersion = 27` sin sobrescribir la elección explícita de usuarios v2.6), y mantiene **4 temas oscuros + 4 claros + Material You** coherentes con la identidad Carbon verdosa (`#0E1113/#161B1F/#34BFA4`), sin acentos azules claros inesperados.
+2. **Escalas optimizadas (`0.0x`–`1.0x`) y «Todo listo» respetuoso:**
+   - Nueva escala **`0.0x`** soportada en `AnimationScale`, `AllowlistExecutor` y lectura/verificación.
+   - Ningún perfil predeterminado abusa de `0.5x`: `Jugar`/`Rendimiento` → `0.0x`, `Ahorro`/`Viaje`/`Noche`/`Privacidad` → `0.1x`, `Diario`/`Trabajo`/`Estudio` → `0.2x`, `Equilibrado` → `1.0x`.
+   - **Todo listo** respeta el perfil activo y la escala preferida del usuario (`resolveTodoListoTarget`), nunca impone `0.5x` ni borra personalizaciones, y en segunda pasada responde «Ya está óptimo según tu selección».
+3. **Verificación real antes/después (sin falsos OK):**
+   - `executeValidatedFeatureCommand` acepta `beforeArgv` y `customVerify`.
+   - `SystemUI`: verifica cambio real de PID con `pidof com.android.systemui`; si el OEM lo bloquea, marca `FAILED_VERIFICATION` honestamente.
+   - `Wi-Fi throttle`: verifica antes y después en `onToggle`, `onApply` y `onRestore`.
+   - `Standby`, `AppOps` (`RUN_IN_BACKGROUND`) y `Congelar` (`pm list packages -d`): verificación real del estado resultante.
+   - Si no existe lectura posterior disponible (ej. `cmd package compile`), lo etiqueta explícitamente sin fingir verificación de estado.
+4. **Juegos:** Separa **Instalados en este equipo (accionables)** de **Catálogo no instalado (colapsado y desactivado)**; `applyGameMode` y `compileGameArt` comprueban `PackageManager` antes de invocar Shizuku para evitar `ROLLED_BACK` por paquetes ausentes.
+5. **Rendimiento de navegación:** `collectAsState()` fuera de `items {}`, claves estables (`key = { ... }`), `remember` para filtros, paginación en Auditoría (`18` por página + «Cargar más»), IO fuera del hilo principal, `app/src/main/baseline-prof.txt` (reglas seguras de clase para ART), y R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) en `release`.
+6. **`fstrim` con reintento al enfriar y firma debug estable en CI:**
+   - Si la temperatura supera `38 °C`, `fstrim` puede programarse para reintento automático único al enfriar (`≤38 °C` y batería ≥30% o carga).
+   - GitHub Actions cachea `~/.android/debug.keystore` (`atlas-core-stable-debug-keystore-v1`) para permitir actualizaciones sobre la instalación previa sin conflicto de firma.
 
-## Checklist de aceptación en teléfono real (v2.6.0)
-- [ ] Escalas 0.1/0.2/0.5/1.0 aplican y verifican sin `IllegalArgumentException: process hasn't exited`
-- [ ] Cambio de perfil y restauración al salir persisten tras cerrar/reabrir
-- [ ] `sm fstrim` ejecuta bajo guarda térmica o devuelve causa real del sistema
-- [ ] Compilación ART (`speed-profile`) ejecuta o devuelve salida real de `cmd package`
-- [ ] Toggles de Herramientas (Wi-Fi scan, toques, luz cálida, blur, Hz) cambian estado verificable
-- [ ] Módulos (10) activan/desactivan/revocan sin duplicados
-- [ ] IA local explica tarjetas («Explícamelo») y delega Todo listo / perfiles
-- [ ] Tema Carbon oscuro verdoso se mantiene en todas las secciones y barras del sistema
+## Herramientas de optimización y métricas (honesto)
+- **Aclaración:** Android Studio Profiler, Perfetto, Macrobenchmark, LeakCanary y `StrictMode` (`app/src/debug/java/com/atlascore/android/DebugStrictModeInitializer.kt`) son herramientas de auditoría/desarrollo; **no** agregan telemetría ni dependencias de depuración en `release`.
+- **Estado de mediciones:**
+
+| Métrica | Web (medido aquí) | APK v2.7.0 (teléfono real / CI) |
+| --- | --- | --- |
+| Compilación TypeScript / Vite | OK (`tsc --noEmit` + `vite build`) | Pendiente en GitHub Actions |
+| Arranque frío (TTID) | Instantáneo SPA | Pendiente medir con Perfetto / Macrobenchmark |
+| Navegación / scroll / jank | Fluido 60 fps | Pendiente medir tras instalar APK + Baseline Profile |
+| RAM (PSS) | N/A | Pendiente medir con Android Studio Profiler |
+| Tamaño APK (`atlas-core-debug.apk`) | N/A | Se imprimirá en el log del workflow `android.yml` |
+
+## Checklist de aceptación en teléfono real (v2.7.0)
+- [ ] **Auto / Día / Noche:** Auto cambia según tema del sistema y horario `19:00–06:59`, persiste al cerrar/reabrir y no muestra secciones azules inesperadas.
+- [ ] **Todo listo:** Con perfil `Jugar (0.0x)` o `Ahorro (0.1x)` o selección personalizada, Todo listo **no impone `0.5x`** y la segunda pasada indica «Ya está óptimo».
+- [ ] **Escala `0.0x`:** Aplica y verifica las 3 claves globales sin `exit=-1`.
+- [ ] **Juegos:** Solo los instalados aparecen activables; el catálogo no instalado está aparte/desactivado y no genera `ROLLED_BACK`.
+- [ ] **SystemUI y Wi-Fi throttle:** Verificación real antes/después (si OEM bloquea `pkill`, reporta `FAILED_VERIFICATION` honestamente).
+- [ ] **`fstrim` al enfriar:** Con `>38 °C` se pospone; al bajar `≤38 °C` reintenta una vez y limpia el flag.
+- [ ] **Firma estable CI:** Instalar v2.7.0 encima de la próxima compilación CI sin desinstalar.
+- [ ] **Scroll/Auditoría:** Paginación de 18 elementos y navegación fluida entre las 5 pestañas + hoja Más.

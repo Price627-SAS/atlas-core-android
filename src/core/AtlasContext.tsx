@@ -667,18 +667,20 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     let touched = 0;
 
     if (current.privilegeMode !== 'none') {
-      if (current.settings.animationScale === '1.0') {
+      const activeProfile = current.profiles.find((p) => p.id === current.activeProfileId);
+      const targetScale = activeProfile?.target.animationScale ?? '0.2';
+      if (current.settings.animationScale === '1.0' && targetScale !== '1.0') {
         const before = current.settings.animationScale;
         const r = await executePsevj({
-          action: 'Escala de animaciones a 0.5x',
+          action: `Escala de animaciones a ${targetScale}x (perfil ${activeProfile?.name ?? 'Diario'})`,
           moduleId: 'atlas.animation_scale_override',
-          command: 'settings put global window_animation_scale 0.5',
+          command: `settings put global window_animation_scale ${targetScale}`,
           risk: 'Seguro',
           requiresUid2000: true,
           keyPath: 'settings.animationScale',
           beforeValue: before,
-          afterValue: '0.5',
-          apply: (s) => ({ ...s, settings: { ...s.settings, animationScale: '0.5' } }),
+          afterValue: targetScale,
+          apply: (s) => ({ ...s, settings: { ...s.settings, animationScale: targetScale } }),
         });
         if (r.ok) touched++;
       }

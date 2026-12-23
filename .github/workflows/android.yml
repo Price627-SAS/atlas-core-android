@@ -22,6 +22,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Cache stable CI debug keystore
+        id: debug-keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: atlas-core-stable-debug-keystore-v1
+
+      - name: Ensure stable debug signing keystore
+        shell: bash
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Atlas Core,C=US"
+          fi
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+
       - name: Configure Android SDK (API 35 + optional API 36 probe)
         shell: bash
         run: |
@@ -48,10 +72,11 @@ jobs:
       - name: Build Debug APK (assembleDebug)
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Rename APK artifact
+      - name: Rename APK artifact and log size
         run: |
           mkdir -p build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
+          ls -lh build-artifacts/atlas-core-debug.apk
 
       - name: Upload atlas-core-debug.apk
         uses: actions/upload-artifact@v4

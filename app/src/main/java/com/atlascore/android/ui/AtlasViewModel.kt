@@ -110,6 +110,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _auditedApps = MutableStateFlow<List<AuditedAppInfo>>(emptyList())
     val auditedApps: StateFlow<List<AuditedAppInfo>> = _auditedApps.asStateFlow()
 
+    private val _installedPackages = MutableStateFlow<Set<String>>(emptySet())
+    val installedPackages: StateFlow<Set<String>> = _installedPackages.asStateFlow()
+
     private val _sensors = MutableStateFlow<List<String>>(emptyList())
     val sensors: StateFlow<List<String>> = _sensors.asStateFlow()
 
@@ -200,6 +203,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { warnings += "Diario: ${it.javaClass.simpleName}" }
 
+            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet() }
             runCatching { _auditedApps.value = inspector.auditInstalledApps() }
                 .onFailure { warnings += "Auditoría: ${it.javaClass.simpleName}" }
             runCatching { _sensors.value = inspector.listHardwareSensors() }
@@ -238,6 +242,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val inspection = inspector.captureSnapshotSafe(sz)
             _snapshot.value = inspection.snapshot
             recordSnapshotSample(inspection.snapshot)
+            runCatching { _installedPackages.value = inspector.getInstalledPackagesSet() }
             _audioReport.value = AudioEffectsProbe.inspect(getApplication())
             _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication())
             _lowLevelReport.value = SystemProbeLab.inspectLowLevel()
@@ -250,6 +255,17 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             if (inspection.warnings.isNotEmpty()) {
                 _startupWarnings.value = inspection.warnings
             }
+            maybeRetryPendingFstrim(inspection.snapshot)
+        }
+    }
+
+    private suspend fun maybeRetryPendingFstrim(snap: DeviceSnapshot) {
+        val st = persistedState.value
+        if (!st.fstrimRetryWhenCool) return
+        if (snap.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) return
+        if (snap.tempCelsius <= 38f && (snap.batteryPct >= 30 || snap.charging)) {
+            repository.update { it.copy(fstrimRetryWhenCool = false) }
+            runFstrimWithRetry(autoScheduleOnHot = false)
         }
     }
 
@@ -428,7 +444,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 st.copy(enabledModuleIds = next)
             }
             if (moduleId == "atlas.animation_scale_override") {
-                applyAnimationScale(if (enabled) AnimationScale.X05 else AnimationScale.X10)
+                val target = if (enabled) (persistedState.value.preferredAnimationScale ?: AnimationScale.X02) else AnimationScale.X10
+                applyAnimationScale(target)
             } else {
                 _statusMessage.value = if (enabled) "Módulo activado." else "Módulo desactivado."
             }
@@ -551,16 +568,76 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _statusMessage.value = "Requiere Shizuku UID 2000 para restablecer SystemUI."
                 return@launch
             }
+            val pidBefore = shizukuBridge.executeValidatedCommand(listOf("pidof", "com.android.systemui")).stdout.trim()
             if (restoreGestures) {
-                shizukuBridge.executeValidatedCommand(listOf("settings", "put", "secure", "navigation_mode", "2"))
+                executeValidatedFeatureCommand(
+                    featureId = "feat.nav_gestures",
+                    title = "Navegación por gestos (navigation_mode=2)",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    argv = listOf("settings", "put", "secure", "navigation_mode", "2"),
+                    risk = RiskLevel.NORMAL,
+                    beforeArgv = listOf("settings", "get", "secure", "navigation_mode"),
+                    verifyArgv = listOf("settings", "get", "secure", "navigation_mode"),
+                    expectedOutput = "2",
+                    rollbackArgv = listOf("settings", "put", "secure", "navigation_mode", "0")
+                )
             }
             executeValidatedFeatureCommand(
                 featureId = "feat.reset_systemui",
                 title = "Restablecer cortina y navegación (SystemUI)",
                 moduleId = "atlas.telemetry_touch_storage_suite",
                 argv = listOf("pkill", "-TERM", "com.android.systemui"),
-                risk = RiskLevel.AVANZADO
+                risk = RiskLevel.AVANZADO,
+                customVerify = {
+                    val waited = runBlocking(Dispatchers.IO) {
+                        kotlinx.coroutines.delay(950L)
+                        shizukuBridge.executeValidatedCommand(listOf("pidof", "com.android.systemui"))
+                    }
+                    val pidAfter = waited.stdout.trim()
+                    when {
+                        pidBefore.isNotBlank() && pidAfter.isNotBlank() && pidBefore != pidAfter ->
+                            StepOutcome(true, "SystemUI reiniciado (PID $pidBefore → $pidAfter).")
+                        pidBefore.isBlank() && pidAfter.isNotBlank() ->
+                            StepOutcome(true, "SystemUI activo tras señal (PID $pidAfter).")
+                        else ->
+                            StepOutcome(
+                                false,
+                                "PID sin cambio (antes=\"$pidBefore\", después=\"$pidAfter\"). ${oemProfile.systemUiRestartNote}"
+                            )
+                    }
+                }
             )
+        }
+    }
+
+    fun runFstrimWithRetry(autoScheduleOnHot: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            if (snap.tempCelsius > 38f) {
+                if (autoScheduleOnHot) {
+                    repository.update { it.copy(fstrimRetryWhenCool = true) }
+                    _statusMessage.value = "Temp ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C (>38 °C): fstrim pospuesto y programado para reintentar al enfriar."
+                }
+                return@launch
+            }
+            repository.update { it.copy(fstrimRetryWhenCool = false) }
+            executeValidatedFeatureCommand(
+                featureId = "feat.fstrim",
+                title = "sm fstrim mantenimiento",
+                moduleId = "atlas.telemetry_touch_storage_suite",
+                argv = listOf("sm", "fstrim"),
+                risk = RiskLevel.AVANZADO,
+                requiresFstrimGuards = true
+            )
+        }
+    }
+
+    fun setFstrimRetryWhenCool(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(fstrimRetryWhenCool = enabled) }
+            _statusMessage.value = if (enabled) "Reintento automático fstrim activado (al bajar ≤38 °C)." else "Reintento automático fstrim desactivado."
         }
     }
 
@@ -571,6 +648,27 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             moduleId = "atlas.doze_wakelock_control",
             argv = listOf("am", "set-standby-bucket", packageName, bucket),
             risk = RiskLevel.NORMAL,
+            beforeArgv = listOf("am", "get-standby-bucket", packageName),
+            verifyArgv = listOf("am", "get-standby-bucket", packageName),
+            customVerify = {
+                val r = runBlocking(Dispatchers.IO) {
+                    shizukuBridge.executeValidatedCommand(listOf("am", "get-standby-bucket", packageName))
+                }
+                val code = r.stdout.trim()
+                val expectedCodes = when (bucket) {
+                    "active" -> setOf("10", "active")
+                    "working_set" -> setOf("20", "working_set")
+                    "frequent" -> setOf("30", "frequent")
+                    "rare" -> setOf("40", "rare")
+                    "restricted" -> setOf("45", "restricted")
+                    else -> setOf(bucket)
+                }
+                if (r.exitCode == 0 && code.lowercase(Locale.ROOT) in expectedCodes) {
+                    StepOutcome(true, "bucket verificado=$code")
+                } else {
+                    StepOutcome(false, "bucket leído=\"$code\" (esperado $bucket)")
+                }
+            },
             rollbackArgv = listOf("am", "set-standby-bucket", packageName, "active")
         )
     }
@@ -583,6 +681,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             moduleId = "atlas.autostart_boot_audit",
             argv = listOf("cmd", "appops", "set", packageName, "RUN_IN_BACKGROUND", mode),
             risk = RiskLevel.AVANZADO,
+            beforeArgv = listOf("cmd", "appops", "get", packageName, "RUN_IN_BACKGROUND"),
+            customVerify = {
+                val r = runBlocking(Dispatchers.IO) {
+                    shizukuBridge.executeValidatedCommand(listOf("cmd", "appops", "get", packageName, "RUN_IN_BACKGROUND"))
+                }
+                val ok = r.exitCode == 0 && r.stdout.contains(mode, ignoreCase = true)
+                StepOutcome(ok, "appops=\"${r.stdout.trim().take(80)}\" (esperado=$mode)")
+            },
             rollbackArgv = listOf("cmd", "appops", "set", packageName, "RUN_IN_BACKGROUND", if (allow) "ignore" else "allow")
         )
     }
@@ -596,6 +702,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             moduleId = "atlas.autostart_boot_audit",
             argv = argv,
             risk = if (freeze) RiskLevel.AVANZADO else RiskLevel.NORMAL,
+            customVerify = {
+                val r = runBlocking(Dispatchers.IO) {
+                    shizukuBridge.executeValidatedCommand(listOf("pm", "list", "packages", "-d"))
+                }
+                val listedDisabled = r.stdout.lineSequence().any { it.trim() == "package:$packageName" }
+                val ok = r.exitCode == 0 && (listedDisabled == freeze)
+                StepOutcome(ok, if (ok) "estado paquete verificado (disabled=$listedDisabled)" else "sin cambio real (disabled=$listedDisabled)")
+            },
             rollbackArgv = if (freeze) listOf("pm", "enable", packageName) else listOf("pm", "disable-user", "--user", "0", packageName)
         )
     }
@@ -684,7 +798,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun applyAnimationScale(scale: AnimationScale, targetProfileId: String? = null) {
+    fun applyAnimationScale(scale: AnimationScale, targetProfileId: String? = null, saveAsPreference: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
             recordRecent("feat.anim_scales")
             val sz = shizukuBridge.queryStatus()
@@ -727,7 +841,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
             if (result.ok) {
                 val resolvedProfile = targetProfileId ?: AtlasDefaults.profileIdForAnimationScale(scale.floatValue)
-                repository.update { it.copy(activeProfileId = resolvedProfile) }
+                repository.update {
+                    it.copy(
+                        activeProfileId = resolvedProfile,
+                        preferredAnimationScale = if (saveAsPreference) scale else it.preferredAnimationScale
+                    )
+                }
             }
             _aiInsight.value = LocalAiEngine.evaluate(afterSnap, persistedState.value.aiWeights, persistedState.value.snapshotHistory)
             _statusMessage.value = result.message
@@ -740,8 +859,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         moduleId: String,
         argv: List<String>,
         risk: RiskLevel,
+        beforeArgv: List<String>? = null,
         verifyArgv: List<String>? = null,
         expectedOutput: String? = null,
+        customVerify: (() -> StepOutcome)? = null,
         rollbackArgv: List<String>? = null,
         requiresFstrimGuards: Boolean = false,
         riskOverrideConfirmed: Boolean = false
@@ -753,6 +874,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
             val allowlist = allowlistExecutor.mergeFactoryRules(persistedState.value.allowlist, AtlasDefaults.factoryAllowlist)
+            val beforeValue = if (beforeArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(beforeArgv).stdout.trim().ifBlank { "previo" }
+            } else "previo"
 
             val result = psevjEngine.runDetailed(
                 request = PsevjRequest(
@@ -761,7 +885,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     command = argv.joinToString(" "),
                     risk = risk,
                     keyPath = featureId,
-                    beforeValue = "previo",
+                    beforeValue = beforeValue,
                     afterValue = expectedOutput ?: "aplicado",
                     requiresUid2000 = true,
                     requiresFstrimGuards = requiresFstrimGuards,
@@ -782,11 +906,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     } else StepOutcome(false, "Requiere Shizuku UID 2000 autorizado.")
                 },
                 verify = {
-                    if (verifyArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
-                        val res = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(verifyArgv) }
-                        val ok = if (expectedOutput != null) res.exitCode == 0 && res.stdout.trim() == expectedOutput.trim() else res.exitCode == 0
-                        StepOutcome(ok, "verify ${res.summary}${if (expectedOutput != null) " exp=$expectedOutput" else ""}")
-                    } else StepOutcome(true, "Exit code 0")
+                    when {
+                        customVerify != null -> customVerify()
+                        verifyArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000 -> {
+                            val res = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(verifyArgv) }
+                            val rawOut = res.stdout.trim()
+                            val ok = if (expectedOutput != null) {
+                                res.exitCode == 0 && rawOut.equals(expectedOutput.trim(), ignoreCase = true)
+                            } else {
+                                res.exitCode == 0 && rawOut.isNotEmpty()
+                            }
+                            val changedNote = if (beforeValue != "previo") " antes=\"$beforeValue\" después=\"$rawOut\"" else ""
+                            StepOutcome(ok, "verify ${res.summary}$changedNote${if (expectedOutput != null) " exp=$expectedOutput" else ""}")
+                        }
+                        else -> StepOutcome(true, "exit=0 (sin sonda de lectura posterior disponible)")
+                    }
                 },
                 rollback = {
                     if (rollbackArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
@@ -803,6 +937,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Never imposes 0.5x and never erases custom selections.
+     * Respects active profile / preferred scale and reports "Ya está óptimo" when already aligned.
+     */
     fun runTodoListo() {
         viewModelScope.launch(Dispatchers.IO) {
             val sz = shizukuBridge.queryStatus()
@@ -817,18 +955,23 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            if (kotlin.math.abs(snap.windowAnimationScale - 0.5f) < 0.02f &&
-                kotlin.math.abs(snap.transitionAnimationScale - 0.5f) < 0.02f &&
-                kotlin.math.abs(snap.animatorDurationScale - 0.5f) < 0.02f
-            ) {
-                val msg = "Ya está óptimo. No se tocó nada."
-                repository.update { it.copy(activeProfileId = "diario", lastTodoListoMessage = msg) }
+            val st = persistedState.value
+            val targetScale = AtlasDefaults.resolveTodoListoTarget(st)
+            val exp = targetScale.floatValue
+            val scalesMatch =
+                kotlin.math.abs(snap.windowAnimationScale - exp) < 0.02f &&
+                    kotlin.math.abs(snap.transitionAnimationScale - exp) < 0.02f &&
+                    kotlin.math.abs(snap.animatorDurationScale - exp) < 0.02f
+
+            if (scalesMatch) {
+                val msg = "Ya está óptimo según tu selección (${targetScale.value}x · perfil ${st.activeProfileId}). No se tocó nada."
+                repository.update { it.copy(lastTodoListoMessage = msg) }
                 _statusMessage.value = msg
                 return@launch
             }
 
-            applyAnimationScale(AnimationScale.X05, targetProfileId = "diario")
-            repository.update { it.copy(lastTodoListoMessage = "Todo listo ejecutó P-S-E-V-J hacia 0.5x.") }
+            applyAnimationScale(targetScale, targetProfileId = st.activeProfileId, saveAsPreference = false)
+            repository.update { it.copy(lastTodoListoMessage = "Todo listo verificó y aplicó tu selección (${targetScale.value}x).") }
         }
     }
 
@@ -888,6 +1031,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyGameMode(game: GameEntry, mode: String) {
+        if (!inspector.isPackageInstalled(game.packageName)) {
+            _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a GameManager."
+            return
+        }
         executeValidatedFeatureCommand(
             featureId = "feat.game_${game.packageName}",
             title = "GameManager ${game.name} → $mode",
@@ -899,6 +1046,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun compileGameArt(game: GameEntry) {
+        if (!inspector.isPackageInstalled(game.packageName)) {
+            _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió compilación ART."
+            return
+        }
         executeValidatedFeatureCommand(
             featureId = "feat.art_${game.packageName}",
             title = "ART speed-profile ${game.name}",

@@ -1,6 +1,7 @@
 package com.atlascore.android.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +23,8 @@ import androidx.compose.ui.unit.sp
 import com.atlascore.android.core.model.ThemePreset
 
 /**
- * Exact semantic token palette mirrored 1:1 from web src/index.css.
+ * Exact semantic token palette mirrored 1:1 with web src/index.css.
+ * All dark/light presets stay cohesive with Atlas Core's Carbon identity — no jarring light-blue overrides.
  */
 data class AtlasColors(
     val bg: Color,
@@ -85,9 +87,9 @@ private val BosquePalette = CarbonPalette.copy(
 )
 
 private val GrafitoPalette = CarbonPalette.copy(
-    bg = Color(0xFF111214),
-    surface = Color(0xFF191B1F),
-    surface2 = Color(0xFF23262C),
+    bg = Color(0xFF111314),
+    surface = Color(0xFF191C1E),
+    surface2 = Color(0xFF23272A),
     accent = Color(0xFF5EEAD4),
     accentSoft = Color(0x225EEAD4),
     accentInk = Color(0xFF082320)
@@ -113,21 +115,21 @@ private val SinfoniaLightPalette = AtlasColors(
 )
 
 private val ClaroLightPalette = SinfoniaLightPalette.copy(
-    bg = Color(0xFFF4F5F8),
-    surface2 = Color(0xFFECEFF5),
-    ink = Color(0xFF121A28),
-    inkMuted = Color(0xFF536074),
-    accent = Color(0xFF1D4ED8),
-    accentSoft = Color(0x1A1D4ED8)
+    bg = Color(0xFFF6F7F6),
+    surface2 = Color(0xFFECF0EE),
+    ink = Color(0xFF141C19),
+    inkMuted = Color(0xFF51605A),
+    accent = Color(0xFF0F766E),
+    accentSoft = Color(0x1A0F766E)
 )
 
 private val LabLightPalette = SinfoniaLightPalette.copy(
-    bg = Color(0xFFEEF1F5),
-    surface2 = Color(0xFFE4E9F0),
-    ink = Color(0xFF0F172A),
-    inkMuted = Color(0xFF475569),
-    accent = Color(0xFF0B57D0),
-    accentSoft = Color(0x1A0B57D0)
+    bg = Color(0xFFF1F3F2),
+    surface2 = Color(0xFFE5EAE8),
+    ink = Color(0xFF111917),
+    inkMuted = Color(0xFF475753),
+    accent = Color(0xFF115E59),
+    accentSoft = Color(0x1A115E59)
 )
 
 private val CandyLightPalette = SinfoniaLightPalette.copy(
@@ -140,6 +142,18 @@ private val CandyLightPalette = SinfoniaLightPalette.copy(
 )
 
 val LocalAtlasColors = staticCompositionLocalOf { CarbonPalette }
+
+fun resolveAtlasPalette(preset: ThemePreset, useDark: Boolean): AtlasColors = when (preset) {
+    ThemePreset.CARBON -> if (useDark) CarbonPalette else SinfoniaLightPalette
+    ThemePreset.AMOLED -> if (useDark) AmoledPalette else ClaroLightPalette
+    ThemePreset.BOSQUE -> if (useDark) BosquePalette else SinfoniaLightPalette
+    ThemePreset.GRAFITO -> if (useDark) GrafitoPalette else LabLightPalette
+    ThemePreset.SINFONIA -> if (useDark) CarbonPalette else SinfoniaLightPalette
+    ThemePreset.CLARO -> if (useDark) GrafitoPalette else ClaroLightPalette
+    ThemePreset.LAB -> if (useDark) CarbonPalette.copy(accent = Color(0xFF2DD4BF), accentSoft = Color(0x242DD4BF)) else LabLightPalette
+    ThemePreset.CANDY -> if (useDark) CarbonPalette.copy(accent = Color(0xFFF472B6), accentSoft = Color(0x24F472B6)) else CandyLightPalette
+    ThemePreset.MATERIAL_YOU -> if (useDark) CarbonPalette else SinfoniaLightPalette
+}
 
 private fun toM3Scheme(palette: AtlasColors, dark: Boolean): ColorScheme = if (dark) {
     darkColorScheme(
@@ -188,19 +202,9 @@ fun AtlasTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val useDark = darkModeOverride ?: preset.isDark
-
-    val palette = when (preset) {
-        ThemePreset.CARBON -> if (darkModeOverride == false) SinfoniaLightPalette else CarbonPalette
-        ThemePreset.AMOLED -> if (darkModeOverride == false) ClaroLightPalette else AmoledPalette
-        ThemePreset.BOSQUE -> if (darkModeOverride == false) SinfoniaLightPalette else BosquePalette
-        ThemePreset.GRAFITO -> if (darkModeOverride == false) LabLightPalette else GrafitoPalette
-        ThemePreset.SINFONIA -> if (useDark) CarbonPalette else SinfoniaLightPalette
-        ThemePreset.CLARO -> if (useDark) CarbonPalette.copy(accent = Color(0xFF60A5FA), accentSoft = Color(0x2460A5FA)) else ClaroLightPalette
-        ThemePreset.LAB -> if (useDark) CarbonPalette.copy(accent = Color(0xFF60A5FA), accentSoft = Color(0x2460A5FA)) else LabLightPalette
-        ThemePreset.CANDY -> if (useDark) CarbonPalette.copy(accent = Color(0xFFF472B6), accentSoft = Color(0x24F472B6)) else CandyLightPalette
-        ThemePreset.MATERIAL_YOU -> if (useDark) CarbonPalette else SinfoniaLightPalette
-    }
+    val systemDark = isSystemInDarkTheme()
+    val useDark = ThemeResolver.resolveUseDark(darkModeOverride, systemDark)
+    val palette = resolveAtlasPalette(preset, useDark)
 
     val colorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

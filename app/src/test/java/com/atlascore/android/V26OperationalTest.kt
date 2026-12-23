@@ -135,10 +135,10 @@ class V26OperationalTest {
     @Test
     fun defaultStateUsesSchemaV26AndForcesCarbonDark() {
         val state = AtlasPersistedState()
-        assertEquals(26, state.schemaVersion)
+        assertEquals(27, state.schemaVersion)
         assertEquals(ThemePreset.CARBON, state.themePreset)
         assertEquals(true, state.darkModeOverride)
-        assertEquals("GENESIS_ATLAS_CORE_V2_6", AtlasDefaults.GENESIS_HASH)
+        assertEquals("GENESIS_ATLAS_CORE_V2_7", AtlasDefaults.GENESIS_HASH)
     }
 
     @Test

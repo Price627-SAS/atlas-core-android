@@ -183,8 +183,8 @@ export function HerramientasView() {
                 <span>Escalas de animación globales</span>
                 <span className="font-mono-tabular text-xs text-[var(--ac-ink-muted)]">{state.settings.animationScale}x</span>
               </div>
-              <div className="grid grid-cols-4 gap-2">
-                {(['0.1', '0.2', '0.5', '1.0'] as AnimationScale[]).map((sc) => (
+              <div className="grid grid-cols-5 gap-2">
+                {(['0.0', '0.1', '0.2', '0.5', '1.0'] as AnimationScale[]).map((sc) => (
                   <button
                     key={sc}
                     type="button"

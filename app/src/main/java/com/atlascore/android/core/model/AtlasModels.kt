@@ -71,6 +71,7 @@ data class ProtocolConfig(
 
 @Serializable
 enum class AnimationScale(val value: String, val floatValue: Float) {
+    X00("0.0", 0.0f),
     X01("0.1", 0.1f),
     X02("0.2", 0.2f),
     X05("0.5", 0.5f),
@@ -365,7 +366,7 @@ data class DeviceSnapshot(
 
 @Serializable
 data class AtlasPersistedState(
-    val schemaVersion: Int = 26,
+    val schemaVersion: Int = 27,
     val themePreset: ThemePreset = ThemePreset.CARBON,
     val darkModeOverride: Boolean? = true,
     val cornerRadiusDp: Int = 18,
@@ -374,7 +375,9 @@ data class AtlasPersistedState(
     val customThemes: List<CustomThemeSpec> = emptyList(),
     val uxMode: UxMode = UxMode.PRINCIPIANTE,
     val activeProfileId: String = "equilibrado",
+    val preferredAnimationScale: AnimationScale? = null,
     val savedExitAnimationScale: String? = null,
+    val fstrimRetryWhenCool: Boolean = false,
     val customProfiles: List<AtlasProfile> = emptyList(),
     val allowlist: List<AllowlistRule> = AtlasDefaults.factoryAllowlist,
     val blacklist: List<BlacklistEntry> = AtlasDefaults.factoryBlacklist,
@@ -432,13 +435,25 @@ data class ParityRow(
 )
 
 object AtlasDefaults {
-    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_6"
+    const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_7"
 
     fun profileIdForAnimationScale(scale: Float): String = when {
+        kotlin.math.abs(scale - 0.0f) < 0.03f -> "rendimiento"
         kotlin.math.abs(scale - 0.1f) < 0.03f -> "ahorro"
-        kotlin.math.abs(scale - 0.2f) < 0.03f -> "jugar"
-        kotlin.math.abs(scale - 0.5f) < 0.03f -> "diario"
+        kotlin.math.abs(scale - 0.2f) < 0.03f -> "diario"
+        kotlin.math.abs(scale - 0.5f) < 0.03f -> "personalizado"
         else -> "equilibrado"
+    }
+
+    /**
+     * Resolves the target animation scale for "Todo listo" strictly from the user's
+     * active profile or explicit preferred scale — never imposing 0.5x.
+     */
+    fun resolveTodoListoTarget(state: AtlasPersistedState): AnimationScale {
+        state.preferredAnimationScale?.let { return it }
+        val profile = (builtInProfiles + state.customProfiles)
+            .firstOrNull { it.id == state.activeProfileId }
+        return profile?.animationScale ?: AnimationScale.X02
     }
 
     fun calculateHealthReport(snap: DeviceSnapshot): HealthReport {
@@ -491,13 +506,17 @@ object AtlasDefaults {
     }
 
     val factoryAllowlist = listOf(
-        AllowlistRule("wl.anim_window", "settings put global", "window_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de animación de ventanas con snapshot previo."),
-        AllowlistRule("wl.anim_transition", "settings put global", "transition_animation_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de transición de pantallas."),
-        AllowlistRule("wl.anim_animator", "settings put global", "animator_duration_scale", "0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de duración de animadores."),
+        AllowlistRule("wl.anim_window", "settings put global", "window_animation_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de animación de ventanas con snapshot previo."),
+        AllowlistRule("wl.anim_transition", "settings put global", "transition_animation_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de transición de pantallas."),
+        AllowlistRule("wl.anim_animator", "settings put global", "animator_duration_scale", "0.0 | 0.1 | 0.2 | 0.5 | 1.0", RiskLevel.SEGURO, true, "Escala de duración de animadores."),
         AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | private_dns_specifier | disable_window_blurs | zen_mode", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
         AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches | peak_refresh_rate | min_refresh_rate", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
         AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated | navigation_mode", RiskLevel.SEGURO, true, "Lectura de AOD, luz cálida y modo de navegación."),
         AllowlistRule("wl.getprop_safe", "getprop", "", "debug.hwui.renderer | ro.hardware.egl | ro.hardware.vulkan | ro.product.cpu.abilist", RiskLevel.SEGURO, true, "Lectura segura de propiedades hardware/GPU."),
+        AllowlistRule("wl.pidof_systemui", "pidof", "com.android.systemui", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real de PID SystemUI para verificación antes/después."),
+        AllowlistRule("wl.get_standby_bucket", "am", "get-standby-bucket", "<paquete>", RiskLevel.SEGURO, true, "Lectura real de standby bucket para verificación."),
+        AllowlistRule("wl.appops_get", "cmd appops", "get", "<paquete> RUN_IN_BACKGROUND", RiskLevel.SEGURO, true, "Lectura real de App Ops para verificación."),
+        AllowlistRule("wl.pm_list_disabled", "pm", "list packages -d", "(solo lectura)", RiskLevel.SEGURO, true, "Lista real de paquetes congelados para verificación."),
         AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
         AllowlistRule("wl.window_blur", "settings put global", "disable_window_blurs", "0 | 1", RiskLevel.SEGURO, true, "Desactivar o activar desenfoque de ventanas."),
         AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
@@ -535,17 +554,17 @@ object AtlasDefaults {
     )
 
     val builtInProfiles = listOf(
-        AtlasProfile("diario", "Diario", "Animaciones 0.5x y equilibrio diario.", AnimationScale.X05, true),
-        AtlasProfile("jugar", "Jugar", "Animaciones 0.2x, DND opcional y respuesta ágil.", AnimationScale.X02, true, dndEnabled = true, targetHzLabel = "120 Hz"),
+        AtlasProfile("diario", "Diario", "Animaciones 0.2x y equilibrio ágil diario.", AnimationScale.X02, true),
+        AtlasProfile("jugar", "Jugar", "Animaciones 0.0x instantáneas, DND y 120 Hz.", AnimationScale.X00, true, dndEnabled = true, targetHzLabel = "120 Hz"),
         AtlasProfile("ahorro", "Ahorro", "Animaciones 0.1x y menor escaneo Wi-Fi.", AnimationScale.X01, true, targetHzLabel = "60 Hz"),
         AtlasProfile("equilibrado", "Equilibrado", "Escala estándar 1.0x de fábrica.", AnimationScale.X10, true),
-        AtlasProfile("trabajo", "Trabajo", "0.5x fluido, sin interrupciones de fondo.", AnimationScale.X05, true),
-        AtlasProfile("estudio", "Estudio", "0.5x, modo No Molestar y luz cálida.", AnimationScale.X05, true, dndEnabled = true, warmLightEnabled = true),
-        AtlasProfile("viaje", "Viaje", "0.2x rápido con enfoque de autonomía.", AnimationScale.X02, true, targetHzLabel = "60 Hz"),
-        AtlasProfile("noche", "Noche", "0.5x, descanso visual cálido y bajo consumo.", AnimationScale.X05, true, dndEnabled = true, warmLightEnabled = true),
-        AtlasProfile("privacidad", "Privacidad", "DNS protegido, menor escaneo Wi-Fi y revisión de permisos.", AnimationScale.X05, true),
-        AtlasProfile("rendimiento", "Rendimiento", "Animaciones 0.2x y respuesta ágil con guarda térmica.", AnimationScale.X02, true, targetHzLabel = "120 Hz"),
-        AtlasProfile("personalizado", "Personalizado", "Ajustado manualmente según tus tarjetas.", AnimationScale.X05, true)
+        AtlasProfile("trabajo", "Trabajo", "0.2x fluido, sin interrupciones de fondo.", AnimationScale.X02, true),
+        AtlasProfile("estudio", "Estudio", "0.2x, modo No Molestar y luz cálida.", AnimationScale.X02, true, dndEnabled = true, warmLightEnabled = true),
+        AtlasProfile("viaje", "Viaje", "0.1x con enfoque de autonomía prolongada.", AnimationScale.X01, true, targetHzLabel = "60 Hz"),
+        AtlasProfile("noche", "Noche", "0.1x, descanso visual cálido y bajo consumo.", AnimationScale.X01, true, dndEnabled = true, warmLightEnabled = true),
+        AtlasProfile("privacidad", "Privacidad", "0.1x, DNS protegido y menor escaneo Wi-Fi.", AnimationScale.X01, true),
+        AtlasProfile("rendimiento", "Rendimiento", "Animaciones 0.0x y máxima respuesta térmica.", AnimationScale.X00, true, targetHzLabel = "120 Hz"),
+        AtlasProfile("personalizado", "Personalizado", "Respeta tu escala elegida (0.0x–1.0x).", AnimationScale.X02, true)
     )
 
     val defaultGames = listOf(
@@ -671,21 +690,21 @@ object AtlasDefaults {
         )
     )
 
-    val parityMatrixV26 = listOf(
-        ParityRow("v2.6 Operativo", "ProcessRunner (daemon stdout/stderr + waitFor + retry exitValue)", "ShizukuBridge", "N/A", "Real + JUnit", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Migración automática a Carbon oscuro (#0E1113/#161B1F/#34BFA4)", "Global", "Referencia", "Real (schemaVersion 26)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Auditoría con acciones por app (Standby, App Ops, Congelar)", "Auditoría", "Operativo", "Real (P-S-E-V-J)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "10 módulos con interruptor activar/desactivar + revocar", "Módulos", "Operativo", "Real (distinctBy id)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "DNS por situación/perfil (10) con latencia TCP real medida", "Herramientas", "Espejo", "Real (DoT 853)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Liberar RAM / Impulsar / Reiniciar Wi-Fi / Restablecer cortina", "Herramientas", "Espejo", "Real (confirmación)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Gobernadores CPU/GPU/zRAM y renderer HWUI lectura honesta", "Herramientas", "Espejo", "Sonda real (solo lectura)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Compatibilidad universal API 29–36 + ABIs + OEM/GPU", "Sistema", "Espejo", "Real (OemCompatibility)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Selector de protocolo granular + modo Principiante/Avanzado", "Tarjetas", "Espejo", "Real (DataStore)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Temas parejos: 4 oscuros + 4 claros + Material You", "Sistema", "Espejo", "Real (día/noche)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Botón «Explícamelo» en lenguaje claro con IA local", "Tarjetas / IA", "Espejo", "Real (sin API key)", "No (validar v2.6.0)"),
-        ParityRow("v2.6 Operativo", "Idioma Es/En operable + respaldo AES-GCM + QR tema", "Sistema", "Espejo", "Real (DataStore)", "No (validar v2.6.0)")
+    val parityMatrixV27 = listOf(
+        ParityRow("v2.7 Correcciones", "Tema Auto/Día/Noche sigue sistema y hora (19:00–06:59)", "Global / Sistema", "Referencia", "Real (ThemeResolver)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Todo listo respeta perfil/escala sin imponer 0.5x", "TopBar", "Operativo", "Real (idempotente)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Escalas optimizadas 0.0x / 0.1x / 0.2x / 0.5x / 1.0x", "Optimizar", "Operativo", "Real (allowlist 0.0x)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Verificación real antes/después (sin falsos OK)", "P-S-E-V-J", "Operativo", "Real (pidof/appops/pm)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Juegos instalados accionables; catálogo desactivado", "Juegos", "Espejo", "Real (PackageManager)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "SystemUI verificado por PID + Wi-Fi throttle real", "Herramientas", "Espejo", "Real (FAILED si OEM bloquea)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "fstrim con reintento automático al enfriar (≤38 °C)", "Herramientas", "Espejo", "Real (ThermalGuard)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Lazy lists con keys, paginación y Baseline Profile + R8", "Global / Build", "N/A", "Real (baseline-prof.txt)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "StrictMode solo debug (cero telemetría en release)", "Build debug", "N/A", "Real (src/debug)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Firma debug estable cacheada en CI", "GitHub Actions", "N/A", "Real (android.yml)", "Pendiente validar"),
+        ParityRow("v2.7 Correcciones", "Coherencia Carbon verdoso sin azules inesperados", "Global", "Referencia", "1:1 Compose", "Pendiente validar")
     )
 
-    val parityMatrixV25 = parityMatrixV26
-    val parityMatrixV24 = parityMatrixV26
+    val parityMatrixV26 = parityMatrixV27
+    val parityMatrixV25 = parityMatrixV27
+    val parityMatrixV24 = parityMatrixV27
 }

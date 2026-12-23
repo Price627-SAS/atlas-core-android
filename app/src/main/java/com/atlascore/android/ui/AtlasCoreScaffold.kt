@@ -1088,34 +1088,38 @@ private fun OptimizarScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         item { Spacer(Modifier.height(2.dp)) }
 
         item {
+            val targetScale = AtlasDefaults.resolveTodoListoTarget(state)
             FeatureCard(
                 id = "feat.anim_scales",
                 title = "Escalas de animación (3 claves)",
-                description = "Ejecuta settings put global sobre window, transition y animator_duration_scale vía Shizuku y verifica con settings get global.",
+                description = "Ejecuta settings put global sobre window, transition y animator_duration_scale (0.0x–1.0x) vía Shizuku y verifica con settings get global.",
                 currentValue = "w=${snap.windowAnimationScale} · t=${snap.transitionAnimationScale} · a=${snap.animatorDurationScale}",
                 normalParam = "1.0x (fábrica)",
-                optimalParam = "0.5x (Diario)",
+                optimalParam = "${targetScale.value}x (tu selección)",
                 risk = RiskLevel.SEGURO,
                 requirement = "Shizuku UID 2000",
                 verifiedLabel = if (kotlin.math.abs(snap.windowAnimationScale - snap.transitionAnimationScale) < 0.02f) "Coherente en 3 claves" else "Desalineado",
-                checked = kotlin.math.abs(snap.windowAnimationScale - 0.5f) < 0.02f,
+                checked = kotlin.math.abs(snap.windowAnimationScale - targetScale.floatValue) < 0.02f,
                 isFavorite = "feat.anim_scales" in state.favoriteFeatureIds,
                 onToggleFavorite = { vm.toggleFavorite("feat.anim_scales") },
-                onToggle = { enable -> vm.applyAnimationScale(if (enable) AnimationScale.X05 else AnimationScale.X10) },
-                onApply = { vm.applyAnimationScale(AnimationScale.X05) },
+                onToggle = { enable -> vm.applyAnimationScale(if (enable) targetScale else AnimationScale.X10) },
+                onApply = { vm.applyAnimationScale(targetScale) },
                 onRestore = { vm.applyAnimationScale(AnimationScale.X10) },
                 onOpenJournal = onOpenJournal,
                 enabled = canWrite,
                 extraContent = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                         AnimationScale.entries.forEach { scale ->
+                            val isSelected = kotlin.math.abs(snap.windowAnimationScale - scale.floatValue) < 0.02f
                             OutlinedButton(
                                 enabled = canWrite,
                                 shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, if (isSelected) ac.accent else ac.borderStrong),
                                 onClick = { vm.applyAnimationScale(scale) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("${scale.value}x", maxLines = 1, color = ac.ink)
+                                Text("${scale.value}x", fontSize = 11.sp, maxLines = 1, color = if (isSelected) ac.accent else ac.ink)
                             }
                         }
                     }
@@ -1212,13 +1216,26 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
     val state by vm.persistedState.collectAsState()
     val snap by vm.snapshot.collectAsState()
     val apps by vm.auditedApps.collectAsState()
+    val installedPkgs by vm.installedPackages.collectAsState()
     var query by remember { mutableStateOf("") }
     var newGameName by remember { mutableStateOf("") }
     var newGamePkg by remember { mutableStateOf("") }
+    var showCatalog by remember { mutableStateOf(false) }
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
 
-    val filteredGames = state.games.filter {
-        query.isBlank() || it.name.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
+    val (installedGames, catalogNotInstalled) = remember(state.games, installedPkgs, query) {
+        val filtered = state.games.filter {
+            query.isBlank() || it.name.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
+        }
+        filtered.partition { it.packageName in installedPkgs }
+    }
+    val detectedGames = remember(apps, state.games, query) {
+        val existingPkgs = state.games.map { it.packageName }.toSet()
+        apps.filter {
+            it.isLikelyGame &&
+                it.packageName !in existingPkgs &&
+                (query.isBlank() || it.label.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true))
+        }
     }
 
     LazyColumn(
@@ -1227,9 +1244,10 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        item(key = "games_header") {
             Spacer(Modifier.height(2.dp))
             Text("Biblioteca y GameManager", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Solo los juegos realmente instalados en este equipo son activables.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -1238,7 +1256,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 singleLine = true
             )
         }
-        item {
+        item(key = "games_hud") {
             var hudRunning by remember { mutableStateOf(false) }
             var hudSeconds by remember { mutableIntStateOf(0) }
             LaunchedEffect(hudRunning) {
@@ -1272,32 +1290,36 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 }
             }
         }
-        item {
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
-                OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.ejemplo.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Button(
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
-                    onClick = {
-                        vm.addCustomGame(newGameName, newGamePkg)
-                        newGameName = ""; newGamePkg = ""
-                    }
-                ) { Text("Añadir juego") }
+        item(key = "games_installed_title") {
+            Text(
+                "Instalados en este equipo (${installedGames.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ac.ink
+            )
+        }
+        if (installedGames.isEmpty()) {
+            item(key = "games_installed_empty") {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Ningún juego del catálogo está instalado actualmente. No se enviará ningún paquete ausente a GameManager.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                }
             }
         }
-        items(filteredGames, key = { it.packageName }) { game ->
+        items(installedGames, key = { "inst_${it.packageName}" }) { game ->
             FeatureCard(
                 id = "feat.game_${game.packageName}",
                 title = "${game.name} (${game.region})",
-                description = "Paquete: ${game.packageName}. Render: ${(game.renderScale * 100).toInt()}% · Objetivo: ${game.targetFps} FPS.",
+                description = "Paquete instalado: ${game.packageName}. Render: ${(game.renderScale * 100).toInt()}% · Objetivo: ${game.targetFps} FPS.",
                 currentValue = "Modo: ${game.mode} · ${game.targetHzLabel} · ${game.targetFps} FPS",
                 normalParam = "standard",
                 optimalParam = "performance",
                 risk = RiskLevel.NORMAL,
                 requirement = "Shizuku UID 2000",
-                verifiedLabel = if (canWrite) "Listo para ejecutar" else "Solo lectura",
+                verifiedLabel = if (canWrite) "Instalado · Listo" else "Instalado · Solo lectura",
                 checked = game.mode == "performance",
                 isFavorite = false,
                 onToggleFavorite = {},
@@ -1314,12 +1336,11 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 }
             )
         }
-        val detectedGames = apps.filter { it.isLikelyGame }
         if (detectedGames.isNotEmpty()) {
-            item {
+            item(key = "games_detected_title") {
                 Text("Detectados en este dispositivo (CATEGORY_GAME)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             }
-            items(detectedGames, key = { it.packageName }) { app ->
+            items(detectedGames, key = { "det_${it.packageName}" }) { app ->
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -1333,7 +1354,47 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 }
             }
         }
-        item { Spacer(Modifier.height(20.dp)) }
+        item(key = "games_add_custom") {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Agregar juego personalizado", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, color = ac.ink)
+                OutlinedTextField(value = newGameName, onValueChange = { newGameName = it }, label = { Text("Nombre") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = newGamePkg, onValueChange = { newGamePkg = it }, label = { Text("Paquete (com.ejemplo.juego)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.addCustomGame(newGameName, newGamePkg)
+                        newGameName = ""; newGamePkg = ""
+                    }
+                ) { Text("Añadir juego") }
+            }
+        }
+        item(key = "games_catalog_toggle") {
+            OutlinedButton(
+                onClick = { showCatalog = !showCatalog },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "${if (showCatalog) "Ocultar" else "Ver"} catálogo no instalado (${catalogNotInstalled.size}) — desactivado",
+                    color = ac.inkMuted
+                )
+            }
+        }
+        if (showCatalog) {
+            items(catalogNotInstalled, key = { "cat_${it.packageName}" }) { game ->
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${game.name} (${game.region})", fontWeight = FontWeight.Medium, color = ac.inkMuted)
+                            Text(game.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        }
+                        AtlasPillLabel("No instalado", color = ac.inkMuted, bgColor = ac.surface2)
+                    }
+                }
+            }
+        }
+        item(key = "games_spacer") { Spacer(Modifier.height(20.dp)) }
     }
 }
 
@@ -1381,6 +1442,7 @@ private fun HerramientasScreen(
                         "feat.wifi_throttle", "Escaneo Wi-Fi → $v", "atlas.wifi_scan_throttle",
                         listOf("settings", "put", "global", "wifi_scan_throttle_enabled", v),
                         RiskLevel.SEGURO,
+                        beforeArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
                         verifyArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
                         expectedOutput = v,
                         rollbackArgv = listOf("settings", "put", "global", "wifi_scan_throttle_enabled", if (enable) "0" else "1")
@@ -1391,6 +1453,7 @@ private fun HerramientasScreen(
                         "feat.wifi_throttle", "Escaneo Wi-Fi → 1", "atlas.wifi_scan_throttle",
                         listOf("settings", "put", "global", "wifi_scan_throttle_enabled", "1"),
                         RiskLevel.SEGURO,
+                        beforeArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
                         verifyArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
                         expectedOutput = "1",
                         rollbackArgv = listOf("settings", "put", "global", "wifi_scan_throttle_enabled", "0")
@@ -1400,7 +1463,11 @@ private fun HerramientasScreen(
                     vm.executeValidatedFeatureCommand(
                         "feat.wifi_throttle", "Restaurar escaneo Wi-Fi → 0", "atlas.wifi_scan_throttle",
                         listOf("settings", "put", "global", "wifi_scan_throttle_enabled", "0"),
-                        RiskLevel.SEGURO
+                        RiskLevel.SEGURO,
+                        beforeArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
+                        verifyArgv = listOf("settings", "get", "global", "wifi_scan_throttle_enabled"),
+                        expectedOutput = "0",
+                        rollbackArgv = listOf("settings", "put", "global", "wifi_scan_throttle_enabled", "1")
                     )
                 },
                 onOpenJournal = onOpenJournal,
@@ -1508,11 +1575,25 @@ private fun HerramientasScreen(
                 isFavorite = "feat.fstrim" in state.favoriteFeatureIds,
                 onToggleFavorite = { vm.toggleFavorite("feat.fstrim") },
                 onToggle = {},
-                onApply = {
-                    vm.executeValidatedFeatureCommand(
-                        "feat.fstrim", "sm fstrim mantenimiento", "atlas.telemetry_touch_storage_suite",
-                        listOf("sm", "fstrim"), RiskLevel.AVANZADO, requiresFstrimGuards = true
-                    )
+                onApply = { vm.runFstrimWithRetry(autoScheduleOnHot = true) },
+                extraContent = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (state.fstrimRetryWhenCool) "Reintento pendiente al enfriar (≤38 °C)" else "Reintentar automático al enfriar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.fstrimRetryWhenCool) ac.warn else ac.inkMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = state.fstrimRetryWhenCool,
+                            colors = atlasSwitchColors(),
+                            onCheckedChange = { vm.setFstrimRetryWhenCool(it) }
+                        )
+                    }
                 },
                 onOpenJournal = onOpenJournal,
                 onExplain = {
@@ -1990,10 +2071,16 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
 private fun AuditoriaScreen(vm: AtlasViewModel) {
     val ac = LocalAtlasColors.current
     val apps by vm.auditedApps.collectAsState()
+    val snap by vm.snapshot.collectAsState()
     var filter by remember { mutableStateOf("") }
-    val filtered = apps.filter {
-        filter.isBlank() || it.label.contains(filter, ignoreCase = true) || it.packageName.contains(filter, ignoreCase = true)
+    var visibleCount by remember { mutableIntStateOf(18) }
+    val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
+    val filtered = remember(apps, filter) {
+        apps.filter {
+            filter.isBlank() || it.label.contains(filter, ignoreCase = true) || it.packageName.contains(filter, ignoreCase = true)
+        }
     }
+    val pageItems = remember(filtered, visibleCount) { filtered.take(visibleCount) }
 
     LazyColumn(
         Modifier
@@ -2001,15 +2088,20 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
+        item(key = "audit_header") {
             Spacer(Modifier.height(4.dp))
             Text("Auditoría real de paquetes (PackageManager)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
-            Text("Permisos sensibles y BOOT_COMPLETED reales sin permisos invasivos.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-            OutlinedTextField(value = filter, onValueChange = { filter = it }, label = { Text("Filtrar app o paquete") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Text("Mostrando ${pageItems.size} de ${filtered.size} paquetes. Acciones verificadas antes/después.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it; visibleCount = 18 },
+                label = { Text("Filtrar app o paquete") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
         }
-        items(filtered, key = { it.packageName }) { app ->
-            val snap by vm.snapshot.collectAsState()
-            val canAct = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU && !app.criticalExcluded
+        items(pageItems, key = { it.packageName }) { app ->
+            val canAct = canWrite && !app.criticalExcluded
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2054,7 +2146,18 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 }
             }
         }
-        item { Spacer(Modifier.height(20.dp)) }
+        if (filtered.size > pageItems.size) {
+            item(key = "audit_load_more") {
+                OutlinedButton(
+                    onClick = { visibleCount += 18 },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cargar más (${filtered.size - pageItems.size} restantes)", color = ac.accent)
+                }
+            }
+        }
+        item(key = "audit_spacer") { Spacer(Modifier.height(20.dp)) }
     }
 }
 
@@ -2315,7 +2418,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV26) { row ->
+        items(AtlasDefaults.parityMatrixV27, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

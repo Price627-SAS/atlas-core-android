@@ -44,7 +44,7 @@ export interface CustomTheme extends ThemeConfig {
   createdAt: string;
 }
 
-export type AnimationScale = '0.1' | '0.2' | '0.5' | '1.0';
+export type AnimationScale = '0.0' | '0.1' | '0.2' | '0.5' | '1.0';
 export type RefreshMode = '60' | '120' | 'LTPO';
 export type GameMode = 'standard' | 'performance' | 'battery';
 export type StandbyBucket = 'active' | 'working_set' | 'frequent' | 'rare' | 'restricted';

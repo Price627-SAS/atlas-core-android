@@ -41,13 +41,15 @@ class AtlasRepository(private val context: Context) {
             allowlist = mergedAllowlist,
             blacklist = mergedBlacklist
         )
-        return if (migrated.schemaVersion < 26) {
-            migrated.copy(
-                schemaVersion = 26,
+        return when {
+            migrated.schemaVersion < 26 -> migrated.copy(
+                schemaVersion = 27,
                 themePreset = com.atlascore.android.core.model.ThemePreset.CARBON,
                 darkModeOverride = true
             )
-        } else migrated
+            migrated.schemaVersion < 27 -> migrated.copy(schemaVersion = 27)
+            else -> migrated
+        }
     }
 
     val stateFlow: Flow<AtlasPersistedState> = context.atlasDataStore.data

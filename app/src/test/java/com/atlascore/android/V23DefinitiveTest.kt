@@ -30,7 +30,7 @@ class V23DefinitiveTest {
     @Test
     fun allowsAllThreeAnimationKeysAndAllFourScales() {
         val keys = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
-        val values = listOf("0.1", "0.2", "0.5", "1.0")
+        val values = listOf("0.0", "0.1", "0.2", "0.5", "1.0")
         for (k in keys) {
             for (v in values) {
                 val putRes = executor.validate(
@@ -164,9 +164,10 @@ class V23DefinitiveTest {
 
     @Test
     fun activeProfileStaysCoherentWithRealAnimationScale() {
+        assertEquals("rendimiento", AtlasDefaults.profileIdForAnimationScale(0.0f))
         assertEquals("ahorro", AtlasDefaults.profileIdForAnimationScale(0.1f))
-        assertEquals("jugar", AtlasDefaults.profileIdForAnimationScale(0.2f))
-        assertEquals("diario", AtlasDefaults.profileIdForAnimationScale(0.5f))
+        assertEquals("diario", AtlasDefaults.profileIdForAnimationScale(0.2f))
+        assertEquals("personalizado", AtlasDefaults.profileIdForAnimationScale(0.5f))
         assertEquals("equilibrado", AtlasDefaults.profileIdForAnimationScale(1.0f))
     }
 
