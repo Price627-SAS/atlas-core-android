@@ -1068,7 +1068,7 @@ object AtlasDefaults {
     )
 
     val parityMatrixV402 = listOf(
-        ParityRow("v4.0.3 CI Firma Verificada", "Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4003/4.0.3) con aapt2/aapt, publica .apk + .sha256", "Build / CI", "N/A (solo APK)", "Real (Actions v4.0.3)", "Secretos cargados"),
+        ParityRow("v4.0.4 CI Firma Verificada", "Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4004/4.0.4) con aapt2/aapt, publica .apk + .sha256", "Build / CI", "N/A (solo APK)", "Real (Actions v4.0.4)", "Secretos cargados"),
         ParityRow("v4.0.2 Auditoría Pública", "Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico sin datos sensibles", "Sistema / Diagnóstico", "Real (acordeón + export)", "Real (Compose + SharedPrefs)", "Pendiente validar"),
         ParityRow("v4.0.2 Auditoría Pública", "HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros", "Herramientas / HUD", "Real (clamp header + z-index)", "Real (AtlasOverlayService)", "Pendiente validar"),
         ParityRow("v4.0.2 Auditoría Pública", "Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md", "Build / CI", "N/A (solo APK)", "Real (Gradle + Actions)", "Secretos cargados"),

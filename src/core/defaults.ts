@@ -352,7 +352,7 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
-  { phase: 'v4.0.3 CI Firma Verificada', item: 'Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4003/4.0.3) con aapt2/aapt, publica .apk + .sha256', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Actions v4.0.3)', realPhone: 'Secretos cargados' },
+  { phase: 'v4.0.4 CI Firma Verificada', item: 'Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4004/4.0.4) con aapt2/aapt, publica .apk + .sha256', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Actions v4.0.4)', realPhone: 'Secretos cargados' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico (JSON, Markdown y CSV sin datos sensibles)', where: 'Sistema / Diario', web: 'Real (acordeón + export)', android: 'Real (Compose + SharedPrefs)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros', where: 'Herramientas / HUD', web: 'Real (clamp header + z-index)', android: 'Real (AtlasOverlayService)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Gradle + Actions)', realPhone: 'Secretos cargados' },
@@ -408,7 +408,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
-  { channel: 'Beta' as const, version: '4.0.3', code: 4003, date: '2026-12-23', sha256: 'Generado en CI (.sha256)', notes: 'Endurecimiento de CI v4.0.3 (versionCode 4003): exige los 4 secretos RELEASE_* ya cargados en GitHub (mapeados a ATLAS_RELEASE_* comprobando solo presencia sin imprimir valores), rechaza app-release-unsigned.apk, verifica firma con apksigner verify --verbose --print-certs, valida package/versionCode/versionName con aapt2/aapt dump badging y publica dist/atlas-core-v4.0.3.apk + .sha256 en artifact atlas-core-v4.0.3-release-apk y GitHub Releases en tags. schemaVersion permanece en 29.' },
+  { channel: 'Beta' as const, version: '4.0.4', code: 4004, date: '2026-12-23', sha256: 'Generado en CI (.sha256)', notes: 'Auditoría P0 completa v4.0.4 (versionCode 4004): HUD independiente de densidad con safe-area insets y clamp estricto sin tapar el botón Buscar ni bloquear toques externos; DNS privado honesto activo ante cualquier hostname configurado; eliminación total de secretos fallback en crypto.ts (fail-closed / clave aleatoria por dispositivo); eliminación de server.ts y public/assets/aistudio con script Vite SPA puro; listas simples en modo principiante; workflow Android CI con aserción badging 4004/4.0.4 y secretos RELEASE_* intactos. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.2', code: 4002, date: '2026-12-23', sha256: '4002a9d1...4002', notes: 'Auditoría de preparación para público v4.0.2 (APK + espejo web): versión unificada sin etiquetas v3.1.0 obsoletas, tabla de paridad colapsable (cerrada por defecto) y exportable (JSON/Markdown/CSV), HUD flotante con safe-area y límites de arrastre bajo el encabezado, firma release sin fallback debug.keystore, PRIVACY.md, avisos de riesgo Shizuku/UID 2000, CHANGELOG.md, comprobador real de GitHub Releases sin descarga silenciosa, eliminación de telemetría falsa y temas claros con contraste WCAG AA. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.1', code: 4001, date: '2026-12-23', sha256: '4001f1x0...4001', notes: 'Corrección de compilación CI #20: ShizukuBridge() sin argumentos en ContextualAutomationReceiver.kt:51 y paso de argv: List<String> real a executeViaUserServiceOrShell en ContextualAutomationReceiver.kt:62 (tokens normalizados de AllowlistExecutor) y OemSettingsScanner.kt:78 (listOf("settings", "list", ns)). Sin cambios de comportamiento ni de schemaVersion (29).' },
   { channel: 'Beta' as const, version: '4.0.0', code: 4000, date: '2026-12-23', sha256: '4000a9ex...4000', notes: 'APEX SINGULARITY v4.0.0: Material 3 Expressive con 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), negro puro OLED #000000, acento adaptativo por estado, FloatingNavBar cápsula (4 destinos + Centro Core), Agente IA autónomo híbrido (16 herramientas + 3 niveles), Tienda de Módulos v4.0 (docs/modules.json con SHA-256 real), Benchmarks post-partida (avg FPS, 1% Low), Escáner OEM (settings list), Automatización contextual (cargador + Auto-AOT PACKAGE_REPLACED) y Release APK firmado en CI/CD.' },
@@ -501,7 +501,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v4.0.3',
+        model: 'Atlas Neural Core v4.0.4',
       },
     ],
     aiWeights: {

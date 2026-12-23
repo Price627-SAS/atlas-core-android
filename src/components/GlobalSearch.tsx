@@ -53,9 +53,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       { id: 'nav-backup', title: 'Respaldo cifrado AES-256-GCM y migración', meta: 'Sistema', section: 'sistema' },
       { id: 'nav-zerotouch', title: 'Automatización Zero-Touch, Escala proporcional y ThermalGuard Apex', meta: 'Juegos · Apex Engine v3.0', section: 'juegos' },
       { id: 'nav-overlay-vpn', title: 'HUD Flotante + Mira Táctica + OLED Pixel Shift, Firewall VPN y Wi-Fi Baja Latencia', meta: 'Herramientas · Apex Ultra v3.1', section: 'herramientas' },
-      { id: 'nav-apex-ultra', title: 'SurfaceFlinger FPS reales, Game Overlay 3D, AOT (-f), DND nativo y Quick Tiles', meta: 'Juegos · Apex Singularity v4.0.3', section: 'juegos' },
-      { id: 'nav-parity', title: 'Matriz de paridad Web/APK (colapsable y exportable) v4.0.3', meta: 'Sistema · Diagnóstico', section: 'sistema' },
-      { id: 'nav-privacy-updates', title: 'Política de privacidad, riesgos UID 2000, Changelog y actualizaciones GitHub', meta: 'Sistema · v4.0.3', section: 'sistema' },
+      { id: 'nav-apex-ultra', title: 'SurfaceFlinger FPS reales, Game Overlay 3D, AOT (-f), DND nativo y Quick Tiles', meta: 'Juegos · Apex Singularity v4.0.4', section: 'juegos' },
+      { id: 'nav-parity', title: 'Matriz de paridad Web/APK (colapsable y exportable) v4.0.4', meta: 'Sistema · Diagnóstico', section: 'sistema' },
+      { id: 'nav-privacy-updates', title: 'Política de privacidad, riesgos UID 2000, Changelog y actualizaciones GitHub', meta: 'Sistema · v4.0.4', section: 'sistema' },
     ];
     state.modules.forEach((m) =>
       items.push({ id: `m_${m.id}`, title: m.title, meta: `Módulo · ${m.id}`, section: 'modulos' }),

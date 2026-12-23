@@ -161,7 +161,7 @@
   --ac-danger-soft: rgba(248, 113, 113, 0.14);
 }
 
-/* v4.0.3 Apex Singularity curated palettes — Light (WCAG AA ≥ 4.5:1) */
+/* v4.0.4 Apex Singularity curated palettes — Light (WCAG AA ≥ 4.5:1) */
 html:not(.dark)[data-v4-palette="apex_cyber"] {
   --ac-bg: #F3F7F9;
   --ac-surface: #FFFFFF;
@@ -215,7 +215,7 @@ html:not(.dark)[data-v4-palette="monochrome_pro"] {
   --ac-accent-ink: #FFFFFF;
 }
 
-/* v4.0.3 Apex Singularity curated palettes — Dark */
+/* v4.0.4 Apex Singularity curated palettes — Dark */
 .dark[data-v4-palette="apex_cyber"] {
   --ac-bg: #090D16;
   --ac-surface: #111827;
