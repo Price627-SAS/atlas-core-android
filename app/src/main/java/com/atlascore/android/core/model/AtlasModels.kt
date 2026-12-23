@@ -240,11 +240,33 @@ data class AuditedAppInfo(
 )
 
 @Serializable
+enum class GameMode(
+    val cliValue: String,
+    val numericCode: Int,
+    val label: String
+) {
+    STANDARD("standard", 1, "Estándar"),
+    PERFORMANCE("performance", 2, "Rendimiento"),
+    BATTERY("battery", 3, "Ahorro");
+
+    val numericString: String get() = numericCode.toString()
+
+    companion object {
+        fun fromRaw(raw: String): GameMode? = when (raw.trim().lowercase()) {
+            "1", "standard", "estandar", "estándar" -> STANDARD
+            "2", "performance", "rendimiento" -> PERFORMANCE
+            "3", "battery", "ahorro" -> BATTERY
+            else -> null
+        }
+    }
+}
+
+@Serializable
 data class GameEntry(
     val packageName: String,
     val name: String,
     val region: String = "Global",
-    val mode: String = "performance",
+    val mode: String = GameMode.PERFORMANCE.cliValue,
     val renderScale: Float = 1.0f,
     val targetFps: Int = 60,
     val animationScale: AnimationScale = AnimationScale.X02,
@@ -253,7 +275,10 @@ data class GameEntry(
     val crosshairEnabled: Boolean = false,
     val artCompiled: Boolean = false,
     val isCustom: Boolean = false
-)
+) {
+    val gameMode: GameMode
+        get() = GameMode.fromRaw(mode) ?: GameMode.STANDARD
+}
 
 @Serializable
 data class GameSessionSnapshot(
@@ -757,6 +782,7 @@ object AtlasDefaults {
     )
 
     val parityMatrixV291 = listOf(
+        ParityRow("v2.9.3 Fix CI #13", "Tipos reales JournalRepository (core.data) y GameMode (core.model) usados por producción y tests + V293JournalAndGameModeTest", "Diario / Juegos", "1:1 Exacto", "Real (Producción + JUnit)", "Pendiente validar"),
         ParityRow("v2.9.2 Fix Diario (CI #12)", "clearAll real en EncryptedJournalStore (Mutex) y AtlasViewModel + alias clearEntriesOnly / clearJournalOnly", "Diario", "1:1 Exacto", "Real (clearAll + clearEntriesOnly)", "Pendiente validar"),
         ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)", "Diario", "1:1 Exacto", "Real (clearAll)", "Pendiente validar"),
         ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Prueba / Diagnóstico seguro con antes/después, causa exacta y reporte redactado", "Inicio / Diario", "1:1 Exacto", "Real (sin tocar DNS/perfil)", "Pendiente validar"),

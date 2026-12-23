@@ -1,6 +1,7 @@
 package com.atlascore.android.core.security
 
 import android.content.Context
+import com.atlascore.android.core.data.JournalRepository
 import com.atlascore.android.core.model.JournalEntry
 import java.io.File
 import java.io.FileOutputStream
@@ -17,26 +18,20 @@ import kotlinx.serialization.json.Json
  */
 class EncryptedJournalStore(
     private val context: Context
-) {
+) : JournalRepository {
     private val crypto by lazy { KeystoreCrypto(packageManager = context.packageManager) }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
     private val ioMutex = Mutex()
     private val journalFile get() = File(context.filesDir, "atlas_journal.enc")
     private val tempFile get() = File(context.filesDir, "atlas_journal.enc.tmp")
 
-    data class LoadResult(
-        val entries: List<JournalEntry>,
-        val keyInvalidated: Boolean = false,
-        val errorMessage: String? = null
-    )
-
-    suspend fun load(): LoadResult = withContext(Dispatchers.IO) {
+    override suspend fun load(): JournalRepository.LoadResult = withContext(Dispatchers.IO) {
         ioMutex.withLock {
             try {
-                if (!journalFile.exists()) return@withLock LoadResult(emptyList())
+                if (!journalFile.exists()) return@withLock JournalRepository.LoadResult(emptyList())
                 val raw = journalFile.readText(Charsets.UTF_8)
                 val entries = json.decodeFromString<List<JournalEntry>>(raw)
-                LoadResult(entries, keyInvalidated = false)
+                JournalRepository.LoadResult(entries, keyInvalidated = false)
             } catch (t: Throwable) {
                 runCatching {
                     if (journalFile.exists()) {
@@ -44,7 +39,7 @@ class EncryptedJournalStore(
                         journalFile.copyTo(quarantine, overwrite = false)
                     }
                 }
-                LoadResult(
+                JournalRepository.LoadResult(
                     entries = emptyList(),
                     keyInvalidated = true,
                     errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "Error al cargar diario cifrado"}"
@@ -53,7 +48,7 @@ class EncryptedJournalStore(
         }
     }
 
-    suspend fun sealAndPersist(entries: List<JournalEntry>, newEntry: JournalEntry): List<JournalEntry> =
+    override suspend fun sealAndPersist(entries: List<JournalEntry>, newEntry: JournalEntry): List<JournalEntry> =
         withContext(Dispatchers.IO) {
             ioMutex.withLock {
                 val plainPayload = "${newEntry.action}|${newEntry.command}|${newEntry.beforeValue}|${newEntry.afterValue}"
@@ -77,7 +72,7 @@ class EncryptedJournalStore(
             }
         }
 
-    suspend fun saveListAtomic(entries: List<JournalEntry>) = withContext(Dispatchers.IO) {
+    override suspend fun saveListAtomic(entries: List<JournalEntry>) = withContext(Dispatchers.IO) {
         ioMutex.withLock {
             runCatching { atomicWrite(json.encodeToString(entries)) }
         }
@@ -87,7 +82,7 @@ class EncryptedJournalStore(
      * Deletes ONLY persisted journal records atomically (`atlas_journal.enc`).
      * NEVER touches the Android Keystore key, snapshot history, DataStore settings, or active game session.
      */
-    suspend fun clearAll(): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun clearAll(): Boolean = withContext(Dispatchers.IO) {
         ioMutex.withLock {
             runCatching {
                 if (tempFile.exists()) tempFile.delete()
@@ -100,9 +95,9 @@ class EncryptedJournalStore(
     /**
      * Alias kept for v2.9.1+ callers; delegates directly to [clearAll].
      */
-    suspend fun clearEntriesOnly(): Boolean = clearAll()
+    override suspend fun clearEntriesOnly(): Boolean = clearAll()
 
-    fun decryptEntry(entry: JournalEntry): String {
+    override fun decryptEntry(entry: JournalEntry): String {
         val env = entry.encrypted ?: return "Sin payload cifrado."
         return runCatching { crypto.decrypt(env) }
             .getOrElse { "Error de Keystore: ${it.javaClass.simpleName}" }

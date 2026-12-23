@@ -102,6 +102,7 @@ import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.DiagnosticCheckResult
 import com.atlascore.android.core.model.DiagnosticCheckStatus
+import com.atlascore.android.core.model.GameMode
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.ThemePreset
@@ -1410,18 +1411,18 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 risk = RiskLevel.NORMAL,
                 requirement = "Shizuku UID 2000",
                 verifiedLabel = if (canWrite) "Instalado · Listo" else "Instalado · Solo lectura",
-                checked = game.mode == "performance",
+                checked = game.gameMode == GameMode.PERFORMANCE,
                 isFavorite = false,
                 onToggleFavorite = {},
-                onToggle = { vm.applyGameMode(game, if (it) "performance" else "standard") },
-                onApply = { vm.applyGameMode(game, "performance") },
-                onRestore = { vm.applyGameMode(game, "standard") },
+                onToggle = { vm.applyGameMode(game, if (it) GameMode.PERFORMANCE else GameMode.STANDARD) },
+                onApply = { vm.applyGameMode(game, GameMode.PERFORMANCE) },
+                onRestore = { vm.applyGameMode(game, GameMode.STANDARD) },
                 onOpenJournal = onOpenJournal,
                 enabled = canWrite,
                 extraContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, "battery") }) { Text("Ahorro", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, GameMode.BATTERY) }) { Text("Ahorro", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.inspectGameFrametime(game) }) { Text("Jank", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
                         }

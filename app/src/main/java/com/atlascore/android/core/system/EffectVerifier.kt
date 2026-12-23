@@ -1,6 +1,7 @@
 package com.atlascore.android.core.system
 
 import com.atlascore.android.core.engine.StepOutcome
+import com.atlascore.android.core.model.GameMode
 import kotlin.math.abs
 
 /**
@@ -274,10 +275,5 @@ object EffectVerifier {
      * Normalizes GameManager mode strings to numeric codes required by `cmd game set --mode`.
      * Prevents `NumberFormatException: For input string: "performance"`.
      */
-    fun normalizeGameModeNumeric(raw: String): String? = when (raw.trim().lowercase()) {
-        "1", "standard", "estandar", "estándar" -> "1"
-        "2", "performance", "rendimiento" -> "2"
-        "3", "battery", "ahorro" -> "3"
-        else -> null
-    }
+    fun normalizeGameModeNumeric(raw: String): String? = GameMode.fromRaw(raw)?.numericString
 }

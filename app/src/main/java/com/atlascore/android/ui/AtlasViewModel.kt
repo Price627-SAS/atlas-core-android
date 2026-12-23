@@ -8,6 +8,7 @@ import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.LocalAiEngine
 import com.atlascore.android.core.data.AtlasRepository
+import com.atlascore.android.core.data.JournalRepository
 import com.atlascore.android.core.engine.AutomationEngine
 import com.atlascore.android.core.engine.PsevjEngine
 import com.atlascore.android.core.engine.PsevjRequest
@@ -27,6 +28,7 @@ import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.DiagnosticCheckResult
 import com.atlascore.android.core.model.DiagnosticCheckStatus
 import com.atlascore.android.core.model.GameEntry
+import com.atlascore.android.core.model.GameMode
 import com.atlascore.android.core.model.GameSessionSnapshot
 import com.atlascore.android.core.model.JournalEntry
 import com.atlascore.android.core.model.JournalStatus
@@ -83,7 +85,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val animationController = AnimationController(application)
     private val allowlistExecutor = AllowlistExecutor()
     private val psevjEngine = PsevjEngine(allowlistExecutor)
-    private val journalStore = EncryptedJournalStore(application)
+    private val journalStore: JournalRepository = EncryptedJournalStore(application)
     private val shizukuBridge = ShizukuBridge()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
@@ -1284,7 +1286,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun applyGameMode(game: GameEntry, mode: String) {
+    fun applyGameMode(game: GameEntry, mode: GameMode) {
         viewModelScope.launch(Dispatchers.IO) {
             if (!inspector.isPackageInstalledViaPmOrShizuku(game.packageName, shizukuBridge)) {
                 _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a GameManager."
@@ -1292,16 +1294,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             }
             executeValidatedFeatureCommand(
                 featureId = "feat.game_${game.packageName}",
-                title = "GameManager ${game.name} → $mode",
+                title = "GameManager ${game.name} → ${mode.label}",
                 moduleId = "atlas.game_manager",
-                argv = listOf("cmd", "game", "mode", mode, game.packageName),
+                argv = listOf("cmd", "game", "mode", mode.cliValue, game.packageName),
                 risk = RiskLevel.NORMAL,
-                rollbackArgv = listOf("cmd", "game", "mode", "standard", game.packageName)
+                rollbackArgv = listOf("cmd", "game", "mode", GameMode.STANDARD.cliValue, game.packageName)
             )
             repository.update { st ->
-                st.copy(games = st.games.map { if (it.packageName == game.packageName) it.copy(mode = mode) else it })
+                st.copy(games = st.games.map { if (it.packageName == game.packageName) it.copy(mode = mode.cliValue) else it })
             }
         }
+    }
+
+    fun applyGameMode(game: GameEntry, mode: String) {
+        val resolved = GameMode.fromRaw(mode) ?: GameMode.STANDARD
+        applyGameMode(game, resolved)
     }
 
     fun compileGameArt(game: GameEntry) {
@@ -1329,7 +1336,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a Game Intervention."
                 return@launch
             }
-            val numericMode = EffectVerifier.normalizeGameModeNumeric(game.mode) ?: "2"
+            val numericMode = (GameMode.fromRaw(game.mode) ?: GameMode.PERFORMANCE).numericString
             val argv = listOf(
                 "cmd", "game", "set",
                 "--mode", numericMode,

@@ -51,7 +51,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       { id: 'nav-themes', title: '9 temas, Auto tema y QR (atlascore-theme://v1/)', meta: 'Sistema', section: 'sistema' },
       { id: 'nav-wss', title: 'Permisos WRITE_SECURE_SETTINGS y AxManager', meta: 'Sistema · Permisos', section: 'sistema' },
       { id: 'nav-backup', title: 'Respaldo cifrado AES-256-GCM y migración', meta: 'Sistema', section: 'sistema' },
-      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v2.9.2', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v2.9.3', meta: 'Sistema', section: 'sistema' },
     ];
     state.modules.forEach((m) =>
       items.push({ id: `m_${m.id}`, title: m.title, meta: `Módulo · ${m.id}`, section: 'modulos' }),
