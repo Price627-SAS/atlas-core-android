@@ -63,7 +63,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v3.0.0',
+        app: 'Atlas Core v3.1.0',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -181,7 +181,7 @@ export function DiarioView() {
     if (!diagResults) return;
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v3.0.0',
+        app: 'Atlas Core v3.1.0',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,

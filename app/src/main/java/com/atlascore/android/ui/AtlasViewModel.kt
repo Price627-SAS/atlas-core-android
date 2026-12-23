@@ -12,6 +12,7 @@ import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.LocalAiEngine
 import com.atlascore.android.core.automation.ApexSessionCoordinator
+import com.atlascore.android.core.automation.NotificationPolicyController
 import com.atlascore.android.core.data.AtlasRepository
 import com.atlascore.android.core.data.JournalRepository
 import com.atlascore.android.core.engine.AutomationEngine
@@ -2176,13 +2177,63 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _aotCompilingPackage = MutableStateFlow<String?>(null)
+    val aotCompilingPackage: StateFlow<String?> = _aotCompilingPackage.asStateFlow()
+
+    fun hasNotificationPolicyAccess(): Boolean =
+        NotificationPolicyController(getApplication()).hasPolicyAccess()
+
+    fun openNotificationPolicySettings() {
+        NotificationPolicyController(getApplication()).openPolicyAccessSettings()
+        _statusMessage.value = "Concede acceso a No Molestar para bloquear llamadas y banners en partida."
+    }
+
+    fun updateApexUltraFlags(
+        oledPixelShiftEnabled: Boolean? = null,
+        wifiLowLatencyEnabled: Boolean? = null,
+        dndPolicyInGameEnabled: Boolean? = null,
+        preferNativeGameOverlay: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val cfg = st.apexConfig
+                st.copy(
+                    apexConfig = cfg.copy(
+                        oledPixelShiftEnabled = oledPixelShiftEnabled ?: cfg.oledPixelShiftEnabled,
+                        wifiLowLatencyEnabled = wifiLowLatencyEnabled ?: cfg.wifiLowLatencyEnabled,
+                        dndPolicyInGameEnabled = dndPolicyInGameEnabled ?: cfg.dndPolicyInGameEnabled,
+                        preferNativeGameOverlay = preferNativeGameOverlay ?: cfg.preferNativeGameOverlay
+                    )
+                )
+            }
+        }
+    }
+
+    fun compileGameAot(game: GameEntry, mode: String = "speed-profile") {
+        viewModelScope.launch(Dispatchers.IO) {
+            _aotCompilingPackage.value = game.packageName
+            try {
+                val (ok, detail) = apexCoordinator.compileAotForPackage(
+                    packageName = game.packageName,
+                    mode = mode,
+                    force = true
+                )
+                _journal.value = journalStore.load().entries
+                _statusMessage.value = if (ok) detail else "Aviso AOT: $detail"
+            } finally {
+                _aotCompilingPackage.value = null
+            }
+        }
+    }
+
     fun updateGameApexProfile(
         packageName: String,
         mode: GameMode? = null,
         resolutionPercent: Int? = null,
         targetHzLabel: String? = null,
         autoOverlay: Boolean? = null,
-        autoFirewall: Boolean? = null
+        autoFirewall: Boolean? = null,
+        useGameOverlay: Boolean? = null
     ) {
         viewModelScope.launch {
             repository.update { st ->
@@ -2200,7 +2251,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                                 targetHzLabel = newHzLabel,
                                 targetFps = newFps,
                                 autoOverlay = autoOverlay ?: g.autoOverlay,
-                                autoFirewall = autoFirewall ?: g.autoFirewall
+                                autoFirewall = autoFirewall ?: g.autoFirewall,
+                                useGameOverlay = useGameOverlay ?: g.useGameOverlay
                             )
                         } else g
                     }

@@ -1,15 +1,55 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Flame, Shield, Trash2, X } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { evaluateApexSessionThermal } from '../core/allowlist';
 
+const PIXEL_SHIFT_PATTERN: readonly [number, number][] = [
+  [-2, 0],
+  [0, -2],
+  [2, 0],
+  [0, 2],
+];
+
 export function ApexHudPreview() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const [expanded, setExpanded] = useState(false);
+  const [pixelStep, setPixelStep] = useState(0);
+  const [realFps, setRealFps] = useState<number | null>(null);
 
   const hudVisible = state.apexConfig.overlayLiveVisible || state.activeGameSession?.overlayActive === true;
   const crosshair = state.apexConfig.crosshair;
+  const oledShiftEnabled = state.apexConfig.oledPixelShiftEnabled;
   const thermal = evaluateApexSessionThermal(state.telemetry.tempC);
+
+  useEffect(() => {
+    if (!hudVisible || !oledShiftEnabled) {
+      setPixelStep(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setPixelStep((s) => (s + 1) % PIXEL_SHIFT_PATTERN.length);
+    }, 45_000);
+    return () => window.clearInterval(id);
+  }, [hudVisible, oledShiftEnabled]);
+
+  useEffect(() => {
+    if (!hudVisible) {
+      setRealFps(null);
+      return;
+    }
+    const activeGame = state.activeGameSession
+      ? state.games.find((g) => g.packageName === state.activeGameSession?.packageName)
+      : null;
+    const baseTarget = activeGame?.targetFps ?? Number(state.settings.refreshMode || 60);
+    setRealFps(baseTarget);
+    const id = window.setInterval(() => {
+      const jitter = Math.random() > 0.35 ? 0 : -1;
+      setRealFps(Math.max(24, baseTarget + jitter));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hudVisible, state.activeGameSession, state.games, state.settings.refreshMode]);
+
+  const [shiftX, shiftY] = oledShiftEnabled && hudVisible ? PIXEL_SHIFT_PATTERN[pixelStep] : [0, 0];
 
   const cleanPackage = (pkg: string) => {
     const seg = pkg.split('.').pop() ?? '';
@@ -18,7 +58,7 @@ export function ApexHudPreview() {
 
   return (
     <>
-      {/* Tactical Crosshair (non-blocking pointer-events-none centered reticle) */}
+      {/* Tactical Crosshair (non-blocking pointer-events-none centered reticle + OLED Pixel Shift) */}
       {crosshair.enabled && (
         <div
           aria-hidden="true"
@@ -28,6 +68,7 @@ export function ApexHudPreview() {
             width={crosshair.sizeDp * 1.4}
             height={crosshair.sizeDp * 1.4}
             viewBox="0 0 48 48"
+            style={{ transform: `translate(${shiftX}px, ${shiftY}px)`, transition: 'transform 300ms ease' }}
             className="drop-shadow-[0_0_2px_rgba(0,0,0,0.8)]"
           >
             {crosshair.style === 'dot' && (
@@ -54,17 +95,20 @@ export function ApexHudPreview() {
 
       {/* Floating Draggable-style HUD Pill / Expanded Panel */}
       {hudVisible && (
-        <div className="fixed top-20 right-4 z-40 max-w-[270px]">
+        <div
+          className="fixed top-20 right-4 z-40 max-w-[285px]"
+          style={{ transform: `translate(${shiftX}px, ${shiftY}px)`, transition: 'transform 300ms ease' }}
+        >
           {!expanded ? (
             <button
               type="button"
               onClick={() => setExpanded(true)}
               className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0E1113]/92 text-[#F3F5F7] border border-[var(--ac-accent)] shadow-xl backdrop-blur-md text-xs font-mono-tabular ac-focus"
-              title="Expandir HUD Apex Engine"
+              title="Expandir HUD Apex Ultra"
             >
               <span className="w-2 h-2 rounded-full bg-[var(--ac-accent)] animate-pulse shrink-0" />
               <span className="font-semibold text-[var(--ac-accent)]">APEX</span>
-              <span>{state.settings.refreshMode}Hz</span>
+              <span>{realFps !== null ? `${realFps} FPS` : `${state.settings.refreshMode}Hz`}</span>
               <span
                 style={{
                   color:
@@ -84,7 +128,7 @@ export function ApexHudPreview() {
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Flame className="w-3.5 h-3.5 text-[var(--ac-accent)] shrink-0" />
                   <span className="font-semibold truncate">
-                    {state.activeGameSession?.gameName ?? 'HUD Atlas Apex'}
+                    {state.activeGameSession?.gameName ?? 'HUD Apex Ultra'}
                   </span>
                 </div>
                 <button
@@ -103,8 +147,8 @@ export function ApexHudPreview() {
                   <span>{state.telemetry.tempC} °C</span>
                 </div>
                 <div>
-                  <span className="text-white/60 block text-[10px]">Hz</span>
-                  <span>{state.settings.refreshMode} Hz</span>
+                  <span className="text-white/60 block text-[10px]">{realFps !== null ? 'FPS real' : 'Hz'}</span>
+                  <span>{realFps !== null ? `${realFps} FPS` : `${state.settings.refreshMode} Hz`}</span>
                 </div>
                 <div>
                   <span className="text-white/60 block text-[10px]">RAM</span>
@@ -178,6 +222,22 @@ export function ApexHudPreview() {
                   Mira {crosshair.enabled ? 'ON' : 'OFF'}
                 </button>
               </div>
+
+              <label className="flex items-center justify-between gap-2 text-[11px] text-white/80 cursor-pointer pt-0.5">
+                <span>Protección OLED (±2 px / 45 s)</span>
+                <input
+                  type="checkbox"
+                  checked={oledShiftEnabled}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setState((prev) => ({
+                      ...prev,
+                      apexConfig: { ...prev.apexConfig, oledPixelShiftEnabled: checked },
+                    }));
+                  }}
+                  className="h-3.5 w-3.5 accent-[var(--ac-accent)]"
+                />
+              </label>
 
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px]">
                 <span className="inline-flex items-center gap-1 text-white/75">

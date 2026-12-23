@@ -18,6 +18,7 @@ export function JuegosView() {
   const [newInstalledPreview, setNewInstalledPreview] = useState(true);
   const [hudRunning, setHudRunning] = useState(false);
   const [hudSeconds, setHudSeconds] = useState(0);
+  const [aotCompilingPkg, setAotCompilingPkg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hudRunning) return;
@@ -114,12 +115,18 @@ export function JuegosView() {
     });
   };
 
-  const updateGameApexProfile = (game: GameEntry, patch: Partial<Pick<GameEntry, 'resolutionPercent' | 'targetHz' | 'autoOverlay' | 'autoFirewall'>>) => {
+  const updateGameApexProfile = (
+    game: GameEntry,
+    patch: Partial<Pick<GameEntry, 'resolutionPercent' | 'targetHz' | 'autoOverlay' | 'autoFirewall' | 'useGameOverlay'>>,
+  ) => {
     setState((prev) => ({
       ...prev,
       games: prev.games.map((g) => (g.id === game.id ? { ...g, ...patch } : g)),
     }));
   };
+
+  const downscaleForPercent = (pct: ResolutionScalePercent) =>
+    pct <= 75 ? '0.75' : pct <= 85 ? '0.85' : '1.0';
 
   const startSessionWithDnd = async (game: GameEntry) => {
     if (!game.installed) return;
@@ -137,18 +144,29 @@ export function JuegosView() {
     const numericMode = degraded ? '1' : game.mode === 'performance' ? '2' : game.mode === 'battery' ? '3' : '1';
     const overlayOn = Boolean(game.autoOverlay || state.apexConfig.overlayEnabled);
     const firewallOn = Boolean(game.autoFirewall && state.apexConfig.firewallPackages.length > 0);
+    const useNativeOverlay =
+      !degraded && resPct < 100 && state.apexConfig.preferNativeGameOverlay && (game.useGameOverlay ?? true);
+    const dndOn = state.apexConfig.dndPolicyInGameEnabled;
+    const wifiLockOn = state.apexConfig.wifiLowLatencyEnabled;
+
+    const command = useNativeOverlay
+      ? `device_config put game_overlay ${game.packageName} mode=2,downscaleFactor=${downscaleForPercent(resPct)},fps=${game.targetFps}:mode=3,downscaleFactor=0.65,fps=60`
+      : resPct < 100 && !degraded
+        ? scalePlan.wmSizeCommand
+        : `cmd game set --mode ${numericMode} --fps ${game.targetFps} ${game.packageName}`;
 
     await executePsevj({
-      action: `Iniciar sesión Apex (${game.name}${degraded ? ' · degradado térmico' : ''})`,
+      action: `Iniciar sesión Apex Ultra (${game.name}${degraded ? ' · degradado térmico' : ''})`,
       moduleId: 'atlas.apex_engine',
-      command:
-        resPct < 100 && !degraded
-          ? scalePlan.wmSizeCommand
-          : `cmd game set --mode ${numericMode} --fps ${game.targetFps} ${game.packageName}`,
+      command,
       risk: 'Normal',
       requiresUid2000: true,
       beforeValue: state.settings.wmSizeOverride ?? '1080x2400',
-      afterValue: resPct < 100 && !degraded ? `${scalePlan.widthPx}x${scalePlan.heightPx} @ ${scalePlan.dpi}dpi` : `${game.targetHz}Hz`,
+      afterValue: useNativeOverlay
+        ? `game_overlay ${downscaleForPercent(resPct)}x @ ${game.targetFps} FPS`
+        : resPct < 100 && !degraded
+          ? `${scalePlan.widthPx}x${scalePlan.heightPx} @ ${scalePlan.dpi}dpi`
+          : `${game.targetHz}Hz`,
       apply: (s) => ({
         ...s,
         activeGameSession: {
@@ -163,6 +181,8 @@ export function JuegosView() {
           overlayActive: overlayOn,
           firewallActive: firewallOn,
           thermalDegraded: degraded,
+          usedGameOverlay: useNativeOverlay,
+          wifiLockHeld: wifiLockOn,
           startedAtIso: new Date().toISOString(),
         },
         apexConfig: {
@@ -172,9 +192,12 @@ export function JuegosView() {
         },
         settings: {
           ...s.settings,
-          dndActive: true,
+          dndActive: dndOn ? true : s.settings.dndActive,
           refreshMode: game.targetHz,
-          wmSizeOverride: resPct < 100 && !degraded ? `${scalePlan.widthPx}x${scalePlan.heightPx}` : s.settings.wmSizeOverride,
+          wmSizeOverride:
+            !useNativeOverlay && resPct < 100 && !degraded
+              ? `${scalePlan.widthPx}x${scalePlan.heightPx}`
+              : s.settings.wmSizeOverride,
           fixedPerformance: !degraded && game.mode === 'performance',
         },
       }),
@@ -186,12 +209,12 @@ export function JuegosView() {
     const snap = state.activeGameSession;
     if (!snap) return;
     await executePsevj({
-      action: `Rollback Apex post-partida (${snap.gameName})`,
+      action: `Rollback Apex Ultra post-partida (${snap.gameName})`,
       moduleId: 'atlas.apex_engine',
-      command: 'wm size reset',
+      command: snap.usedGameOverlay ? `device_config delete game_overlay ${snap.packageName}` : 'wm size reset',
       risk: 'Seguro',
       requiresUid2000: true,
-      beforeValue: state.settings.wmSizeOverride ?? 'activo',
+      beforeValue: snap.usedGameOverlay ? `game_overlay (${snap.packageName})` : state.settings.wmSizeOverride ?? 'activo',
       afterValue: 'restaurado',
       apply: (s) => ({
         ...s,
@@ -215,22 +238,31 @@ export function JuegosView() {
     setHudSeconds(0);
   };
 
-  const compileArt = async (game: GameEntry) => {
+  const compileArt = async (game: GameEntry, mode: 'speed-profile' | 'everything' = 'speed-profile') => {
     if (!game.installed) return;
-    await executePsevj({
-      action: `Compilar ART speed-profile (${game.name})`,
-      moduleId: 'atlas.games',
-      command: `cmd package compile -m speed-profile ${game.packageName}`,
-      risk: 'Avanzado',
-      requiresUid2000: true,
-      reversible: false,
-      beforeValue: game.artCompiled,
-      afterValue: true,
-      apply: (s) => ({
-        ...s,
-        games: s.games.map((g) => (g.id === game.id ? { ...g, artCompiled: true } : g)),
-      }),
-    });
+    setAotCompilingPkg(game.packageName);
+    try {
+      await executePsevj({
+        action: `Optimizar Código AOT ${mode} (${game.name})`,
+        moduleId: 'atlas.games',
+        command: `cmd package compile -m ${mode} -f ${game.packageName}`,
+        risk: 'Avanzado',
+        requiresUid2000: true,
+        reversible: false,
+        diagnosticDetail:
+          'En el APK ejecuta sobre AtlasShellUserService (UID 2000) con timeout extendido de 60 s para reducir micro-tirones (stuttering).',
+        beforeValue: game.aotCompiledMode ?? (game.artCompiled ? 'speed-profile' : 'pendiente'),
+        afterValue: mode,
+        apply: (s) => ({
+          ...s,
+          games: s.games.map((g) =>
+            g.id === game.id ? { ...g, artCompiled: true, aotCompiledMode: mode } : g,
+          ),
+        }),
+      });
+    } finally {
+      window.setTimeout(() => setAotCompilingPkg((curr) => (curr === game.packageName ? null : curr)), 450);
+    }
   };
 
   const handleAddGame = (e: React.FormEvent) => {
@@ -339,7 +371,10 @@ export function JuegosView() {
               {state.activeGameSession.thermalDegraded ? ' · Degradado térmico' : ''}
             </p>
             <p className="text-xs text-[var(--ac-ink-muted)]">
-              Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x · wm/DND/Sync/HUD/VPN listos para rollback).
+              Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x
+              {state.activeGameSession.usedGameOverlay ? ' · Game Overlay 3D' : ''}
+              {state.activeGameSession.wifiLockHeld ? ' · WifiLock baja latencia' : ''}
+              {state.settings.dndActive ? ' · DND activo' : ''} · listos para rollback).
             </p>
           </div>
           <button
@@ -523,17 +558,19 @@ export function JuegosView() {
                 return (
                   <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold">Perfil Individual Apex Engine</p>
+                      <p className="text-xs font-semibold">Perfil Individual Apex Ultra</p>
                       <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
                         {resPct === 100
-                          ? 'Nativa (wm size reset · wm density reset)'
-                          : `${scalePreview.widthPx}×${scalePreview.heightPx} · ${scalePreview.dpi} dpi`}
+                          ? 'Nativa (wm size reset · sin game_overlay)'
+                          : (selected.useGameOverlay ?? true) && state.apexConfig.preferNativeGameOverlay
+                            ? `Game Overlay 3D (${downscaleForPercent(resPct)}x @ ${selected.targetFps} FPS · UI intacta)`
+                            : `${scalePreview.widthPx}×${scalePreview.heightPx} · ${scalePreview.dpi} dpi`}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Resolución proporcional + DPI</p>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Resolución proporcional / Game Overlay 3D</p>
                         <div className="grid grid-cols-3 gap-1.5">
                           {([100, 85, 75] as ResolutionScalePercent[]).map((pct) => (
                             <button
@@ -592,6 +629,15 @@ export function JuegosView() {
                         />
                         Auto-activar Firewall VPN (10.0.0.2/32)
                       </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selected.useGameOverlay ?? true}
+                          onChange={(e) => updateGameApexProfile(selected, { useGameOverlay: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--ac-accent)]"
+                        />
+                        Overlay 3D nativo (game_overlay)
+                      </label>
                     </div>
                   </div>
                 );
@@ -632,20 +678,42 @@ export function JuegosView() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--ac-border)]">
-                <div>
-                  <p className="text-sm font-medium">Compilación ART speed-profile</p>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    {selected.artCompiled ? 'Compilado previamente con cmd package compile' : 'Pendiente de compilar'}
-                  </p>
+              <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">Optimización AOT bajo demanda (`cmd package compile -f`)</p>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">
+                      {selected.aotCompiledMode
+                        ? `Compilado previamente (${selected.aotCompiledMode})`
+                        : selected.artCompiled
+                          ? 'Compilado previamente con cmd package compile'
+                          : 'Reduce micro-stuttering compilando dex → nativo (timeout 60 s en APK)'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={aotCompilingPkg !== null}
+                      onClick={() => compileArt(selected, 'speed-profile')}
+                      className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] whitespace-nowrap disabled:opacity-60 ac-focus"
+                    >
+                      Optimizar Código AOT
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aotCompilingPkg !== null}
+                      onClick={() => compileArt(selected, 'everything')}
+                      className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] whitespace-nowrap disabled:opacity-60 ac-focus"
+                    >
+                      AOT Full
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => compileArt(selected)}
-                  className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] whitespace-nowrap ac-focus"
-                >
-                  Ejecutar speed-profile
-                </button>
+                {aotCompilingPkg === selected.packageName && (
+                  <div className="w-full h-1.5 rounded-full bg-[var(--ac-surface-2)] overflow-hidden">
+                    <div className="h-full w-2/3 bg-[var(--ac-accent)] animate-pulse rounded-full" />
+                  </div>
+                )}
               </div>
             </div>
           )}

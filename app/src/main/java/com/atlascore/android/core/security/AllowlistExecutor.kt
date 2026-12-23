@@ -237,7 +237,7 @@ class AllowlistExecutor(
             }
             "wl.appops_get" -> {
                 val parts = rest.split(whitespaceRegex)
-                if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] == "RUN_IN_BACKGROUND") true to ""
+                if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] in setOf("RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND")) true to ""
                 else false to "Parámetros de lectura App Ops inválidos: \"$rest\"."
             }
             "wl.anim_get_global" -> {
@@ -383,6 +383,22 @@ class AllowlistExecutor(
                 if (parts.size == 2 && packageNameRegex.matches(parts[0]) && parts[1] == "framestats") true to ""
                 else false to "Parámetros dumpsys gfxinfo inválidos: \"$rest\"."
             }
+            "wl.surfaceflinger_timestats" -> {
+                if (rest in setOf("-clear -enable", "-dump", "-disable")) true to ""
+                else false to "Parámetros SurfaceFlinger --timestats inválidos: \"$rest\" (permitido: -clear -enable | -dump | -disable)."
+            }
+            "wl.device_config_game_overlay" -> {
+                val parts = rest.split(whitespaceRegex)
+                if (parts.size != 2 || !packageNameRegex.matches(parts[0]) || "." !in parts[0]) {
+                    false to "Parámetros device_config game_overlay inválidos: \"$rest\"."
+                } else {
+                    validateGameOverlaySpec(parts[1])
+                }
+            }
+            "wl.device_config_game_overlay_del" -> {
+                if (packageNameRegex.matches(rest) && "." in rest) true to ""
+                else false to "Paquete inválido para delete game_overlay: \"$rest\"."
+            }
             "wl.wm_size" -> {
                 if (rest == "reset") {
                     true to ""
@@ -414,8 +430,10 @@ class AllowlistExecutor(
             }
             "wl.art_compile" -> {
                 val parts = rest.split(whitespaceRegex)
-                if (parts.size == 2 && parts[0] == "speed-profile" && packageNameRegex.matches(parts[1])) true to ""
-                else false to "Compilación ART inválida: \"$rest\" (permitido: speed-profile <paquete>)."
+                val validTwo = parts.size == 2 && parts[0] in setOf("speed-profile", "everything") && packageNameRegex.matches(parts[1])
+                val validForce = parts.size == 3 && parts[0] in setOf("speed-profile", "everything") && parts[1] == "-f" && packageNameRegex.matches(parts[2])
+                if (validTwo || validForce) true to ""
+                else false to "Compilación ART inválida: \"$rest\" (permitido: (speed-profile|everything) [-f] <paquete>)."
             }
             "wl.wm_density" -> {
                 if (rest == "reset") {
@@ -434,7 +452,7 @@ class AllowlistExecutor(
                 val parts = rest.split(whitespaceRegex)
                 if (parts.size == 3 &&
                     packageNameRegex.matches(parts[0]) &&
-                    parts[1] == "RUN_IN_BACKGROUND" &&
+                    parts[1] in setOf("RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND") &&
                     parts[2] in setOf("allow", "ignore")
                 ) true to ""
                 else false to "Parámetros App Ops inválidos: \"$rest\"."
@@ -444,6 +462,40 @@ class AllowlistExecutor(
             }
             else -> true to ""
         }
+    }
+
+    private fun validateGameOverlaySpec(spec: String): Pair<Boolean, String> {
+        val segments = spec.split(":").filter { it.isNotBlank() }
+        if (segments.isEmpty()) {
+            return false to "Especificación game_overlay vacía."
+        }
+        val allowedDownscales = setOf("0.5", "0.65", "0.75", "0.85", "0.9", "1.0", "disable")
+        val allowedFps = setOf("0", "30", "45", "60", "90", "120")
+        for (segment in segments) {
+            val kvs = segment.split(",")
+            var hasMode = false
+            for (kv in kvs) {
+                val pair = kv.split("=")
+                if (pair.size != 2) return false to "Par inválido en game_overlay: \"$kv\"."
+                val key = pair[0].trim()
+                val value = pair[1].trim()
+                when (key) {
+                    "mode" -> {
+                        if (value !in setOf("1", "2", "3")) return false to "Modo numérico game_overlay inválido: \"$value\"."
+                        hasMode = true
+                    }
+                    "downscaleFactor" -> {
+                        if (value !in allowedDownscales) return false to "downscaleFactor inválido en game_overlay: \"$value\"."
+                    }
+                    "fps" -> {
+                        if (value !in allowedFps) return false to "fps inválido en game_overlay: \"$value\"."
+                    }
+                    else -> return false to "Clave game_overlay no permitida: \"$key\"."
+                }
+            }
+            if (!hasMode) return false to "Cada segmento de game_overlay requiere mode=1|2|3."
+        }
+        return true to ""
     }
 
     /**

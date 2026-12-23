@@ -59,6 +59,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -1285,6 +1286,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
     val installedPkgs by vm.installedPackages.collectAsState()
     val gfxReport by vm.gameGfxReport.collectAsState()
     val antiConflict by vm.antiConflictWarning.collectAsState()
+    val aotCompilingPkg by vm.aotCompilingPackage.collectAsState()
     var query by remember { mutableStateOf("") }
     var newGameName by remember { mutableStateOf("") }
     var newGamePkg by remember { mutableStateOf("") }
@@ -1475,7 +1477,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             FilterChip(
                                 selected = game.autoOverlay,
                                 onClick = { vm.updateGameApexProfile(game.packageName, autoOverlay = !game.autoOverlay) },
@@ -1486,18 +1488,35 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                                 onClick = { vm.updateGameApexProfile(game.packageName, autoFirewall = !game.autoFirewall) },
                                 label = { Text("Firewall VPN", fontSize = 10.sp) }
                             )
+                            FilterChip(
+                                selected = game.useGameOverlay,
+                                onClick = { vm.updateGameApexProfile(game.packageName, useGameOverlay = !game.useGameOverlay) },
+                                label = { Text("Overlay 3D", fontSize = 10.sp) }
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, GameMode.BATTERY) }) { Text("Ahorro (3)", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.inspectGameFrametime(game) }) { Text("Jank", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                            OutlinedButton(enabled = canWrite && aotCompilingPkg != game.packageName, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1.3f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameAot(game, "speed-profile") }) {
+                                Text(
+                                    if (aotCompilingPkg == game.packageName) "Compilando..." else "Optimizar Código AOT",
+                                    fontSize = 10.sp,
+                                    color = ac.ink,
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(0.9f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.inspectGameFrametime(game) }) { Text("Jank", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                        }
+                        if (aotCompilingPkg == game.packageName) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(enabled = canWrite && aotCompilingPkg != game.packageName, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameAot(game, "everything") }) { Text("AOT Full", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameIntervention(game, 90, "0.85") }) { Text("90 FPS · 0.85x", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.accentSoft, contentColor = ac.accent), onClick = { vm.startApexGameSession(game) }) { Text("Sesión Apex", fontSize = 11.sp, maxLines = 1) }
                         }
                         Text(
-                            "Game Intervention usa código numérico (1=estándar, 2=rendimiento, 3=batería) + escalado proporcional wm size/density.",
+                            "Game Overlay nativo (device_config) sin deformar UI + respaldo proporcional wm size/density." +
+                                (game.aotCompiledMode?.let { " · AOT: $it" } ?: ""),
                             style = MaterialTheme.typography.labelSmall,
                             color = ac.inkMuted
                         )
@@ -1602,7 +1621,19 @@ private fun HerramientasScreen(
                 onOpenOverlayPermission = { vm.openOverlayPermissionSettings() },
                 onUpdateCrosshair = { enabled, style, colorHex, sizeDp ->
                     vm.updateCrosshairConfig(enabled, style, colorHex, sizeDp)
-                }
+                },
+                onToggleOledPixelShift = { vm.updateApexUltraFlags(oledPixelShiftEnabled = it) }
+            )
+        }
+
+        item {
+            ApexUltraSessionControlsCard(
+                config = state.apexConfig,
+                hasDndPolicyAccess = vm.hasNotificationPolicyAccess(),
+                onToggleWifiLowLatency = { vm.updateApexUltraFlags(wifiLowLatencyEnabled = it) },
+                onToggleDndPolicyInGame = { vm.updateApexUltraFlags(dndPolicyInGameEnabled = it) },
+                onTogglePreferGameOverlay = { vm.updateApexUltraFlags(preferNativeGameOverlay = it) },
+                onOpenDndPolicySettings = { vm.openNotificationPolicySettings() }
             )
         }
 
@@ -3019,7 +3050,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV300 + AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
+        items(AtlasDefaults.parityMatrixV310 + AtlasDefaults.parityMatrixV300 + AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

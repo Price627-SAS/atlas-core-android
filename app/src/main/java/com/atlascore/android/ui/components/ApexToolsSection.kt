@@ -134,7 +134,8 @@ fun ApexOverlayAndCrosshairCard(
     onLaunchTestOverlay: () -> Unit,
     onStopOverlay: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
-    onUpdateCrosshair: (Boolean, CrosshairStyle, String, Int) -> Unit
+    onUpdateCrosshair: (Boolean, CrosshairStyle, String, Int) -> Unit,
+    onToggleOledPixelShift: (Boolean) -> Unit = {}
 ) {
     val ac = LocalAtlasColors.current
     val context = LocalContext.current
@@ -165,7 +166,7 @@ fun ApexOverlayAndCrosshairCard(
                         color = ac.ink
                     )
                     Text(
-                        "Píldora arrastrable + panel instantáneo + retícula central FLAG_NOT_TOUCHABLE.",
+                        "FPS reales SurfaceFlinger + píldora arrastrable + retícula central FLAG_NOT_TOUCHABLE.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
@@ -173,6 +174,25 @@ fun ApexOverlayAndCrosshairCard(
                 Switch(
                     checked = config.overlayEnabled,
                     onCheckedChange = onToggleOverlayDefault
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Protección OLED (Pixel Shift ±2 px)", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text(
+                        "Desplaza píldora y mira cada 45 s en ciclo circular para evitar quemado.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                }
+                Switch(
+                    checked = config.oledPixelShiftEnabled,
+                    onCheckedChange = onToggleOledPixelShift
                 )
             }
 
@@ -407,8 +427,92 @@ fun ApexFirewallAndHibernationCard(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Hibernar seleccionadas ahora (am force-stop)", fontSize = 12.sp, color = ac.accent)
+                Text("Hibernar seleccionadas ahora (Standby + AppOps + force-stop)", fontSize = 11.sp, color = ac.accent)
             }
         }
     }
 }
+
+@Composable
+fun ApexUltraSessionControlsCard(
+    config: ApexEngineConfig,
+    hasDndPolicyAccess: Boolean,
+    onToggleWifiLowLatency: (Boolean) -> Unit,
+    onToggleDndPolicyInGame: (Boolean) -> Unit,
+    onTogglePreferGameOverlay: (Boolean) -> Unit,
+    onOpenDndPolicySettings: () -> Unit
+) {
+    val ac = LocalAtlasColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = ac.surface,
+        border = BorderStroke(1.dp, ac.border)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "Apex Ultra: Red Baja Latencia, DND y Game Overlay",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ac.ink
+            )
+            Text(
+                "Capacidades nativas v3.1.0 sin root con rollback automático al terminar la partida.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ac.inkMuted
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Wi-Fi Baja Latencia (WifiLock)", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text("Adquiere WIFI_MODE_FULL_LOW_LATENCY en Wi-Fi activo.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                }
+                Switch(checked = config.wifiLowLatencyEnabled, onCheckedChange = onToggleWifiLowLatency)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bloquear llamadas y banners en partida (DND)", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text(
+                        if (hasDndPolicyAccess) "Acceso a No Molestar concedido (restauración exacta)."
+                        else "Concede acceso No Molestar o usa respaldo Shizuku.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasDndPolicyAccess) ac.ok else ac.warn
+                    )
+                }
+                Switch(checked = config.dndPolicyInGameEnabled, onCheckedChange = onToggleDndPolicyInGame)
+            }
+
+            if (!hasDndPolicyAccess) {
+                OutlinedButton(
+                    onClick = onOpenDndPolicySettings,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Conceder acceso No Molestar (DND)", fontSize = 12.sp, color = ac.accent)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Preferir Game Overlay 3D nativo", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text("Usa device_config game_overlay antes de recurrir a wm size.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                }
+                Switch(checked = config.preferNativeGameOverlay, onCheckedChange = onTogglePreferGameOverlay)
+            }
+        }
+    }
+}
+

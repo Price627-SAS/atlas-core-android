@@ -34,10 +34,11 @@ class AtlasShellUserService : IAtlasShellService.Stub() {
             return "ERR|exit=-1|Tokens vacíos."
         }
         return try {
+            val timeoutMs = if (validation.normalizedCommand.startsWith("cmd package compile ")) 60_000L else 15_000L
             val process = ProcessBuilder(tokens).start()
             val result = ProcessRunner.executeProcess(
                 process = process,
-                timeoutMs = 15_000L,
+                timeoutMs = timeoutMs,
                 usedPath = tokens.first(),
                 commandLine = validation.normalizedCommand
             )

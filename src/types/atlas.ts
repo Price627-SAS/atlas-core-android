@@ -216,6 +216,10 @@ export interface ApexEngineConfig {
   overlayEnabled: boolean;
   overlayLiveVisible: boolean;
   firewallActive: boolean;
+  oledPixelShiftEnabled: boolean;
+  wifiLowLatencyEnabled: boolean;
+  dndPolicyInGameEnabled: boolean;
+  preferNativeGameOverlay: boolean;
   crosshair: CrosshairConfig;
   firewallPackages: string[];
   hibernationPackages: string[];
@@ -236,6 +240,8 @@ export interface GameEntry {
   resolutionPercent?: ResolutionScalePercent;
   autoOverlay?: boolean;
   autoFirewall?: boolean;
+  useGameOverlay?: boolean;
+  aotCompiledMode?: 'speed-profile' | 'everything';
   artCompiled: boolean;
   lastGfxReport?: string;
 }
@@ -254,6 +260,8 @@ export interface GameSessionSnapshot {
   overlayActive?: boolean;
   firewallActive?: boolean;
   thermalDegraded?: boolean;
+  usedGameOverlay?: boolean;
+  wifiLockHeld?: boolean;
   startedAtIso: string;
 }
 

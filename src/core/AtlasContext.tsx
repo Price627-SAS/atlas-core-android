@@ -787,7 +787,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Carbon v3.0.0 Apex Engine).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Carbon v3.1.0 Apex Ultra).', 'info');
   }, [pushToast]);
 
   return (

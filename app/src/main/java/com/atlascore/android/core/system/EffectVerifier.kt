@@ -182,6 +182,62 @@ object EffectVerifier {
         }
     }
 
+    fun downscaleStringForPercent(percent: Int): String = when {
+        percent <= 65 -> "0.65"
+        percent <= 75 -> "0.75"
+        percent <= 85 -> "0.85"
+        else -> "1.0"
+    }
+
+    fun buildGameOverlayRule(percent: Int, targetFps: Int): String {
+        val safeScale = downscaleStringForPercent(percent)
+        val safeFps = when (targetFps) {
+            in 105..144 -> 120
+            in 75..104 -> 90
+            in 46..74 -> 60
+            in 35..45 -> 45
+            in 1..34 -> 30
+            else -> 120
+        }
+        return "mode=2,downscaleFactor=$safeScale,fps=$safeFps:mode=3,downscaleFactor=0.65,fps=60"
+    }
+
+    fun buildGameOverlayPutCommand(packageName: String, percent: Int, targetFps: Int): String =
+        "device_config put game_overlay $packageName ${buildGameOverlayRule(percent, targetFps)}"
+
+    fun buildGameOverlayDeleteCommand(packageName: String): String =
+        "device_config delete game_overlay $packageName"
+
+    fun verifyGameOverlayConfig(
+        packageName: String,
+        expectedDownscale: String,
+        expectedFps: Int,
+        dumpsysGameOut: String
+    ): StepOutcome {
+        val pkgIndex = dumpsysGameOut.indexOf(packageName)
+        if (pkgIndex < 0) {
+            return StepOutcome(
+                ok = false,
+                detail = "OEM/GameManager no aplicó device_config game_overlay para $packageName; usando respaldo proporcional wm size."
+            )
+        }
+        val window = dumpsysGameOut.substring(pkgIndex, (pkgIndex + 400).coerceAtMost(dumpsysGameOut.length))
+        val scaleMatches = window.contains("downscaleFactor=$expectedDownscale") ||
+            window.contains(expectedDownscale)
+        val fpsMatches = expectedFps <= 0 || window.contains("fps=$expectedFps") || window.contains(expectedFps.toString())
+        return if (scaleMatches && fpsMatches) {
+            StepOutcome(
+                ok = true,
+                detail = "game_overlay nativo verificado para $packageName (downscale=$expectedDownscale, fps=$expectedFps)."
+            )
+        } else {
+            StepOutcome(
+                ok = false,
+                detail = "game_overlay no confirmó downscale=$expectedDownscale/fps=$expectedFps en dumpsys game; activando respaldo wm size."
+            )
+        }
+    }
+
     fun parseWmSizeSummary(raw: String): String {
         val physical = Regex("""Physical size:\s*(\d+x\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
         val override = Regex("""Override size:\s*(\d+x\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)

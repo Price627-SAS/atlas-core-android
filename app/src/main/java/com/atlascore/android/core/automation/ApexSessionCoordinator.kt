@@ -20,13 +20,16 @@ import com.atlascore.android.core.model.JournalStepTrace
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.network.GameFirewallVpnService
+import com.atlascore.android.core.network.NetworkLatencyController
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.ApexThermalAction
 import com.atlascore.android.core.security.EncryptedJournalStore
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.security.ThermalGuard
 import com.atlascore.android.core.system.DeviceInspector
+import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.ShizukuBridge
+import com.atlascore.android.core.system.SurfaceFlingerFpsProbe
 import com.atlascore.android.ui.overlay.AtlasOverlayService
 import java.time.Instant
 import java.util.Locale
@@ -50,10 +53,13 @@ class ApexSessionCoordinator(
     private val allowlistExecutor = AllowlistExecutor()
     private val shizukuBridge = ShizukuBridge()
     private val inspector = DeviceInspector(appContext)
+    private val networkLatencyController = NetworkLatencyController(appContext)
+    private val notificationPolicyController = NotificationPolicyController(appContext)
 
     companion object {
         private val ioMutex = Mutex()
         private val whitespaceRegex = Regex("""\s+""")
+        private val restorableBuckets = setOf("active", "working_set", "frequent", "rare", "restricted")
 
         private val ignoredTransientPackages = setOf(
             "com.atlascore.android",
@@ -206,6 +212,62 @@ class ApexSessionCoordinator(
         }
     }
 
+    suspend fun compileAotForPackage(
+        packageName: String,
+        mode: String = "speed-profile",
+        force: Boolean = true
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val state = repository.stateFlow.first()
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                return@withLock false to "Shizuku UID 2000 requerido para compilar código AOT."
+            }
+            val safeMode = if (mode == "everything") "everything" else "speed-profile"
+            val rawCmd = if (force) {
+                "cmd package compile -m $safeMode -f $packageName"
+            } else {
+                "cmd package compile -m $safeMode $packageName"
+            }
+            val allowlist = allowlistExecutor.mergeFactoryRules(state.allowlist, AtlasDefaults.factoryAllowlist)
+            val validation = allowlistExecutor.validate(rawCmd, allowlist, state.blacklist)
+            if (!validation.allowed) {
+                return@withLock false to validation.reason
+            }
+            val argv = validation.normalizedCommand.split(whitespaceRegex)
+            val res = shizukuBridge.executeViaUserServiceOrShell(argv, timeoutSeconds = 60L)
+            val ok = res.exitCode == 0
+            val detail = when {
+                ok -> "Compilación AOT ($safeMode) completada para $packageName. ${res.stdout.trim().take(100)}".trim()
+                res.timedOut -> "Compilación AOT ($safeMode) sigue ejecutándose en segundo plano (timeout 60 s)."
+                else -> "Compilación AOT falló (${res.summary})."
+            }
+            if (ok) {
+                repository.update { current ->
+                    current.copy(
+                        games = current.games.map { g ->
+                            if (g.packageName == packageName) g.copy(artCompiled = true, aotCompiledMode = safeMode)
+                            else g
+                        }
+                    )
+                }
+            }
+            appendJournalRecord(
+                action = "Optimización AOT ($safeMode)",
+                moduleId = "atlas.aot_compile",
+                command = validation.normalizedCommand,
+                risk = RiskLevel.AVANZADO,
+                status = if (ok) JournalStatus.OK else JournalStatus.FAILED_VERIFICATION,
+                reversible = false,
+                rolledBack = false,
+                beforeValue = "JIT / Mixto",
+                afterValue = if (ok) "AOT $safeMode" else "Sin cambio",
+                detail = detail
+            )
+            ok to detail
+        }
+    }
+
     private suspend fun startSessionLocked(game: GameEntry, state: AtlasPersistedState): String {
         val sz = shizukuBridge.queryStatus()
         val snap = inspector.captureSnapshotSafe(sz).snapshot
@@ -250,6 +312,8 @@ class ApexSessionCoordinator(
         var prevPeakHz: String? = null
         var prevMinHz: String? = null
         var prevWmSize: String? = null
+        var usedGameOverlay = false
+        val softHibernatedBuckets = mutableMapOf<String, String>()
 
         val hasUid2000 = snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000
         if (hasUid2000) {
@@ -261,23 +325,50 @@ class ApexSessionCoordinator(
                 listOf("settings", "get", "system", "min_refresh_rate")
             ).stdout.trim().ifBlank { null }
 
-            val downscaleStr = when {
-                game.resolutionPercent <= 75 -> "0.75"
-                game.resolutionPercent <= 85 -> "0.85"
-                else -> "1.0"
-            }
+            val downscaleStr = EffectVerifier.downscaleStringForPercent(game.resolutionPercent)
             val safeFps = when (game.targetFps) {
                 30, 45, 60, 90, 120 -> game.targetFps
                 else -> 60
             }
-            executeValidatedRawCommand(
-                "cmd game set --mode ${targetMode.numericString} --fps $safeFps --downscale $downscaleStr ${game.packageName}",
-                state
-            )
 
             if (game.resolutionPercent < 100 && thermalDecision.action == ApexThermalAction.OPTIMAL) {
-                executeValidatedRawCommand(scalePlan.wmSizeCommand, state)
-                executeValidatedRawCommand(scalePlan.wmDensityCommand, state)
+                val wantOverlayApi = state.apexConfig.preferNativeGameOverlay && game.useGameOverlay
+                if (wantOverlayApi) {
+                    val overlayPutCmd = EffectVerifier.buildGameOverlayPutCommand(
+                        packageName = game.packageName,
+                        percent = game.resolutionPercent,
+                        targetFps = safeFps
+                    )
+                    executeValidatedRawCommand(overlayPutCmd, state)
+                    executeValidatedRawCommand(
+                        "cmd game set --mode ${targetMode.numericString} --fps $safeFps --downscale $downscaleStr ${game.packageName}",
+                        state
+                    )
+                    val verifyOut = shizukuBridge.executeViaUserServiceOrShell(listOf("dumpsys", "game")).stdout
+                    val verification = EffectVerifier.verifyGameOverlayConfig(
+                        packageName = game.packageName,
+                        expectedDownscale = downscaleStr,
+                        expectedFps = safeFps,
+                        dumpsysGameOut = verifyOut
+                    )
+                    usedGameOverlay = verification.ok
+                    if (!usedGameOverlay) {
+                        executeValidatedRawCommand(scalePlan.wmSizeCommand, state)
+                        executeValidatedRawCommand(scalePlan.wmDensityCommand, state)
+                    }
+                } else {
+                    executeValidatedRawCommand(
+                        "cmd game set --mode ${targetMode.numericString} --fps $safeFps --downscale $downscaleStr ${game.packageName}",
+                        state
+                    )
+                    executeValidatedRawCommand(scalePlan.wmSizeCommand, state)
+                    executeValidatedRawCommand(scalePlan.wmDensityCommand, state)
+                }
+            } else {
+                executeValidatedRawCommand(
+                    "cmd game set --mode ${targetMode.numericString} --fps $safeFps --downscale $downscaleStr ${game.packageName}",
+                    state
+                )
             }
 
             val parsedHz = Regex("""(60|90|120)""").find(game.targetHzLabel)?.groupValues?.get(1)
@@ -291,19 +382,46 @@ class ApexSessionCoordinator(
             executeValidatedRawCommand("settings put global transition_animation_scale $animVal", state)
             executeValidatedRawCommand("settings put global animator_duration_scale $animVal", state)
 
-            if (game.dndEnabled) {
-                executeValidatedRawCommand("cmd notification set_dnd priority", state)
-            }
             if (targetMode == GameMode.PERFORMANCE) {
                 executeValidatedRawCommand("cmd power set-fixed-performance-mode-enabled true", state)
             }
 
-            // Hibernar apps secundarias elegidas explícitamente por el usuario
+            // Hibernación suave reversible (Standby Buckets + AppOps RUN_ANY_IN_BACKGROUND) + force-stop opcional
             state.apexConfig.hibernationPackages
                 .filter { it != game.packageName }
                 .forEach { bgPkg ->
+                    val origBucket = parseBucketLabel(
+                        shizukuBridge.executeViaUserServiceOrShell(
+                            listOf("am", "get-standby-bucket", bgPkg)
+                        ).stdout
+                    )
+                    if (origBucket != null) {
+                        softHibernatedBuckets[bgPkg] = origBucket
+                    }
+                    executeValidatedRawCommand("am set-standby-bucket $bgPkg restricted", state)
+                    executeValidatedRawCommand("cmd appops set $bgPkg RUN_ANY_IN_BACKGROUND ignore", state)
                     executeValidatedRawCommand("am force-stop $bgPkg", state)
                 }
+        }
+
+        // Red de baja latencia Wi-Fi (API 29+)
+        val wifiLockHeld = if (state.apexConfig.wifiLowLatencyEnabled) {
+            networkLatencyController.acquireIfWifi().held
+        } else {
+            false
+        }
+
+        // Política DND nativa (con fallback a `cmd notification set_dnd priority` si no hay policy access)
+        var prevInterruptionFilter: Int? = null
+        if (game.dndEnabled && state.apexConfig.dndPolicyInGameEnabled) {
+            val dndRes = notificationPolicyController.applyInGameDnd()
+            if (dndRes.applied) {
+                prevInterruptionFilter = dndRes.prevFilter
+            } else if (hasUid2000) {
+                executeValidatedRawCommand("cmd notification set_dnd priority", state)
+            }
+        } else if (game.dndEnabled && hasUid2000) {
+            executeValidatedRawCommand("cmd notification set_dnd priority", state)
         }
 
         val wantOverlay = game.autoOverlay || state.apexConfig.overlayEnabled
@@ -353,7 +471,11 @@ class ApexSessionCoordinator(
             prevMinRefreshRate = prevMinHz,
             overlayActive = wantOverlay,
             firewallActive = firewallStarted,
-            thermalDegraded = thermalDecision.action == ApexThermalAction.DEGRADE_TO_BALANCED
+            thermalDegraded = thermalDecision.action == ApexThermalAction.DEGRADE_TO_BALANCED,
+            prevInterruptionFilter = prevInterruptionFilter,
+            usedGameOverlay = usedGameOverlay,
+            softHibernatedBuckets = softHibernatedBuckets,
+            wifiLockHeld = wifiLockHeld
         )
 
         repository.update {
@@ -363,20 +485,30 @@ class ApexSessionCoordinator(
             )
         }
 
+        val scaleModeDesc = when {
+            game.resolutionPercent >= 100 -> "100% Nativo"
+            usedGameOverlay -> "game_overlay ${game.resolutionPercent}%"
+            else -> "${scalePlan.targetWidth}x${scalePlan.targetHeight} (wm fallback)"
+        }
         appendJournalRecord(
             action = "Apex Session: ${game.name}",
             moduleId = "atlas.apex_engine",
-            command = "cmd game set --mode ${targetMode.numericString} ${game.packageName} | ${scalePlan.wmSizeCommand}",
+            command = if (usedGameOverlay) {
+                EffectVerifier.buildGameOverlayPutCommand(game.packageName, game.resolutionPercent, game.targetFps)
+            } else {
+                "cmd game set --mode ${targetMode.numericString} ${game.packageName} | ${scalePlan.wmSizeCommand}"
+            },
             risk = RiskLevel.NORMAL,
             status = JournalStatus.OK,
             reversible = true,
             rolledBack = false,
             beforeValue = "anim=${sessionSnap.prevAnimationScale} · ${physW}x${physH}@${physDpi}dpi",
-            afterValue = "modo=${targetMode.numericCode} · ${scalePlan.targetWidth}x${scalePlan.targetHeight}",
-            detail = if (hasUid2000) "Perfil aplicado con Shizuku UID 2000." else "Sesión iniciada sin Shizuku (solo ajustes locales)."
+            afterValue = "modo=${targetMode.numericCode} · $scaleModeDesc" +
+                if (wifiLockHeld) " · WifiLock" else "",
+            detail = if (hasUid2000) "Perfil Apex Ultra aplicado con Shizuku UID 2000." else "Sesión iniciada sin Shizuku (solo ajustes locales)."
         )
 
-        return "Apex Engine activo para ${game.name} (${scalePlan.percent}% · modo ${targetMode.label})."
+        return "Apex Ultra activo para ${game.name} ($scaleModeDesc · modo ${targetMode.label})."
     }
 
     private suspend fun degradeSessionLocked(
@@ -387,6 +519,7 @@ class ApexSessionCoordinator(
         val sz = shizukuBridge.queryStatus()
         if (sz.binderAlive && sz.permissionGranted) {
             session.packageName?.let { pkg ->
+                executeValidatedRawCommand(EffectVerifier.buildGameOverlayDeleteCommand(pkg), state)
                 executeValidatedRawCommand("cmd game set --mode 1 --fps 60 --downscale 1.0 $pkg", state)
             }
             executeValidatedRawCommand("wm size reset", state)
@@ -417,11 +550,20 @@ class ApexSessionCoordinator(
 
         val restoreSync = session?.prevMasterSync ?: true
         runCatching { ContentResolver.setMasterSyncAutomatically(restoreSync) }
+        networkLatencyController.release()
+        notificationPolicyController.restoreInterruptionFilter(session?.prevInterruptionFilter)
 
         if (hasUid2000) {
             shizukuBridge.bindShellUserService(appContext)
+            SurfaceFlingerFpsProbe.disableCapture()
             session?.packageName?.let { pkg ->
+                executeValidatedRawCommand(EffectVerifier.buildGameOverlayDeleteCommand(pkg), state)
                 executeValidatedRawCommand("cmd game set --mode 1 --fps 0 --downscale 1.0 $pkg", state)
+            }
+            session?.softHibernatedBuckets?.forEach { (bgPkg, prevBucket) ->
+                val targetBucket = prevBucket.takeIf { it in restorableBuckets } ?: "working_set"
+                executeValidatedRawCommand("am set-standby-bucket $bgPkg $targetBucket", state)
+                executeValidatedRawCommand("cmd appops set $bgPkg RUN_ANY_IN_BACKGROUND allow", state)
             }
             executeValidatedRawCommand("wm size reset", state)
             executeValidatedRawCommand("wm density reset", state)
@@ -473,9 +615,9 @@ class ApexSessionCoordinator(
         journalStore.saveListAtomic(loaded)
 
         appendJournalRecord(
-            action = "Rollback automático Apex Engine",
+            action = "Rollback automático Apex Ultra",
             moduleId = "atlas.apex_rollback",
-            command = "wm size reset | wm density reset | cmd game set --mode 1",
+            command = "device_config delete game_overlay | wm size reset | cmd game set --mode 1 | SurfaceFlinger -disable",
             risk = RiskLevel.SEGURO,
             status = JournalStatus.ROLLED_BACK,
             reversible = false,
@@ -486,6 +628,19 @@ class ApexSessionCoordinator(
         )
 
         return "Rollback completado ($reason)."
+    }
+
+    private fun parseBucketLabel(rawOut: String): String? {
+        val clean = rawOut.trim().lowercase(Locale.US)
+        return when (clean) {
+            "5", "exempted" -> "active"
+            "10", "active" -> "active"
+            "20", "working_set" -> "working_set"
+            "30", "frequent" -> "frequent"
+            "40", "rare" -> "rare"
+            "45", "restricted" -> "restricted"
+            else -> null
+        }
     }
 
     private suspend fun executeValidatedRawCommand(

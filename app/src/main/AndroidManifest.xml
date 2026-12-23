@@ -49,6 +49,11 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- v3.1.0 Apex Ultra permissions (WifiLock low latency & Notification Policy DND) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
     <application
         android:name=".AtlasCoreApp"
         android:allowBackup="false"
@@ -124,6 +129,28 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".core.automation.ApexModeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_apex"
+            android:label="@string/qs_tile_apex_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".core.automation.HudOverlayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_hud"
+            android:label="@string/qs_tile_hud_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
     </application>
 </manifest>

@@ -52,8 +52,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       { id: 'nav-wss', title: 'Permisos WRITE_SECURE_SETTINGS y AxManager', meta: 'Sistema · Permisos', section: 'sistema' },
       { id: 'nav-backup', title: 'Respaldo cifrado AES-256-GCM y migración', meta: 'Sistema', section: 'sistema' },
       { id: 'nav-zerotouch', title: 'Automatización Zero-Touch, Escala proporcional y ThermalGuard Apex', meta: 'Juegos · Apex Engine v3.0', section: 'juegos' },
-      { id: 'nav-overlay-vpn', title: 'HUD Flotante + Mira Táctica, Firewall VPN 10.0.0.2 e Hibernación', meta: 'Herramientas · Apex Engine v3.0', section: 'herramientas' },
-      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v3.0.0', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-overlay-vpn', title: 'HUD Flotante + Mira Táctica + OLED Pixel Shift, Firewall VPN y Wi-Fi Baja Latencia', meta: 'Herramientas · Apex Ultra v3.1', section: 'herramientas' },
+      { id: 'nav-apex-ultra', title: 'SurfaceFlinger FPS reales, Game Overlay 3D, AOT (-f), DND nativo y Quick Tiles', meta: 'Juegos · Apex Ultra v3.1.0', section: 'juegos' },
+      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v3.1.0', meta: 'Sistema', section: 'sistema' },
     ];
     state.modules.forEach((m) =>
       items.push({ id: `m_${m.id}`, title: m.title, meta: `Módulo · ${m.id}`, section: 'modulos' }),

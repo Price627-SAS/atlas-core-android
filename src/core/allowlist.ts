@@ -112,6 +112,48 @@ export function validateAllowlistCommand(
     }
   }
 
+  if (matched.id === 'wl.surfaceflinger_timestats') {
+    const arg = clean.replace(/^dumpsys\s+SurfaceFlinger\s+--timestats\s+/i, '').trim();
+    if (!['-clear -enable', '-dump', '-disable'].includes(arg)) {
+      return {
+        allowed: false,
+        reason: `Parámetros SurfaceFlinger --timestats inválidos: ${arg}`,
+      };
+    }
+  }
+
+  if (matched.id === 'wl.device_config_game_overlay') {
+    const parts = clean.replace(/^device_config\s+put\s+game_overlay\s+/i, '').trim().split(/\s+/);
+    if (parts.length !== 2 || !isValidAndroidPackageName(parts[0]) || !/mode=[123]/.test(parts[1])) {
+      return {
+        allowed: false,
+        reason: `Parámetros device_config game_overlay inválidos: ${clean}`,
+      };
+    }
+  }
+
+  if (matched.id === 'wl.device_config_game_overlay_del') {
+    const pkg = clean.replace(/^device_config\s+delete\s+game_overlay\s+/i, '').trim();
+    if (!isValidAndroidPackageName(pkg)) {
+      return {
+        allowed: false,
+        reason: `Paquete inválido para delete game_overlay: ${pkg}`,
+      };
+    }
+  }
+
+  if (matched.id === 'wl.art_compile') {
+    const parts = clean.replace(/^cmd\s+package\s+compile\s+-m\s+/i, '').trim().split(/\s+/);
+    const validTwo = parts.length === 2 && ['speed-profile', 'everything'].includes(parts[0]) && isValidAndroidPackageName(parts[1]);
+    const validForce = parts.length === 3 && ['speed-profile', 'everything'].includes(parts[0]) && parts[1] === '-f' && isValidAndroidPackageName(parts[2]);
+    if (!validTwo && !validForce) {
+      return {
+        allowed: false,
+        reason: `Compilación ART inválida: ${clean}`,
+      };
+    }
+  }
+
   return {
     allowed: true,
     reason: `Autorizado por regla ${matched.id} (${matched.risk}).`,

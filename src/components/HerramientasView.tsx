@@ -588,6 +588,27 @@ export function HerramientasView() {
                       />
                     </label>
                   </div>
+
+                  <label className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--ac-border)] cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium block">Protección OLED (Pixel Shift ±2 px)</span>
+                      <span className="text-[11px] text-[var(--ac-ink-muted)]">
+                        Desplaza píldora HUD y Mira Táctica cada 45 s para evitar quemado en paneles AMOLED.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={state.apexConfig.oledPixelShiftEnabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, oledPixelShiftEnabled: checked },
+                        }));
+                      }}
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -751,6 +772,84 @@ export function HerramientasView() {
                   >
                     Hibernar seleccionadas ahora (am force-stop)
                   </button>
+                </div>
+              </div>
+
+              {/* Apex Ultra: Wi-Fi Baja Latencia, DND Nativo y Game Overlay 3D */}
+              <div className="ac-surface p-6 space-y-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Wifi className="w-4 h-4 text-[var(--ac-accent)]" />
+                    <h2 className="font-display text-lg font-semibold">Apex Ultra: Wi-Fi Baja Latencia, DND y Game Overlay</h2>
+                  </div>
+                  <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                    Controles nativos de sesión sin root: WifiLock <span className="font-mono-tabular">FULL_LOW_LATENCY</span>, filtro No Molestar por API y downscale 3D sin deformar la UI.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-[var(--ac-border)]">
+                  <label className="flex items-center justify-between gap-4 py-2.5 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium block">WifiLock Baja Latencia (WIFI_MODE_FULL_LOW_LATENCY)</span>
+                      <span className="text-[11px] text-[var(--ac-ink-muted)]">
+                        Adquiere bloqueo de baja latencia al entrar a partida y lo libera al salir.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={state.apexConfig.wifiLowLatencyEnabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, wifiLowLatencyEnabled: checked },
+                        }));
+                      }}
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-4 py-2.5 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium block">Política DND nativa en partida (NotificationManager)</span>
+                      <span className="text-[11px] text-[var(--ac-ink-muted)]">
+                        Silencia banners en juego guardando el filtro anterior para restaurarlo exacto al salir.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={state.apexConfig.dndPolicyInGameEnabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, dndPolicyInGameEnabled: checked },
+                        }));
+                      }}
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-4 py-2.5 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium block">Preferir Game Overlay 3D nativo (device_config)</span>
+                      <span className="text-[11px] text-[var(--ac-ink-muted)]">
+                        Reduce buffer 3D del juego sin encoger teclado ni sistema; si el OEM lo ignora, cae limpio a wm size.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={state.apexConfig.preferNativeGameOverlay}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, preferNativeGameOverlay: checked },
+                        }));
+                      }}
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                  </label>
                 </div>
               </div>
 

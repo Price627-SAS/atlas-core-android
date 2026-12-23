@@ -310,7 +310,11 @@ data class ApexEngineConfig(
     val crosshair: CrosshairConfig = CrosshairConfig(),
     val firewallPackages: Set<String> = emptySet(),
     val hibernationPackages: Set<String> = emptySet(),
-    val masterSyncPausedBySession: Boolean = false
+    val masterSyncPausedBySession: Boolean = false,
+    val oledPixelShiftEnabled: Boolean = true,
+    val wifiLowLatencyEnabled: Boolean = true,
+    val dndPolicyInGameEnabled: Boolean = true,
+    val preferNativeGameOverlay: Boolean = true
 )
 
 @Serializable
@@ -329,7 +333,9 @@ data class GameEntry(
     val isCustom: Boolean = false,
     val resolutionPercent: Int = 100,
     val autoOverlay: Boolean = false,
-    val autoFirewall: Boolean = false
+    val autoFirewall: Boolean = false,
+    val useGameOverlay: Boolean = true,
+    val aotCompiledMode: String? = null
 ) {
     val gameMode: GameMode
         get() = GameMode.fromRaw(mode) ?: GameMode.STANDARD
@@ -351,7 +357,11 @@ data class GameSessionSnapshot(
     val prevMinRefreshRate: String? = null,
     val overlayActive: Boolean = false,
     val firewallActive: Boolean = false,
-    val thermalDegraded: Boolean = false
+    val thermalDegraded: Boolean = false,
+    val prevInterruptionFilter: Int? = null,
+    val usedGameOverlay: Boolean = false,
+    val softHibernatedBuckets: Map<String, String> = emptyMap(),
+    val wifiLockHeld: Boolean = false
 )
 
 @Serializable
@@ -695,7 +705,7 @@ object AtlasDefaults {
         AllowlistRule("wl.getprop_safe", "getprop", "", "debug.hwui.renderer | ro.hardware.egl | ro.hardware.vulkan | ro.product.cpu.abilist", RiskLevel.SEGURO, true, "Lectura segura de propiedades hardware/GPU."),
         AllowlistRule("wl.pidof_systemui", "pidof", "com.android.systemui", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real de PID SystemUI para verificación antes/después."),
         AllowlistRule("wl.get_standby_bucket", "am", "get-standby-bucket", "<paquete>", RiskLevel.SEGURO, true, "Lectura real de standby bucket para verificación."),
-        AllowlistRule("wl.appops_get", "cmd appops", "get", "<paquete> RUN_IN_BACKGROUND", RiskLevel.SEGURO, true, "Lectura real de App Ops para verificación."),
+        AllowlistRule("wl.appops_get", "cmd appops", "get", "<paquete> (RUN_IN_BACKGROUND|RUN_ANY_IN_BACKGROUND)", RiskLevel.SEGURO, true, "Lectura real de App Ops para verificación."),
         AllowlistRule("wl.pm_list_disabled", "pm", "list packages -d", "(solo lectura)", RiskLevel.SEGURO, true, "Lista real de paquetes congelados para verificación."),
         AllowlistRule("wl.pm_list_all", "pm", "list packages", "(solo lectura | -3)", RiskLevel.SEGURO, true, "Respaldo Android 11+ para listar paquetes reales vía Shizuku UID 2000."),
         AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
@@ -723,7 +733,10 @@ object AtlasDefaults {
         AllowlistRule("wl.game_set", "cmd game", "set", "(--mode 1|2|3 | --fps ... | --downscale ...) <paquete>", RiskLevel.NORMAL, true, "Ajustar FPS y resolución en juegos (Android exige modo numérico: 1=estándar, 2=rendimiento, 3=batería)."),
         AllowlistRule("wl.dumpsys_game", "dumpsys", "game", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real del estado GameManager / game_overlay."),
         AllowlistRule("wl.dumpsys_gfxinfo", "dumpsys", "gfxinfo", "<paquete> framestats", RiskLevel.SEGURO, true, "Lectura real de frametimes y jank por paquete."),
-        AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
+        AllowlistRule("wl.surfaceflinger_timestats", "dumpsys", "SurfaceFlinger --timestats", "-clear -enable | -dump | -disable", RiskLevel.SEGURO, true, "Telemetría real de FPS presentados mediante SurfaceFlinger TimeStats (UID 2000)."),
+        AllowlistRule("wl.device_config_game_overlay", "device_config", "put game_overlay", "<paquete> mode=2,downscaleFactor=...,fps=...", RiskLevel.NORMAL, true, "Downscale 3D y límite FPS nativo por paquete sin deformar UI (Android 12+)."),
+        AllowlistRule("wl.device_config_game_overlay_del", "device_config", "delete game_overlay", "<paquete>", RiskLevel.SEGURO, true, "Elimina y revierte device_config game_overlay al salir de la partida."),
+        AllowlistRule("wl.art_compile", "cmd package", "compile -m", "(speed-profile|everything) [-f] <paquete>", RiskLevel.AVANZADO, true, "Optimización ART bajo demanda por perfil o completa."),
         AllowlistRule("wl.bg_dexopt", "cmd package", "bg-dexopt-job", "(sin parámetros)", RiskLevel.AVANZADO, true, "Ejecutar trabajo ART bg-dexopt-job oficial de Android."),
         AllowlistRule("wl.wm_density", "wm", "density", "160..640 | reset", RiskLevel.NORMAL, true, "Densidad DPI reversible de pantalla proporcional."),
         AllowlistRule("wl.wm_size", "wm", "size", "reset | <ancho>x<alto>", RiskLevel.NORMAL, true, "Resolución reversible por sesión (Android 10-16)."),
@@ -737,7 +750,7 @@ object AtlasDefaults {
         AllowlistRule("wl.netpolicy_restrict", "cmd netpolicy", "", "(list restrict-background-blacklist | add/remove ... <uid>)", RiskLevel.AVANZADO, true, "Política de datos en segundo plano por UID."),
         AllowlistRule("wl.freeze_pkg", "pm", "disable-user --user 0", "<paquete no crítico>", RiskLevel.AVANZADO, true, "Congelación / debloat reversible usuario 0."),
         AllowlistRule("wl.unfreeze_pkg", "pm", "enable", "<paquete>", RiskLevel.NORMAL, true, "Reactivar paquete congelado."),
-        AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> RUN_IN_BACKGROUND (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
+        AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> (RUN_IN_BACKGROUND|RUN_ANY_IN_BACKGROUND) (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
         AllowlistRule("wl.fstrim", "sm", "fstrim", "(sin parámetros; temp ≤38 °C y batería ≥30% o carga)", RiskLevel.AVANZADO, true, "Mantenimiento TRIM de almacenamiento flash."),
         AllowlistRule("wl.device_config_lmkd", "device_config", "put", "lmkd_native", RiskLevel.EXPERTO, false, "Requiere root en la mayoría de OEMs (solo lectura UID 2000).")
     )
@@ -886,6 +899,15 @@ object AtlasDefaults {
             rollbackStrategy = "Solo lectura sin modificaciones",
             sha256Hint = "sha256:5b21...e702"
         )
+    )
+
+    val parityMatrixV310 = listOf(
+        ParityRow("v3.1.0 Apex Ultra", "Telemetría real de FPS cuadro a cuadro (SurfaceFlingerFpsProbe --timestats) con degradación limpia a Hz del Display", "Herramientas / HUD", "1:1 Exacto (FPS reales)", "Real (TimeStats UID 2000)", "Pendiente validar"),
+        ParityRow("v3.1.0 Apex Ultra", "Game Interventions nativas (device_config put game_overlay + rollback delete) sin deformar UI, con respaldo automático wm size", "Juegos / Pantalla", "1:1 Exacto", "Real (Allowlist + EffectVerifier)", "Pendiente validar"),
+        ParityRow("v3.1.0 Apex Ultra", "Optimización AOT bajo demanda (cmd package compile -m speed-profile/everything -f) + hibernación suave Standby Buckets & AppOps", "Juegos / Sistema", "1:1 Exacto", "Real (Coordinator + Journal)", "Pendiente validar"),
+        ParityRow("v3.1.0 Apex Ultra", "Red Wi-Fi Baja Latencia (WifiLock WIFI_MODE_FULL_LOW_LATENCY) + Bloqueo DND nativo (NotificationPolicyController) con rollback exacto", "Juegos / Red / Audio", "1:1 Exacto", "Real (WifiManager + DND API)", "Pendiente validar"),
+        ParityRow("v3.1.0 Apex Ultra", "Protección anti-quemado OLED (PixelShiftCalculator ±2 px cada 45 s) en píldora HUD y Mira Táctica", "Herramientas / HUD", "1:1 Exacto", "Real (WindowManager Shift)", "Pendiente validar"),
+        ParityRow("v3.1.0 Apex Ultra", "Quick Settings Tiles nativos (ApexModeTileService + HudOverlayTileService) registrados con BIND_QUICK_SETTINGS_TILE", "Sistema / Tiles", "Espejo informativo", "Real (TileService Android)", "Pendiente validar")
     )
 
     val parityMatrixV300 = listOf(

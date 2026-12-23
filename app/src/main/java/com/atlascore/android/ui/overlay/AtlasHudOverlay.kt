@@ -33,6 +33,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -46,16 +52,39 @@ import com.atlascore.android.core.model.CrosshairConfig
 import com.atlascore.android.core.model.CrosshairStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+object PixelShiftCalculator {
+    const val SHIFT_INTERVAL_MS = 45_000L
+    val pattern: List<Pair<Int, Int>> = listOf(
+        -2 to 0,
+        0 to -2,
+        2 to 0,
+        0 to 2
+    )
+
+    fun offsetForStep(step: Int): Pair<Int, Int> {
+        val idx = ((step % pattern.size) + pattern.size) % pattern.size
+        return pattern[idx]
+    }
+
+    fun deltaBetween(previousOffset: Pair<Int, Int>, nextStep: Int): Pair<Int, Int> {
+        val next = offsetForStep(nextStep)
+        return (next.first - previousOffset.first) to (next.second - previousOffset.second)
+    }
+}
 
 data class OverlayHudState(
     val tempCelsius: Float = 0f,
     val refreshRateHz: Float = 60f,
+    val realFps: Float? = null,
     val freeRamMb: Long = 0L,
     val activeProfileLabel: String = "Equilibrado",
     val activeGameName: String? = null,
     val expanded: Boolean = false,
     val thermalWarning: String? = null,
     val firewallActive: Boolean = false,
+    val oledPixelShiftEnabled: Boolean = true,
     val crosshair: CrosshairConfig = CrosshairConfig()
 )
 
@@ -68,9 +97,32 @@ fun AtlasHudOverlay(
     onFreeRamNow: () -> Unit,
     onToggleFirewall: (Boolean) -> Unit,
     onToggleCrosshair: (Boolean) -> Unit,
+    onTogglePixelShift: (Boolean) -> Unit = {},
+    onPixelShiftDelta: (dx: Int, dy: Int) -> Unit = { _, _ -> },
     onRollbackAll: () -> Unit,
     onCloseOverlay: () -> Unit
 ) {
+    var pixelStep by remember { mutableIntStateOf(0) }
+    var lastOffset by remember { mutableStateOf(0 to 0) }
+    LaunchedEffect(state.oledPixelShiftEnabled) {
+        if (!state.oledPixelShiftEnabled) {
+            if (lastOffset != (0 to 0)) {
+                onPixelShiftDelta(-lastOffset.first, -lastOffset.second)
+                lastOffset = 0 to 0
+            }
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(PixelShiftCalculator.SHIFT_INTERVAL_MS)
+            val nextOffset = PixelShiftCalculator.offsetForStep(pixelStep)
+            val dx = nextOffset.first - lastOffset.first
+            val dy = nextOffset.second - lastOffset.second
+            lastOffset = nextOffset
+            pixelStep = (pixelStep + 1) % PixelShiftCalculator.pattern.size
+            onPixelShiftDelta(dx, dy)
+        }
+    }
+
     val accent = Color(0xFF3DD6A4)
     val warnAccent = Color(0xFFF5A524)
     val critAccent = Color(0xFFFF5A5F)
@@ -110,10 +162,10 @@ fun AtlasHudOverlay(
                         )
                 )
                 val tempStr = String.format(Locale.US, "%.1f°C", state.tempCelsius)
-                val hzStr = "${state.refreshRateHz.roundToInt()}Hz"
+                val fpsOrHzStr = state.realFps?.let { "${it.roundToInt()} FPS" } ?: "${state.refreshRateHz.roundToInt()}Hz"
                 val ramStr = "${state.freeRamMb}MB libre"
                 Text(
-                    text = "$tempStr · $hzStr · $ramStr · ${state.activeProfileLabel}",
+                    text = "$tempStr · $fpsOrHzStr · $ramStr · ${state.activeProfileLabel}",
                     color = Color(0xFFF2F6FA),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -152,8 +204,11 @@ fun AtlasHudOverlay(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
+                        val headerRateStr = state.realFps?.let {
+                            "${it.roundToInt()} FPS (Panel ${state.refreshRateHz.roundToInt()} Hz)"
+                        } ?: "${state.refreshRateHz.roundToInt()} Hz"
                         Text(
-                            text = "${String.format(Locale.US, "%.1f", state.tempCelsius)} °C · ${state.refreshRateHz.roundToInt()} Hz · ${state.freeRamMb} MB libre",
+                            text = "${String.format(Locale.US, "%.1f", state.tempCelsius)} °C · $headerRateStr · ${state.freeRamMb} MB libre",
                             color = Color(0xFFA9B7C6),
                             fontSize = 11.sp
                         )
@@ -236,6 +291,15 @@ fun AtlasHudOverlay(
                         Text("Mira Táctica (Crosshair)", color = Color.White, fontSize = 12.sp)
                     }
                     Switch(checked = state.crosshair.enabled, onCheckedChange = onToggleCrosshair)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Protección OLED (±2 px)", color = Color(0xFFD8E1EA), fontSize = 11.sp)
+                    Switch(checked = state.oledPixelShiftEnabled, onCheckedChange = onTogglePixelShift)
                 }
 
                 Button(

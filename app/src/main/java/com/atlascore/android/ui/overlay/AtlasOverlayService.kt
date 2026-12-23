@@ -46,6 +46,7 @@ import com.atlascore.android.core.security.ApexThermalAction
 import com.atlascore.android.core.security.ThermalGuard
 import com.atlascore.android.core.system.DeviceInspector
 import com.atlascore.android.core.system.ShizukuBridge
+import com.atlascore.android.core.system.SurfaceFlingerFpsProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,10 @@ class AtlasOverlayService :
 
         private const val CHANNEL_ID = "atlas_apex_hud_channel"
         private const val NOTIFICATION_ID = 3001
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -88,6 +93,7 @@ class AtlasOverlayService :
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var telemetryJob: Job? = null
+    private var fpsJob: Job? = null
 
     private lateinit var windowManager: WindowManager
     private lateinit var repository: AtlasRepository
@@ -129,11 +135,13 @@ class AtlasOverlayService :
                 }
                 currentGamePackage = intent?.getStringExtra(EXTRA_GAME_PACKAGE)
                 val gameName = intent?.getStringExtra(EXTRA_GAME_NAME)
+                isRunning = true
                 startForegroundCompat(gameName)
                 lifecycleRegistry.currentState = Lifecycle.State.STARTED
                 lifecycleRegistry.currentState = Lifecycle.State.RESUMED
                 attachHudWindowIfNeeded(gameName)
                 startTelemetryLoop()
+                startFpsProbeLoop()
             }
         }
         return START_STICKY
@@ -142,7 +150,12 @@ class AtlasOverlayService :
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
         telemetryJob?.cancel()
+        fpsJob?.cancel()
+        CoroutineScope(Dispatchers.IO).launch {
+            SurfaceFlingerFpsProbe.disableCapture()
+        }
         detachAllWindows()
         serviceScope.cancel()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
@@ -209,6 +222,12 @@ class AtlasOverlayService :
                     },
                     onToggleCrosshair = { enabled ->
                         toggleCrosshairFromOverlay(enabled)
+                    },
+                    onTogglePixelShift = { enabled ->
+                        togglePixelShiftFromOverlay(enabled)
+                    },
+                    onPixelShiftDelta = { dx, dy ->
+                        applyPixelShiftToWindows(dx, dy)
                     },
                     onRollbackAll = {
                         serviceScope.launch(Dispatchers.IO) {
@@ -284,6 +303,7 @@ class AtlasOverlayService :
                 }
 
                 val crosshairCfg = persisted.apexConfig.crosshair
+                val oledShift = persisted.apexConfig.oledPixelShiftEnabled
                 serviceScope.launch(Dispatchers.Main.immediate) {
                     hudState = hudState.copy(
                         tempCelsius = snap.tempCelsius,
@@ -293,12 +313,52 @@ class AtlasOverlayService :
                         activeGameName = persisted.activeGameSession?.gameName ?: hudState.activeGameName,
                         thermalWarning = if (thermal.action == ApexThermalAction.OPTIMAL) null else thermal.reason,
                         firewallActive = GameFirewallVpnService.isRunning || persisted.activeGameSession?.firewallActive == true,
+                        oledPixelShiftEnabled = oledShift,
                         crosshair = crosshairCfg
                     )
                     syncCrosshairWindow(crosshairCfg)
                 }
                 delay(2500L)
             }
+        }
+    }
+
+    private fun startFpsProbeLoop() {
+        fpsJob?.cancel()
+        fpsJob = serviceScope.launch(Dispatchers.IO) {
+            val status = shizukuBridge.queryStatus()
+            if (!status.binderAlive || !status.permissionGranted) {
+                return@launch
+            }
+            shizukuBridge.bindShellUserService(applicationContext)
+            SurfaceFlingerFpsProbe.enableCapture()
+            while (isActive) {
+                val activePkg = currentGamePackage
+                    ?: repository.stateFlow.first().activeGameSession?.packageName
+                val fps = SurfaceFlingerFpsProbe.sampleRealFps(activePkg)
+                serviceScope.launch(Dispatchers.Main.immediate) {
+                    hudState = hudState.copy(realFps = fps)
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun applyPixelShiftToWindows(dx: Int, dy: Int) {
+        if (dx == 0 && dy == 0) return
+        val hud = hudView
+        val hudLp = hudLayoutParams
+        if (hud != null && hudLp != null) {
+            hudLp.x += dx
+            hudLp.y += dy
+            runCatching { windowManager.updateViewLayout(hud, hudLp) }
+        }
+        val ch = crosshairView
+        val chLp = crosshairLayoutParams
+        if (ch != null && chLp != null) {
+            chLp.x += dx
+            chLp.y += dy
+            runCatching { windowManager.updateViewLayout(ch, chLp) }
         }
     }
 
@@ -361,6 +421,14 @@ class AtlasOverlayService :
         }
     }
 
+    private fun togglePixelShiftFromOverlay(enable: Boolean) {
+        serviceScope.launch(Dispatchers.IO) {
+            repository.update {
+                it.copy(apexConfig = it.apexConfig.copy(oledPixelShiftEnabled = enable))
+            }
+        }
+    }
+
     private fun detachAllWindows() {
         hudView?.let { runCatching { windowManager.removeView(it) } }
         hudView = null
@@ -369,7 +437,12 @@ class AtlasOverlayService :
     }
 
     private fun stopOverlayAndSelf() {
+        isRunning = false
         telemetryJob?.cancel()
+        fpsJob?.cancel()
+        CoroutineScope(Dispatchers.IO).launch {
+            SurfaceFlingerFpsProbe.disableCapture()
+        }
         detachAllWindows()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
@@ -379,7 +452,7 @@ class AtlasOverlayService :
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "HUD Flotante Apex Engine",
+            "HUD Flotante Apex Ultra",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "Notificación silenciosa mientras el HUD sobre juegos está activo."
