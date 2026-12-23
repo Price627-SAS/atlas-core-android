@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.0.3] — 2026-12-23 (versionCode 4003)
+Endurecimiento de CI de firma y verificación estricta del artefacto release (APK + espejo web):
+- **Versión unificada en `4.0.3` (`versionCode = 4003`)**: actualizada en `app/build.gradle.kts`, `package.json`, `metadata.json`, `docs/modules.json`, `index.html`, `DefaultModuleCatalog.kt`, constantes y textos visibles del espejo web y Android. `schemaVersion = 29` y hashes SHA-256 de los packs v4.0.0 permanecen intactos.
+- **Secretos obligatorios en CI**: el workflow `.github/workflows/android.yml` valida al inicio que existan los 4 secretos `ATLAS_RELEASE_*` (ya cargados por el propietario en GitHub) comprobando solo su presencia, sin imprimir valores ni continuar en silencio si falta alguno.
+- **Rechazo de APK sin firmar**: tras `assembleRelease`, exige `app/build/outputs/apk/release/app-release.apk` y falla inmediatamente si aparece `app-release-unsigned.apk`. Sin fallback a `debug.keystore`.
+- **Verificación criptográfica y de metadatos en CI**: valida la firma con `apksigner verify --verbose --print-certs` y comprueba `package = com.atlascore.android`, `versionCode = 4003` y `versionName = 4.0.3` mediante `aapt2`/`aapt dump badging`.
+- **Publicación con hash SHA-256 real**: genera `dist/atlas-core-v4.0.3.apk` y `dist/atlas-core-v4.0.3.apk.sha256` y los sube como artifact `atlas-core-v4.0.3-release-apk` (`if-no-files-found: error`).
+- **Documentación actualizada**: `docs/SIGNING_AND_RELEASE.md` refleja que los secretos ya están cargados y que cualquier run verde garantiza un APK firmado e instalable.
+
 ## [4.0.2] — 2026-12-23 (versionCode 4002)
 Auditoría de preparación para público y correcciones de UI (paridad APK/Web):
 - **Etiquetas de versión unificadas**: eliminadas todas las referencias obsoletas a `v3.1.0` / `v2.2` / `0.0.0` en `package.json`, `metadata.json`, `index.html`, `InicioView`, `DiarioView`, `SistemaView`, `GlobalSearch`, `i18n`, `crypto.ts`, `AtlasContext`, `defaults.ts` y `ApexToolsSection.kt`.

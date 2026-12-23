@@ -457,7 +457,7 @@ fun ApexUltraSessionControlsCard(
                 color = ac.ink
             )
             Text(
-                "Capacidades nativas v4.0.2 sin root con rollback automático al terminar la partida.",
+                "Capacidades nativas v4.0.3 sin root con rollback automático al terminar la partida.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )

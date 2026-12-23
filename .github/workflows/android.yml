@@ -1,4 +1,4 @@
-name: Android CI (Atlas Core)
+name: Android CI (Atlas Core v4.0.3)
 
 on:
   push:
@@ -12,9 +12,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    env:
+      ATLAS_PACKAGE: com.atlascore.android
+      ATLAS_VERSION: "4.0.3"
+      ATLAS_VERSION_CODE: "4003"
+      RELEASE_ARTIFACT_NAME: atlas-core-v4.0.3-release-apk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify required signing secrets are present (values never printed)
+        shell: bash
+        env:
+          ATLAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.ATLAS_RELEASE_KEYSTORE_BASE64 }}
+          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
+          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
+          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for VAR in \
+            ATLAS_RELEASE_KEYSTORE_BASE64 \
+            ATLAS_RELEASE_STORE_PASSWORD \
+            ATLAS_RELEASE_KEY_ALIAS \
+            ATLAS_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!VAR:-}" ]; then
+              MISSING+=("$VAR")
+            fi
+          done
+          if [ "${#MISSING[@]}" -ne 0 ]; then
+            echo "::error::Missing or empty required GitHub Actions secret(s): ${MISSING[*]}. See docs/SIGNING_AND_RELEASE.md." >&2
+            exit 1
+          fi
+          echo "All 4 required ATLAS_RELEASE_* secrets are present (values redacted)."
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
@@ -25,10 +56,11 @@ jobs:
       - name: Configure Android SDK (API 35 + optional API 36 probe)
         shell: bash
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
+            echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
@@ -41,28 +73,21 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Prepare optional production release keystore from secrets
-        id: release-signing
+      - name: Decode production release keystore into runner temp
         shell: bash
         env:
           ATLAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.ATLAS_RELEASE_KEYSTORE_BASE64 }}
-          ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
-          ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
-          ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$ATLAS_RELEASE_KEYSTORE_BASE64" ] && \
-             [ -n "$ATLAS_RELEASE_STORE_PASSWORD" ] && \
-             [ -n "$ATLAS_RELEASE_KEY_ALIAS" ] && \
-             [ -n "$ATLAS_RELEASE_KEY_PASSWORD" ]; then
-            KEYSTORE_FILE="$RUNNER_TEMP/atlas-release.jks"
-            printf '%s' "$ATLAS_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-            echo "ATLAS_RELEASE_KEYSTORE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "Production signing secrets detected; release APK will be signed with the configured keystore."
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ATLAS_RELEASE_* secrets not configured. Release APK will be built UNSIGNED (debug keystore is never used for release). See docs/SIGNING_AND_RELEASE.md."
+          set -euo pipefail
+          KEYSTORE_FILE="$RUNNER_TEMP/atlas-release.jks"
+          printf '%s' "$ATLAS_RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Decoded release keystore is empty." >&2
+            exit 1
           fi
+          echo "ATLAS_RELEASE_KEYSTORE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "Production keystore decoded to temporary runner storage."
 
       - name: Run unit tests (testDebugUnitTest)
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
@@ -70,31 +95,80 @@ jobs:
       - name: Build Debug APK (assembleDebug)
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Build Release APK (assembleRelease)
+      - name: Build Signed Release APK (assembleRelease)
         env:
           ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.ATLAS_RELEASE_STORE_PASSWORD }}
           ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.ATLAS_RELEASE_KEY_ALIAS }}
           ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.ATLAS_RELEASE_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Package APK artifacts and log signature status
+      - name: Verify signed release APK, signature, badging and SHA-256
         shell: bash
         run: |
-          mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk build-artifacts/atlas-core-release-signed.apk
-            echo "RELEASE_ARTIFACT=atlas-core-release-signed.apk" >> "$GITHUB_ENV"
-            echo "Release artifact is SIGNED with production keystore."
-          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk build-artifacts/atlas-core-release-unsigned.apk
-            echo "RELEASE_ARTIFACT=atlas-core-release-unsigned.apk" >> "$GITHUB_ENV"
-            echo "Release artifact is UNSIGNED (not ready for public distribution without signing secrets)."
-          else
-            echo "Release APK not found" >&2
+          set -euo pipefail
+          RELEASE_DIR="app/build/outputs/apk/release"
+          RELEASE_APK="$RELEASE_DIR/app-release.apk"
+          UNSIGNED_APK="$RELEASE_DIR/app-release-unsigned.apk"
+
+          if [ -f "$UNSIGNED_APK" ]; then
+            echo "::error::Found app-release-unsigned.apk! Unsigned release APKs are rejected." >&2
             exit 1
           fi
-          ls -lh build-artifacts/
+          if [ ! -s "$RELEASE_APK" ]; then
+            echo "::error::Expected signed release APK missing or empty: $RELEASE_APK" >&2
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $SDK_ROOT/build-tools" >&2
+            exit 1
+          fi
+          echo "Verifying APK signature with: $APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK"
+
+          AAPT_BIN="$(find "$SDK_ROOT/build-tools" -type f -name aapt2 | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            AAPT_BIN="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            echo "::error::Neither aapt2 nor aapt found under $SDK_ROOT/build-tools" >&2
+            exit 1
+          fi
+          echo "Inspecting APK badging with: $AAPT_BIN"
+          BADGING="$("$AAPT_BIN" dump badging "$RELEASE_APK")"
+          PKG_LINE="$(printf '%s\n' "$BADGING" | grep -m1 '^package: ' || true)"
+          if [ -z "$PKG_LINE" ]; then
+            echo "::error::Could not locate package metadata in badging output." >&2
+            exit 1
+          fi
+          ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*name='\([^']*\)'.*/\1/p")"
+          ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          ACTUAL_NAME="$(printf '%s\n' "$PKG_LINE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          echo "Verified metadata: package=${ACTUAL_PKG} versionCode=${ACTUAL_CODE} versionName=${ACTUAL_NAME}"
+
+          if [ "$ACTUAL_PKG" != "$ATLAS_PACKAGE" ]; then
+            echo "::error::Package mismatch: expected '$ATLAS_PACKAGE', got '$ACTUAL_PKG'." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_CODE" != "$ATLAS_VERSION_CODE" ]; then
+            echo "::error::versionCode mismatch: expected '$ATLAS_VERSION_CODE', got '$ACTUAL_CODE'." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_NAME" != "$ATLAS_VERSION" ]; then
+            echo "::error::versionName mismatch: expected '$ATLAS_VERSION', got '$ACTUAL_NAME'." >&2
+            exit 1
+          fi
+
+          mkdir -p dist build-artifacts
+          OUT_APK="dist/atlas-core-v${ATLAS_VERSION}.apk"
+          OUT_SHA="dist/atlas-core-v${ATLAS_VERSION}.apk.sha256"
+          cp "$RELEASE_APK" "$OUT_APK"
+          (cd dist && sha256sum "atlas-core-v${ATLAS_VERSION}.apk" > "atlas-core-v${ATLAS_VERSION}.apk.sha256")
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
+          cat "$OUT_SHA"
+          ls -lh "$OUT_APK" "$OUT_SHA" build-artifacts/atlas-core-debug.apk
 
       - name: Clean up temporary keystore
         if: always()
@@ -109,10 +183,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload release APK artifact
+      - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.RELEASE_ARTIFACT }}
-          path: build-artifacts/${{ env.RELEASE_ARTIFACT }}
+          name: atlas-core-v4.0.3-release-apk
+          path: |
+            dist/atlas-core-v4.0.3.apk
+            dist/atlas-core-v4.0.3.apk.sha256
           if-no-files-found: error
           retention-days: 30
