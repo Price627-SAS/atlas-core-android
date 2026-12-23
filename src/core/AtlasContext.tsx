@@ -216,10 +216,19 @@ function loadPersistedState(): AtlasState {
     return {
       ...base,
       ...parsed,
+      allowlist: base.allowlist,
       theme: { ...base.theme, ...(parsed.theme ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       telemetry: { ...base.telemetry, ...(parsed.telemetry ?? {}) },
       aiWeights: { ...base.aiWeights, ...(parsed.aiWeights ?? {}) },
+      apexConfig: {
+        ...base.apexConfig,
+        ...(parsed.apexConfig ?? {}),
+        crosshair: {
+          ...base.apexConfig.crosshair,
+          ...(parsed.apexConfig?.crosshair ?? {}),
+        },
+      },
     };
   } catch {
     return createInitialState();
@@ -778,7 +787,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Carbon v2.9.5).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Carbon v3.0.0 Apex Engine).', 'info');
   }, [pushToast]);
 
   return (

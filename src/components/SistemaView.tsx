@@ -129,7 +129,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '2.9.5',
+        version: '3.0.0',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -197,7 +197,7 @@ export function SistemaView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            9 temas (4 oscuros + 4 claros + Material You), QR, Auto tema, permisos WSS/AxManager, respaldos AES-256-GCM y paridad v2.9.5.
+            9 temas (4 oscuros + 4 claros + Material You), QR, Auto tema, permisos WSS/AxManager, respaldos AES-256-GCM y paridad v3.0.0 Apex Engine.
           </p>
         </div>
 
@@ -756,7 +756,7 @@ export function SistemaView() {
       {tab === 'roadmap' && (
         <div className="space-y-6">
           <div className="ac-surface p-6 space-y-3">
-            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK / Teléfono real (v2.9.5)</h2>
+            <h2 className="font-display text-lg font-semibold">Matriz de paridad Web / APK / Teléfono real (v3.0.0)</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -803,7 +803,7 @@ export function SistemaView() {
             <div className="ac-surface p-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <h2 className="font-display text-lg font-semibold">Créditos oficiales</h2>
-                <p className="text-sm font-medium">Atlas Core v2.9.5 · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
+                <p className="text-sm font-medium">Atlas Core v3.0.0 · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
                   Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
                   «Tu equipo, en su mejor punto.»

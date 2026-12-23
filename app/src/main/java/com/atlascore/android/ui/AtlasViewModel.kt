@@ -1,12 +1,17 @@
 package com.atlascore.android.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.LocalAiEngine
+import com.atlascore.android.core.automation.ApexSessionCoordinator
 import com.atlascore.android.core.data.AtlasRepository
 import com.atlascore.android.core.data.JournalRepository
 import com.atlascore.android.core.engine.AutomationEngine
@@ -23,6 +28,8 @@ import com.atlascore.android.core.model.AtlasPersistedState
 import com.atlascore.android.core.model.AuditedAppInfo
 import com.atlascore.android.core.model.AutomationRule
 import com.atlascore.android.core.model.BlacklistEntry
+import com.atlascore.android.core.model.CrosshairConfig
+import com.atlascore.android.core.model.CrosshairStyle
 import com.atlascore.android.core.model.CustomThemeSpec
 import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.model.DiagnosticCheckResult
@@ -38,6 +45,7 @@ import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.SnapshotSample
 import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
+import com.atlascore.android.core.network.GameFirewallVpnService
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.BackupCrypto
 import com.atlascore.android.core.security.BackupPreview
@@ -63,6 +71,7 @@ import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
 import com.atlascore.android.core.system.SystemProbeLab
+import com.atlascore.android.ui.overlay.AtlasOverlayService
 import java.io.File
 import java.time.Instant
 import java.util.Locale
@@ -87,6 +96,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val psevjEngine = PsevjEngine(allowlistExecutor)
     private val journalStore: JournalRepository = EncryptedJournalStore(application)
     private val shizukuBridge = ShizukuBridge()
+    private val apexCoordinator = ApexSessionCoordinator(application)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
     val oemProfile: OemProfile = OemCompatibility.detectCurrent()
@@ -238,8 +248,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication()) }
             runCatching { _lowLevelReport.value = SystemProbeLab.inspectLowLevel() }
             if (_shizukuStatus.value.binderAlive && _shizukuStatus.value.permissionGranted) {
+                shizukuBridge.bindShellUserService(getApplication())
                 runCatching {
-                    val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
+                    val wmOut = shizukuBridge.executeViaUserServiceOrShell(listOf("wm", "size"))
                     if (wmOut.exitCode == 0) _wmSizeSummary.value = EffectVerifier.parseWmSizeSummary(wmOut.stdout)
                 }
                 refreshDozeWhitelistInternal()
@@ -1430,25 +1441,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun endGameSessionAutoRepair() {
         viewModelScope.launch(Dispatchers.IO) {
-            val session = persistedState.value.activeGameSession
-            val sz = shizukuBridge.queryStatus()
-            val snap = inspector.captureSnapshotSafe(sz).snapshot
-            if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
-                session?.packageName?.let { pkg ->
-                    shizukuBridge.executeValidatedCommand(listOf("cmd", "game", "mode", "standard", pkg))
-                }
-                shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "off"))
-                shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "false"))
-                if (session?.prevWmSizeOverride?.contains("Override") == false) {
-                    shizukuBridge.executeValidatedCommand(listOf("wm", "size", "reset"))
-                }
-            }
-            val prevFloat = session?.prevAnimationScale?.toFloatOrNull() ?: 0.2f
-            val prevEnum = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X02
-            repository.update { it.copy(activeGameSession = null) }
+            val msg = apexCoordinator.rollbackActiveSession("Auto-reparación post-partida")
+            _journal.value = journalStore.load().entries
             _antiConflictWarning.value = null
-            applyAnimationScale(prevEnum, targetProfileId = "diario", saveAsPreference = false)
-            _statusMessage.value = "Auto-reparación post-partida completada: DND, rendimiento y escalas restaurados."
+            refreshDevice()
+            _statusMessage.value = msg
         }
     }
 
@@ -2139,5 +2136,208 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return DiagnosticSanitizer.redact(raw, snap.privateDnsHost)
+    }
+
+    // --- Apex Engine v3.0.0 ---
+
+    fun toggleZeroTouchAutomation(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(apexConfig = st.apexConfig.copy(zeroTouchEnabled = enabled))
+            }
+            _statusMessage.value = if (enabled) {
+                "Automatización Zero-Touch activada. Verifica el servicio en Accesibilidad."
+            } else {
+                "Automatización Zero-Touch desactivada."
+            }
+        }
+    }
+
+    fun openAccessibilitySettings() {
+        val ctx = getApplication<Application>()
+        runCatching {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }
+    }
+
+    fun openOverlayPermissionSettings() {
+        val ctx = getApplication<Application>()
+        runCatching {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${ctx.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }
+    }
+
+    fun updateGameApexProfile(
+        packageName: String,
+        mode: GameMode? = null,
+        resolutionPercent: Int? = null,
+        targetHzLabel: String? = null,
+        autoOverlay: Boolean? = null,
+        autoFirewall: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(
+                    games = st.games.map { g ->
+                        if (g.packageName == packageName) {
+                            val newHzLabel = targetHzLabel ?: g.targetHzLabel
+                            val newFps = Regex("""(60|90|120)""").find(newHzLabel)?.groupValues?.get(1)?.toIntOrNull()
+                                ?: g.targetFps
+                            val newPct = resolutionPercent ?: g.resolutionPercent
+                            g.copy(
+                                mode = mode?.cliValue ?: g.mode,
+                                resolutionPercent = newPct,
+                                renderScale = newPct / 100f,
+                                targetHzLabel = newHzLabel,
+                                targetFps = newFps,
+                                autoOverlay = autoOverlay ?: g.autoOverlay,
+                                autoFirewall = autoFirewall ?: g.autoFirewall
+                            )
+                        } else g
+                    }
+                )
+            }
+            _statusMessage.value = "Perfil individual Apex actualizado."
+        }
+    }
+
+    fun setOverlayDefaultEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(apexConfig = st.apexConfig.copy(overlayEnabled = enabled))
+            }
+            _statusMessage.value = if (enabled) "HUD flotante habilitado por defecto en sesiones." else "HUD flotante automático desactivado."
+        }
+    }
+
+    fun launchTestOverlay() {
+        val ctx = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) {
+            openOverlayPermissionSettings()
+            _statusMessage.value = "Concede permiso de mostrar sobre otras apps para lanzar el HUD."
+            return
+        }
+        runCatching {
+            val intent = Intent(ctx, AtlasOverlayService::class.java).apply {
+                action = AtlasOverlayService.ACTION_LAUNCH_PREVIEW
+                putExtra(AtlasOverlayService.EXTRA_GAME_NAME, "Vista previa Apex HUD")
+            }
+            ContextCompat.startForegroundService(ctx, intent)
+            _statusMessage.value = "HUD Flotante Compose lanzado."
+        }.onFailure {
+            _statusMessage.value = "No se pudo iniciar HUD Flotante: ${it.javaClass.simpleName}"
+        }
+    }
+
+    fun stopOverlayService() {
+        val ctx = getApplication<Application>()
+        runCatching {
+            val intent = Intent(ctx, AtlasOverlayService::class.java).apply {
+                action = AtlasOverlayService.ACTION_STOP_SESSION
+            }
+            ctx.startService(intent)
+        }
+        _statusMessage.value = "HUD Flotante detenido."
+    }
+
+    fun updateCrosshairConfig(enabled: Boolean, style: CrosshairStyle, colorHex: String, sizeDp: Int) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(
+                    apexConfig = st.apexConfig.copy(
+                        crosshair = CrosshairConfig(
+                            enabled = enabled,
+                            style = style,
+                            colorHex = colorHex,
+                            sizeDp = sizeDp.coerceIn(12, 48)
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleFirewallPackage(packageName: String) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val cur = st.apexConfig.firewallPackages
+                val next = if (packageName in cur) cur - packageName else cur + packageName
+                st.copy(apexConfig = st.apexConfig.copy(firewallPackages = next))
+            }
+        }
+    }
+
+    fun toggleHibernationPackage(packageName: String) {
+        viewModelScope.launch {
+            repository.update { st ->
+                val cur = st.apexConfig.hibernationPackages
+                val next = if (packageName in cur) cur - packageName else cur + packageName
+                st.copy(apexConfig = st.apexConfig.copy(hibernationPackages = next))
+            }
+        }
+    }
+
+    fun startLocalFirewallVpn() {
+        val ctx = getApplication<Application>()
+        val targets = persistedState.value.apexConfig.firewallPackages
+        if (targets.isEmpty()) {
+            _statusMessage.value = "Selecciona al menos una app secundaria en la Lista Negra de Red."
+            return
+        }
+        runCatching {
+            val intent = Intent(ctx, GameFirewallVpnService::class.java).apply {
+                action = GameFirewallVpnService.ACTION_START
+                putStringArrayListExtra(GameFirewallVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(targets))
+            }
+            ContextCompat.startForegroundService(ctx, intent)
+            _statusMessage.value = "Firewall VPN local activo (${targets.size} apps aisladas)."
+        }.onFailure {
+            _statusMessage.value = "Error iniciando Firewall VPN: ${it.javaClass.simpleName}"
+        }
+    }
+
+    fun stopLocalFirewallVpn() {
+        val ctx = getApplication<Application>()
+        runCatching {
+            ctx.startService(Intent(ctx, GameFirewallVpnService::class.java).apply {
+                action = GameFirewallVpnService.ACTION_STOP
+            })
+        }
+        _statusMessage.value = "Firewall VPN local detenido."
+    }
+
+    fun freeHibernationAppsNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = apexCoordinator.freeHibernationAppsNow()
+            _journal.value = journalStore.load().entries
+            _statusMessage.value = summary
+        }
+    }
+
+    fun startApexGameSession(game: GameEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val msg = apexCoordinator.startManualSession(game)
+            _journal.value = journalStore.load().entries
+            refreshDevice()
+            _statusMessage.value = msg
+        }
+    }
+
+    fun endApexGameSessionRollback() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val msg = apexCoordinator.rollbackActiveSession("Fin de sesión desde UI")
+            _journal.value = journalStore.load().entries
+            refreshDevice()
+            _statusMessage.value = msg
+        }
     }
 }

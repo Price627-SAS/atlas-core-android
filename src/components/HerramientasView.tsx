@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Activity, Cpu, HardDrive, Lock, RefreshCw, Terminal, Wifi } from 'lucide-react';
+import { Activity, Cpu, Crosshair, HardDrive, Lock, Shield, Terminal, Wifi } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { DNS_PROFILES } from '../core/defaults';
-import { AnimationScale, DnsProfileSpec, RefreshMode } from '../types/atlas';
+import { AnimationScale, CrosshairStyle, DnsProfileSpec, RefreshMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
 export function HerramientasView() {
@@ -20,6 +20,10 @@ export function HerramientasView() {
   const [benchResult, setBenchResult] = useState<{ cpuMs: number; memOps: number; ioMs: number; at: string } | null>(null);
   const [benching, setBenching] = useState(false);
   const [touchTestHits, setTouchTestHits] = useState(0);
+  const [showFirewallPicker, setShowFirewallPicker] = useState(false);
+  const [showHibernationPicker, setShowHibernationPicker] = useState(false);
+
+  const safeUserCandidates = state.packages.filter((p) => !p.critical);
 
   const toggleSetting = async (
     label: string,
@@ -427,7 +431,330 @@ export function HerramientasView() {
                 </div>
               </div>
 
-              {/* Optimización extrema sin root (verificable v2.9.5) */}
+              {/* HUD Flotante Compose + Mira Táctica (v3.0.0 Apex Engine) */}
+              <div className="ac-surface p-6 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Crosshair className="w-4 h-4 text-[var(--ac-accent)]" />
+                      <h2 className="font-display text-lg font-semibold">HUD Flotante Compose + Mira Táctica</h2>
+                    </div>
+                    <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                      Píldora arrastrable + panel instantáneo + retícula central FLAG_NOT_TOUCHABLE (vista previa interactiva en navegador).
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Activar HUD flotante por defecto"
+                    checked={state.apexConfig.overlayEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: { ...prev.apexConfig, overlayEnabled: next },
+                      }));
+                    }}
+                    className="h-4 w-4 accent-[var(--ac-accent)] mt-1"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: { ...prev.apexConfig, overlayLiveVisible: true },
+                      }));
+                      pushToast('HUD flotante Apex lanzado en esquina superior derecha.', 'ok');
+                    }}
+                    className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] ac-focus"
+                  >
+                    Lanzar HUD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: {
+                          ...prev.apexConfig,
+                          overlayLiveVisible: false,
+                          crosshair: { ...prev.apexConfig.crosshair, enabled: false },
+                        },
+                      }));
+                      pushToast('HUD y Mira Táctica detenidos.', 'info');
+                    }}
+                    className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[38px] ac-focus"
+                  >
+                    Detener HUD
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="text-sm font-medium">Mira Táctica (Crosshair)</span>
+                    <input
+                      type="checkbox"
+                      checked={state.apexConfig.crosshair.enabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: {
+                            ...prev.apexConfig,
+                            crosshair: { ...prev.apexConfig.crosshair, enabled: checked },
+                          },
+                        }));
+                      }}
+                      className="h-4 w-4 accent-[var(--ac-accent)]"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { id: 'dot', label: 'Punto' },
+                      { id: 'cross', label: 'Cruz' },
+                      { id: 'circle', label: 'Círculo' },
+                    ] as { id: CrosshairStyle; label: string }[]).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() =>
+                          setState((prev) => ({
+                            ...prev,
+                            apexConfig: {
+                              ...prev.apexConfig,
+                              crosshair: { ...prev.apexConfig.crosshair, style: st.id },
+                            },
+                          }))
+                        }
+                        className={`py-2 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[38px] ac-focus ${
+                          state.apexConfig.crosshair.style === st.id
+                            ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                            : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[var(--ac-ink-muted)]">Color:</span>
+                      {['#3DD6A4', '#FF4D4F', '#F5A524', '#38BDF8', '#FFFFFF'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          aria-label={`Color ${hex}`}
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              apexConfig: {
+                                ...prev.apexConfig,
+                                crosshair: { ...prev.apexConfig.crosshair, colorHex: hex },
+                              },
+                            }))
+                          }
+                          className={`w-6 h-6 rounded-full border-2 ${
+                            state.apexConfig.crosshair.colorHex === hex
+                              ? 'border-[var(--ac-ink)] scale-110'
+                              : 'border-[var(--ac-border)]'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-[var(--ac-ink-muted)]">
+                      <span>Tamaño: {state.apexConfig.crosshair.sizeDp} dp</span>
+                      <input
+                        type="range"
+                        min={12}
+                        max={48}
+                        value={state.apexConfig.crosshair.sizeDp}
+                        onChange={(e) => {
+                          const sizeDp = Number(e.target.value);
+                          setState((prev) => ({
+                            ...prev,
+                            apexConfig: {
+                              ...prev.apexConfig,
+                              crosshair: { ...prev.apexConfig.crosshair, sizeDp },
+                            },
+                          }));
+                        }}
+                        className="accent-[var(--ac-accent)]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Firewall VPN Local (10.0.0.2/32) + Hibernación Segura */}
+              <div className="ac-surface p-6 space-y-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[var(--ac-accent)]" />
+                    <h2 className="font-display text-lg font-semibold">Firewall VPN Local (10.0.0.2/32) e Hibernación</h2>
+                  </div>
+                  <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                    Enruta únicamente apps elegidas a un sumidero offline sin afectar tu juego, y permite hibernar apps secundarias con <span className="font-mono-tabular">am force-stop</span> validado.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span>
+                      Lista Negra VPN: <strong>{state.apexConfig.firewallPackages.length}</strong> apps ·{' '}
+                      <span className={state.apexConfig.firewallActive ? 'text-[var(--ac-ok)] font-semibold' : 'text-[var(--ac-ink-muted)]'}>
+                        {state.apexConfig.firewallActive ? 'Activo (10.0.0.2/32)' : 'Inactivo'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowFirewallPicker((v) => !v)}
+                      className="ac-btn-secondary px-3 py-1.5 text-xs ac-focus"
+                    >
+                      {showFirewallPicker ? 'Ocultar' : 'Elegir apps'}
+                    </button>
+                  </div>
+
+                  {showFirewallPicker && (
+                    <div className="ac-surface-muted p-3 space-y-1.5">
+                      {safeUserCandidates.map((app) => {
+                        const checked = state.apexConfig.firewallPackages.includes(app.packageName);
+                        return (
+                          <label key={app.id} className="flex items-center gap-2.5 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setState((prev) => ({
+                                  ...prev,
+                                  apexConfig: {
+                                    ...prev.apexConfig,
+                                    firewallPackages: checked
+                                      ? prev.apexConfig.firewallPackages.filter((p) => p !== app.packageName)
+                                      : [...prev.apexConfig.firewallPackages, app.packageName],
+                                  },
+                                }))
+                              }
+                              className="h-4 w-4 accent-[var(--ac-accent)]"
+                            />
+                            <span>{app.label}</span>
+                            <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{app.packageName}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={state.apexConfig.firewallPackages.length === 0}
+                      onClick={() => {
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, firewallActive: true },
+                        }));
+                        pushToast(`Firewall VPN local activo para ${state.apexConfig.firewallPackages.length} app(s).`, 'ok');
+                      }}
+                      className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] flex-1 disabled:opacity-50 ac-focus"
+                    >
+                      Activar Firewall
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, firewallActive: false },
+                        }));
+                        pushToast('Firewall VPN local detenido.', 'info');
+                      }}
+                      className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[38px] flex-1 ac-focus"
+                    >
+                      Detener Firewall
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--ac-border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span>
+                      Lista de Hibernación (<span className="font-mono-tabular">am force-stop</span>):{' '}
+                      <strong>{state.apexConfig.hibernationPackages.length}</strong> apps
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHibernationPicker((v) => !v)}
+                      className="ac-btn-secondary px-3 py-1.5 text-xs ac-focus"
+                    >
+                      {showHibernationPicker ? 'Ocultar' : 'Elegir apps'}
+                    </button>
+                  </div>
+
+                  {showHibernationPicker && (
+                    <div className="ac-surface-muted p-3 space-y-1.5">
+                      {safeUserCandidates.map((app) => {
+                        const checked = state.apexConfig.hibernationPackages.includes(app.packageName);
+                        return (
+                          <label key={app.id} className="flex items-center gap-2.5 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setState((prev) => ({
+                                  ...prev,
+                                  apexConfig: {
+                                    ...prev.apexConfig,
+                                    hibernationPackages: checked
+                                      ? prev.apexConfig.hibernationPackages.filter((p) => p !== app.packageName)
+                                      : [...prev.apexConfig.hibernationPackages, app.packageName],
+                                  },
+                                }))
+                              }
+                              className="h-4 w-4 accent-[var(--ac-accent)]"
+                            />
+                            <span>{app.label}</span>
+                            <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{app.packageName}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={state.apexConfig.hibernationPackages.length === 0}
+                    onClick={() => {
+                      const targetPkg = state.apexConfig.hibernationPackages[0];
+                      executePsevj({
+                        action: `Hibernación segura (${state.apexConfig.hibernationPackages.length} app/s)`,
+                        moduleId: 'atlas.apex_hibernation',
+                        command: `am force-stop ${targetPkg}`,
+                        risk: 'Normal',
+                        requiresUid2000: true,
+                        reversible: false,
+                        apply: (s) => ({
+                          ...s,
+                          telemetry: {
+                            ...s.telemetry,
+                            ramUsedGb: Math.max(2.4, Math.round((s.telemetry.ramUsedGb - 0.5) * 10) / 10),
+                          },
+                        }),
+                      });
+                    }}
+                    className="ac-btn-secondary w-full py-2 text-xs font-medium min-h-[38px] disabled:opacity-50 ac-focus"
+                  >
+                    Hibernar seleccionadas ahora (am force-stop)
+                  </button>
+                </div>
+              </div>
+
+              {/* Optimización extrema sin root (verificable v3.0.0) */}
               <div className="ac-surface p-6 space-y-4">
                 <div>
                   <h2 className="font-display text-lg font-semibold">Optimización extrema sin root (verificable)</h2>

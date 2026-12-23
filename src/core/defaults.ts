@@ -67,7 +67,9 @@ export const FACTORY_ALLOWLIST: AllowlistRule[] = [
   { id: 'wl.dumpsys_gfxinfo', prefix: 'dumpsys', subcommand: 'gfxinfo', allowedValues: '<paquete> framestats', risk: 'Seguro', enabled: true, description: 'Lectura real de frametimes y jank por paquete.', isFactory: true },
   { id: 'wl.art_compile', prefix: 'cmd package', subcommand: 'compile -m', allowedValues: 'speed-profile <paquete>', risk: 'Avanzado', enabled: true, description: 'Optimización ART segura por perfil.', isFactory: true },
   { id: 'wl.bg_dexopt', prefix: 'cmd package', subcommand: 'bg-dexopt-job', allowedValues: '(sin parámetros)', risk: 'Avanzado', enabled: true, description: 'Ejecutar trabajo ART bg-dexopt-job oficial de Android.', isFactory: true },
-  { id: 'wl.wm_size', prefix: 'wm', subcommand: 'size', allowedValues: 'reset | <ancho>x<alto>', risk: 'Normal', enabled: true, description: 'Resolución reversible por sesión (Android 10–16).', isFactory: true },
+  { id: 'wl.am_force_stop', prefix: 'am', subcommand: 'force-stop', allowedValues: '<paquete no crítico>', risk: 'Normal', enabled: true, description: 'Hibernación selectiva segura con exclusión de paquetes críticos.', isFactory: true },
+  { id: 'wl.wm_size', prefix: 'wm', subcommand: 'size', allowedValues: 'reset | <ancho>x<alto> (480..2560 x 800..4096)', risk: 'Normal', enabled: true, description: 'Resolución reversible proporcional por sesión (Android 10–16).', isFactory: true },
+  { id: 'wl.wm_density', prefix: 'wm', subcommand: 'density', allowedValues: 'reset | <dpi> (160..640)', risk: 'Normal', enabled: true, description: 'Densidad DPI proporcional junto con wm size en perfiles Apex.', isFactory: true },
   { id: 'wl.cmd_power_fixed', prefix: 'cmd power', subcommand: 'set-fixed-performance-mode-enabled', allowedValues: 'true | false', risk: 'Avanzado', enabled: true, description: 'Modo de rendimiento sostenido sin root (Android 11+).', isFactory: true },
   { id: 'wl.low_power', prefix: 'settings put global', subcommand: 'low_power', allowedValues: '0 | 1', risk: 'Normal', enabled: true, description: 'Ahorro de batería del sistema.', isFactory: true },
   { id: 'wl.adaptive_bat', prefix: 'settings put global', subcommand: 'adaptive_battery_management_enabled', allowedValues: '0 | 1', risk: 'Seguro', enabled: true, description: 'Batería adaptativa del sistema.', isFactory: true },
@@ -305,15 +307,15 @@ export const DEFAULT_MODULES: AtlasModuleSpec[] = [
 ];
 
 export const DEFAULT_GAMES: GameEntry[] = [
-  { id: 'codm-global', name: 'Call of Duty: Mobile', packageName: 'com.activision.callofduty.shooter', region: 'Global', category: 'FPS', installed: true, mode: 'performance', targetFps: 120, targetHz: '120', artCompiled: false },
-  { id: 'genshin', name: 'Genshin Impact', packageName: 'com.miHoYo.GenshinImpact', region: 'Global', category: 'RPG', installed: true, mode: 'standard', targetFps: 60, targetHz: '60', artCompiled: false },
-  { id: 'codm-garena', name: 'Call of Duty: Mobile (Garena)', packageName: 'com.garena.game.codm', region: 'SEA', category: 'FPS', installed: false, mode: 'performance', targetFps: 120, targetHz: '120', artCompiled: false },
-  { id: 'pubgm', name: 'PUBG Mobile', packageName: 'com.tencent.ig', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', artCompiled: false },
-  { id: 'pubg-kr', name: 'PUBG Mobile (KR)', packageName: 'com.pubg.krmobile', region: 'KR', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', artCompiled: false },
-  { id: 'freefire', name: 'Free Fire', packageName: 'com.dts.freefireth', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', artCompiled: false },
-  { id: 'freefire-max', name: 'Free Fire MAX', packageName: 'com.dts.freefiremax', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', artCompiled: false },
-  { id: 'brawlstars', name: 'Brawl Stars', packageName: 'com.supercell.brawlstars', region: 'Global', category: 'Arena', installed: false, mode: 'standard', targetFps: 120, targetHz: '120', artCompiled: false },
-  { id: 'minecraft', name: 'Minecraft', packageName: 'com.mojang.minecraftpe', region: 'Global', category: 'Sandbox', installed: false, mode: 'standard', targetFps: 90, targetHz: '90', artCompiled: false },
+  { id: 'codm-global', name: 'Call of Duty: Mobile', packageName: 'com.activision.callofduty.shooter', region: 'Global', category: 'FPS', installed: true, mode: 'performance', targetFps: 120, targetHz: '120', resolutionPercent: 100, autoOverlay: true, autoFirewall: false, artCompiled: false },
+  { id: 'genshin', name: 'Genshin Impact', packageName: 'com.miHoYo.GenshinImpact', region: 'Global', category: 'RPG', installed: true, mode: 'standard', targetFps: 60, targetHz: '60', resolutionPercent: 85, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'codm-garena', name: 'Call of Duty: Mobile (Garena)', packageName: 'com.garena.game.codm', region: 'SEA', category: 'FPS', installed: false, mode: 'performance', targetFps: 120, targetHz: '120', resolutionPercent: 100, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'pubgm', name: 'PUBG Mobile', packageName: 'com.tencent.ig', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', resolutionPercent: 85, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'pubg-kr', name: 'PUBG Mobile (KR)', packageName: 'com.pubg.krmobile', region: 'KR', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', resolutionPercent: 85, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'freefire', name: 'Free Fire', packageName: 'com.dts.freefireth', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', resolutionPercent: 100, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'freefire-max', name: 'Free Fire MAX', packageName: 'com.dts.freefiremax', region: 'Global', category: 'Battle Royale', installed: false, mode: 'performance', targetFps: 90, targetHz: '90', resolutionPercent: 85, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'brawlstars', name: 'Brawl Stars', packageName: 'com.supercell.brawlstars', region: 'Global', category: 'Arena', installed: false, mode: 'standard', targetFps: 120, targetHz: '120', resolutionPercent: 100, autoOverlay: false, autoFirewall: false, artCompiled: false },
+  { id: 'minecraft', name: 'Minecraft', packageName: 'com.mojang.minecraftpe', region: 'Global', category: 'Sandbox', installed: false, mode: 'standard', targetFps: 90, targetHz: '90', resolutionPercent: 100, autoOverlay: false, autoFirewall: false, artCompiled: false },
 ];
 
 export const DEFAULT_PACKAGES: AuditedPackage[] = [
@@ -343,6 +345,12 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v3.0.0 Apex Engine', item: 'Zero-Touch GameDetectorAccessibilityService + BootRecoveryReceiver + ApexSessionCoordinator', where: 'Juegos / Global', web: 'Espejo honesto', android: 'Real (Accessibility + Boot)', realPhone: 'Pendiente validar' },
+  { phase: 'v3.0.0 Apex Engine', item: 'Shizuku UserService AIDL persistente (IAtlasShellService) con respaldo ProcessRunner', where: 'Sistema / Motor', web: 'Espejo honesto', android: 'Real (AIDL UID 2000)', realPhone: 'Pendiente validar' },
+  { phase: 'v3.0.0 Apex Engine', item: 'Escala proporcional wm size + wm density (100% / 85% / 75%) con reset atómico', where: 'Juegos', web: '1:1 Exacto', android: 'Real (Allowlist + Coordinator)', realPhone: 'Pendiente validar' },
+  { phase: 'v3.0.0 Apex Engine', item: 'HUD Flotante Compose (AtlasOverlayService) + Mira Táctica FLAG_NOT_TOUCHABLE', where: 'Herramientas / HUD', web: 'Vista previa interactiva', android: 'Real (WindowManager Compose)', realPhone: 'Pendiente validar' },
+  { phase: 'v3.0.0 Apex Engine', item: 'Firewall VPN local (10.0.0.2/32) + Hibernación am force-stop sin tocar paquetes críticos', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (VpnService + Allowlist)', realPhone: 'Pendiente validar' },
+  { phase: 'v3.0.0 Apex Engine', item: 'ThermalGuard Apex reactivo (>41 °C degrada a Equilibrado, >44 °C rollback automático)', where: 'Inicio / Juegos', web: '1:1 Exacto', android: 'Real (ThermalGuard + JUnit)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.5 Fix CI #15', item: 'Tests alineados a firma real validate(allowlist=...) y aserción numérica --mode 2 en V29RealDeviceFixesTest', where: 'Tests / Seguridad', web: '1:1 Exacto', android: 'Real (14 suites JVM auditadas)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.4 Fix CI #14', item: 'EncryptedJournalStore.saveListAtomic alineado a retorno Unit (bloque explícito con Dispatchers.IO + Mutex + atomicWrite)', where: 'Diario', web: '1:1 Exacto', android: 'Real (override verificado)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9.3 Fix CI #13', item: 'Tipos reales JournalRepository (core.data) y GameMode (core.model) usados por producción y tests + V293JournalAndGameModeTest', where: 'Diario / Juegos', web: '1:1 Exacto', android: 'Real (Producción + JUnit)', realPhone: 'Pendiente validar' },
@@ -374,6 +382,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '3.0.0', code: 3000, date: '2026-12-23', sha256: 'a300c0de...3000', notes: 'APEX ENGINE v3.0.0: Automatización Zero-Touch (GameDetectorAccessibilityService + BootRecoveryReceiver), Shizuku UserService AIDL persistente (IAtlasShellService), escala proporcional wm size + wm density (100/85/75%), HUD Flotante Compose con Mira Táctica FLAG_NOT_TOUCHABLE, Firewall VPN local (10.0.0.2/32), Hibernación segura (am force-stop) y ThermalGuard reactivo (>41 °C degradar / >44 °C rollback).' },
   { channel: 'Beta' as const, version: '2.9.5', code: 2905, date: '2026-12-23', sha256: 'f29e0d7a...2905', notes: 'Corrección de compilación CI #15 en tests: reemplazado parámetro obsoleto rules = por allowlist = en V291DiarioDiagnosticoTest y V293JournalAndGameModeTest según la firma real de AllowlistExecutor.validate; además actualizado V29RealDeviceFixesTest para validar --mode 2 numérico y seguir rechazando --mode performance en texto tras auditar las 14 suites JVM.' },
   { channel: 'Beta' as const, version: '2.9.4', code: 2904, date: '2026-12-23', sha256: 'e29d9c6f...2904', notes: 'Corrección de compilación CI #14 (EncryptedJournalStore.saveListAtomic retorno incompatible): cambiado de cuerpo de expresión (= withContext { runCatching { ... } } que infería Result<Unit>) a bloque explícito { ... } con retorno Unit exacto coincidiendo con JournalRepository, conservando Dispatchers.IO, Mutex y escritura atómica.' },
   { channel: 'Beta' as const, version: '2.9.3', code: 2903, date: '2026-12-23', sha256: 'd29c8b5e...2903', notes: 'Corrección de compilación CI #13 (JournalClearingAndGameModeTest.kt: JournalRepository y GameMode): creados como tipos reales de producción JournalRepository (core.data, implementado por EncryptedJournalStore y consumido por AtlasViewModel) y GameMode (core.model, usado por GameEntry, EffectVerifier, AtlasViewModel y JuegosScreen), con suite JVM V293JournalAndGameModeTest cubriendo clearAll y modos de juego numéricos.' },
@@ -458,7 +467,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v2.9.5',
+        model: 'Atlas Neural Core v3.0.0',
       },
     ],
     aiWeights: {
@@ -476,5 +485,20 @@ export function createInitialState(): AtlasState {
     safeModeActive: false,
     favoriteFeatureIds: ['feat.anim_scales', 'feat.wifi_throttle', 'feat.fstrim'],
     activeGameSession: null,
+    apexConfig: {
+      zeroTouchEnabled: false,
+      userServiceBound: false,
+      overlayEnabled: false,
+      overlayLiveVisible: false,
+      firewallActive: false,
+      crosshair: {
+        enabled: false,
+        style: 'cross',
+        colorHex: '#3DD6A4',
+        sizeDp: 22,
+      },
+      firewallPackages: [],
+      hibernationPackages: [],
+    },
   };
 }

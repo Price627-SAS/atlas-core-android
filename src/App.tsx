@@ -30,6 +30,7 @@ import { DiarioView } from './components/DiarioView';
 import { IaView } from './components/IaView';
 import { SistemaView } from './components/SistemaView';
 import { GlobalSearch } from './components/GlobalSearch';
+import { ApexHudPreview } from './components/ApexHudPreview';
 
 const NAV_ITEMS: { id: NavSection; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'inicio', icon: Home },
@@ -249,6 +250,9 @@ function AtlasShell() {
 
       {/* Global Search modal */}
       <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} onNavigate={navigate} />
+
+      {/* Interactive Apex HUD + Tactical Crosshair Preview */}
+      <ApexHudPreview />
 
       {/* Toast stack (positioned safely above mobile nav) */}
       <div

@@ -262,6 +262,58 @@ enum class GameMode(
 }
 
 @Serializable
+enum class ResolutionScalePreset(val percent: Int, val label: String) {
+    NATIVE(100, "100% Nativo"),
+    BALANCED_85(85, "85% Equilibrado"),
+    APEX_75(75, "75% Máximo FPS");
+
+    companion object {
+        fun fromPercent(percent: Int): ResolutionScalePreset = when {
+            percent <= 75 -> APEX_75
+            percent <= 85 -> BALANCED_85
+            else -> NATIVE
+        }
+    }
+}
+
+@Serializable
+enum class CrosshairStyle(val label: String) {
+    DOT("Punto"),
+    CROSS("Cruz"),
+    CIRCLE("Círculo")
+}
+
+@Serializable
+data class CrosshairConfig(
+    val enabled: Boolean = false,
+    val style: CrosshairStyle = CrosshairStyle.CROSS,
+    val colorHex: String = "#3DD6A4",
+    val sizeDp: Int = 22
+)
+
+@Serializable
+data class DisplayScalePlan(
+    val targetWidth: Int,
+    val targetHeight: Int,
+    val targetDpi: Int,
+    val percent: Int,
+    val wmSizeCommand: String,
+    val wmDensityCommand: String
+)
+
+@Serializable
+data class ApexEngineConfig(
+    val zeroTouchEnabled: Boolean = false,
+    val overlayEnabled: Boolean = false,
+    val overlayAnchorX: Int = 24,
+    val overlayAnchorY: Int = 180,
+    val crosshair: CrosshairConfig = CrosshairConfig(),
+    val firewallPackages: Set<String> = emptySet(),
+    val hibernationPackages: Set<String> = emptySet(),
+    val masterSyncPausedBySession: Boolean = false
+)
+
+@Serializable
 data class GameEntry(
     val packageName: String,
     val name: String,
@@ -274,7 +326,10 @@ data class GameEntry(
     val dndEnabled: Boolean = true,
     val crosshairEnabled: Boolean = false,
     val artCompiled: Boolean = false,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val resolutionPercent: Int = 100,
+    val autoOverlay: Boolean = false,
+    val autoFirewall: Boolean = false
 ) {
     val gameMode: GameMode
         get() = GameMode.fromRaw(mode) ?: GameMode.STANDARD
@@ -289,7 +344,14 @@ data class GameSessionSnapshot(
     val prevDndZenMode: Int? = null,
     val prevWmSizeOverride: String? = null,
     val prevFixedPerformance: Boolean = false,
-    val startedAtEpochMs: Long = 0L
+    val startedAtEpochMs: Long = 0L,
+    val prevWmDensity: Int? = null,
+    val prevMasterSync: Boolean? = null,
+    val prevPeakRefreshRate: String? = null,
+    val prevMinRefreshRate: String? = null,
+    val overlayActive: Boolean = false,
+    val firewallActive: Boolean = false,
+    val thermalDegraded: Boolean = false
 )
 
 @Serializable
@@ -457,7 +519,8 @@ data class AtlasPersistedState(
     val keyInvalidationDetected: Boolean = false,
     val lastTodoListoMessage: String? = null,
     val onboardingCompleted: Boolean = true,
-    val activeGameSession: GameSessionSnapshot? = null
+    val activeGameSession: GameSessionSnapshot? = null,
+    val apexConfig: ApexEngineConfig = ApexEngineConfig()
 )
 
 data class HealthDeduction(
@@ -503,6 +566,49 @@ data class DiagnosticCheckResult(
 
 object AtlasDefaults {
     const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_9"
+
+    /**
+     * Computes proportional wm size + wm density for 100%, 85%, or 75% resolution scaling
+     * while rounding dimensions to even integers and clamping DPI within safe bounds (160..640).
+     */
+    fun calculateProportionalScale(
+        physicalWidth: Int,
+        physicalHeight: Int,
+        physicalDpi: Int,
+        percent: Int
+    ): DisplayScalePlan {
+        val safeW = physicalWidth.coerceAtLeast(480)
+        val safeH = physicalHeight.coerceAtLeast(800)
+        val safeDpi = physicalDpi.coerceIn(160, 640)
+        val safePct = when {
+            percent <= 75 -> 75
+            percent <= 85 -> 85
+            else -> 100
+        }
+        if (safePct >= 100 || physicalWidth <= 0 || physicalHeight <= 0) {
+            return DisplayScalePlan(
+                targetWidth = safeW,
+                targetHeight = safeH,
+                targetDpi = safeDpi,
+                percent = 100,
+                wmSizeCommand = "wm size reset",
+                wmDensityCommand = "wm density reset"
+            )
+        }
+        val rawW = kotlin.math.round(safeW * (safePct / 100.0)).toInt()
+        val rawH = kotlin.math.round(safeH * (safePct / 100.0)).toInt()
+        val evenW = (rawW - (rawW % 2)).coerceIn(480, 2560)
+        val evenH = (rawH - (rawH % 2)).coerceIn(800, 4096)
+        val scaledDpi = kotlin.math.round(safeDpi * (safePct / 100.0)).toInt().coerceIn(160, 640)
+        return DisplayScalePlan(
+            targetWidth = evenW,
+            targetHeight = evenH,
+            targetDpi = scaledDpi,
+            percent = safePct,
+            wmSizeCommand = "wm size ${evenW}x${evenH}",
+            wmDensityCommand = "wm density $scaledDpi"
+        )
+    }
 
     fun profileIdForAnimationScale(scale: Float): String = when {
         kotlin.math.abs(scale - 0.0f) < 0.03f -> "rendimiento"
@@ -610,6 +716,7 @@ object AtlasDefaults {
         AllowlistRule("wl.private_dns_specifier", "settings put global", "private_dns_specifier", "<hostname TLS válido>", RiskLevel.NORMAL, true, "Servidor DNS sobre TLS por perfil/situación."),
         AllowlistRule("wl.svc_toggle", "svc", "", "(wifi|data) (enable|disable)", RiskLevel.AVANZADO, true, "Reinicio controlado de Wi-Fi o datos móviles con confirmación."),
         AllowlistRule("wl.kill_all_bg", "am", "kill-all", "(sin parámetros)", RiskLevel.NORMAL, true, "Liberar apps en segundo plano sin tocar apps esenciales."),
+        AllowlistRule("wl.am_force_stop", "am", "force-stop", "<paquete usuario no crítico>", RiskLevel.NORMAL, true, "Hibernación segura por paquete seleccionado en segundo plano."),
         AllowlistRule("wl.restart_systemui", "pkill", "-TERM com.android.systemui", "(sin parámetros; confirmación previa)", RiskLevel.AVANZADO, true, "Restablecer cortina y navegación sin reiniciar teléfono."),
         AllowlistRule("wl.standby_bucket", "am", "set-standby-bucket", "active | working_set | frequent | rare | restricted", RiskLevel.NORMAL, true, "Standby bucket reversible para Doze."),
         AllowlistRule("wl.game_mode", "cmd game", "mode", "(standard|performance|battery) <paquete>", RiskLevel.NORMAL, true, "GameManager oficial de Android."),
@@ -618,7 +725,7 @@ object AtlasDefaults {
         AllowlistRule("wl.dumpsys_gfxinfo", "dumpsys", "gfxinfo", "<paquete> framestats", RiskLevel.SEGURO, true, "Lectura real de frametimes y jank por paquete."),
         AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
         AllowlistRule("wl.bg_dexopt", "cmd package", "bg-dexopt-job", "(sin parámetros)", RiskLevel.AVANZADO, true, "Ejecutar trabajo ART bg-dexopt-job oficial de Android."),
-        AllowlistRule("wl.wm_density", "wm", "density", "200..640 | reset", RiskLevel.NORMAL, true, "Densidad DPI reversible de pantalla."),
+        AllowlistRule("wl.wm_density", "wm", "density", "160..640 | reset", RiskLevel.NORMAL, true, "Densidad DPI reversible de pantalla proporcional."),
         AllowlistRule("wl.wm_size", "wm", "size", "reset | <ancho>x<alto>", RiskLevel.NORMAL, true, "Resolución reversible por sesión (Android 10-16)."),
         AllowlistRule("wl.cmd_power_fixed", "cmd power", "set-fixed-performance-mode-enabled", "true | false", RiskLevel.AVANZADO, true, "Modo de rendimiento sostenido sin root (Android 11+)."),
         AllowlistRule("wl.low_power", "settings put global", "low_power", "0 | 1", RiskLevel.NORMAL, true, "Ahorro de batería del sistema."),
@@ -779,6 +886,15 @@ object AtlasDefaults {
             rollbackStrategy = "Solo lectura sin modificaciones",
             sha256Hint = "sha256:5b21...e702"
         )
+    )
+
+    val parityMatrixV300 = listOf(
+        ParityRow("v3.0.0 Apex Engine", "Detección Zero-Touch (GameDetectorAccessibilityService) con canRetrieveWindowContent=false + BootRecoveryReceiver", "Juegos / Automatización", "1:1 Exacto", "Real (Accessibility + Boot)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "Shizuku UserService AIDL (IAtlasShellService + AtlasShellUserService UID 2000) con validación AllowlistExecutor", "Sistema / Seguridad", "Espejo honesto", "Real (Binder AIDL + ProGuard)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "Escalado proporcional wm size + wm density (100% / 85% / 75%) con rollback exacto", "Juegos / Pantalla", "1:1 Exacto", "Real (Allowlist + Coordinator)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "HUD flotante en vivo Jetpack Compose (AtlasOverlayService specialUse + píldora/panel) + Mira Táctica FLAG_NOT_TOUCHABLE", "Herramientas / HUD", "1:1 Exacto (Preview interactivo)", "Real (WindowManager Compose)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "Firewall VPN local sin root (GameFirewallVpnService 10.0.0.2/32) + Lista de Hibernación Segura (am force-stop)", "Herramientas / Red", "1:1 Exacto", "Real (VpnService + Allowlist)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "ThermalGuard reactivo (>41 °C degradar a Equilibrado, >44 °C rollback preventivo automático)", "Seguridad / HUD", "1:1 Exacto", "Real (ThermalGuard + JUnit)", "Pendiente validar")
     )
 
     val parityMatrixV291 = listOf(

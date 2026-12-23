@@ -23,3 +23,11 @@
 -keepclassmembers class android.os.SystemProperties {
     public static java.lang.String get(java.lang.String, java.lang.String);
 }
+
+# v3.0.0 Apex Engine: Shizuku AIDL UserService and system components
+-keep class com.atlascore.android.IAtlasShellService** { *; }
+-keep class com.atlascore.android.core.system.AtlasShellUserService { *; }
+-keep class com.atlascore.android.core.automation.** { *; }
+-keep class com.atlascore.android.core.network.** { *; }
+-keep class com.atlascore.android.ui.overlay.** { *; }
+

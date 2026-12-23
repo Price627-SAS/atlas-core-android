@@ -162,7 +162,7 @@ export async function encryptBackupBundle(
 
   return {
     format: 'atlas-core-backup',
-    version: '2.9.5',
+    version: '3.0.0',
     createdAt,
     sha256,
     encrypted: true,

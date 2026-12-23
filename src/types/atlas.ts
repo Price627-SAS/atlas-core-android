@@ -191,6 +191,36 @@ export interface AtlasModuleSpec {
   note?: string;
 }
 
+export type ResolutionScalePercent = 100 | 85 | 75;
+export type CrosshairStyle = 'dot' | 'cross' | 'circle';
+
+export interface CrosshairConfig {
+  enabled: boolean;
+  style: CrosshairStyle;
+  colorHex: string;
+  sizeDp: number;
+}
+
+export interface DisplayScalePlan {
+  widthPx: number;
+  heightPx: number;
+  dpi: number;
+  percent: ResolutionScalePercent;
+  wmSizeCommand: string;
+  wmDensityCommand: string;
+}
+
+export interface ApexEngineConfig {
+  zeroTouchEnabled: boolean;
+  userServiceBound: boolean;
+  overlayEnabled: boolean;
+  overlayLiveVisible: boolean;
+  firewallActive: boolean;
+  crosshair: CrosshairConfig;
+  firewallPackages: string[];
+  hibernationPackages: string[];
+}
+
 export interface GameEntry {
   id: string;
   name: string;
@@ -203,6 +233,9 @@ export interface GameEntry {
   targetFps: number;
   downscaleFactor?: number;
   targetHz: RefreshMode;
+  resolutionPercent?: ResolutionScalePercent;
+  autoOverlay?: boolean;
+  autoFirewall?: boolean;
   artCompiled: boolean;
   lastGfxReport?: string;
 }
@@ -214,6 +247,13 @@ export interface GameSessionSnapshot {
   prevAnimationScale: AnimationScale;
   prevDndActive: boolean;
   prevFixedPerformance: boolean;
+  prevWmSizeOverride?: string | null;
+  prevWmDensity?: number | null;
+  prevMasterSync?: boolean;
+  prevRefreshMode?: RefreshMode;
+  overlayActive?: boolean;
+  firewallActive?: boolean;
+  thermalDegraded?: boolean;
   startedAtIso: string;
 }
 
@@ -327,4 +367,5 @@ export interface AtlasState {
   safeModeActive: boolean;
   favoriteFeatureIds: string[];
   activeGameSession: GameSessionSnapshot | null;
+  apexConfig: ApexEngineConfig;
 }

@@ -113,12 +113,16 @@ import com.atlascore.android.core.system.DnsProfileSpec
 import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
+import com.atlascore.android.ui.components.ApexFirewallAndHibernationCard
+import com.atlascore.android.ui.components.ApexOverlayAndCrosshairCard
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
 import com.atlascore.android.ui.components.AtlasPillLabel
 import com.atlascore.android.ui.components.FeatureCard
 import com.atlascore.android.ui.components.HealthScoreRing
+import com.atlascore.android.ui.components.ZeroTouchMasterCard
+import com.atlascore.android.ui.components.isZeroTouchAccessibilityEnabled
 import com.atlascore.android.ui.theme.LocalAtlasColors
 import java.util.Locale
 
@@ -876,10 +880,27 @@ private fun InicioScreen(
                     }
                 }
                 Text(
-                    "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"} · Shizuku instalado: ${if (snap.shizukuInstalled) "Sí" else "No"}",
+                    "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"} · UserService: ${if (sz.userServiceBound) "AIDL OK" else "Standby"} · Shizuku: ${if (snap.shizukuInstalled) "Sí" else "No"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
+                val zeroTouchOn = state.apexConfig.zeroTouchEnabled && isZeroTouchAccessibilityEnabled(context)
+                val hudOn = state.apexConfig.overlayEnabled || state.activeGameSession?.overlayActive == true
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AtlasPillLabel(
+                        text = if (zeroTouchOn) "Automatización: Activa" else "Automatización: Inactiva",
+                        color = if (zeroTouchOn) ac.ok else ac.inkMuted,
+                        bgColor = if (zeroTouchOn) ac.okSoft else ac.surface2
+                    )
+                    AtlasPillLabel(
+                        text = if (hudOn) "HUD Flotante: Activo" else "HUD Flotante: Listo",
+                        color = if (hudOn) ac.accent else ac.inkMuted,
+                        bgColor = if (hudOn) ac.accentSoft else ac.surface2
+                    )
+                }
                 if (sz.binderAlive && !sz.permissionGranted) {
                     Button(
                         onClick = { vm.requestShizukuAuthorization() },
@@ -1315,6 +1336,15 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 singleLine = true
             )
         }
+        item(key = "games_zero_touch_master") {
+            val szStatus by vm.shizukuStatus.collectAsState()
+            ZeroTouchMasterCard(
+                config = state.apexConfig,
+                userServiceBound = szStatus.userServiceBound,
+                onToggleZeroTouch = { vm.toggleZeroTouchAutomation(it) },
+                onOpenAccessibilitySettings = { vm.openAccessibilitySettings() }
+            )
+        }
         state.activeGameSession?.takeIf { it.active }?.let { session ->
             item(key = "games_active_session") {
                 AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
@@ -1331,11 +1361,11 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                     }
                     Button(
                         enabled = canWrite,
-                        onClick = { vm.endGameSessionAutoRepair() },
+                        onClick = { vm.endApexGameSessionRollback() },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Terminar sesión y auto-reparar (DND + escalas)") }
+                    ) { Text("Terminar sesión y restaurar (DND + escalas + Apex)") }
                 }
             }
         }
@@ -1421,17 +1451,53 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                 enabled = canWrite,
                 extraContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Perfil individual Apex Engine",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.accent
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, GameMode.BATTERY) }) { Text("Ahorro", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                            listOf(100 to "100%", 85 to "85%", 75 to "75%").forEach { (pct, label) ->
+                                FilterChip(
+                                    selected = game.resolutionPercent == pct,
+                                    onClick = { vm.updateGameApexProfile(game.packageName, resolutionPercent = pct) },
+                                    label = { Text("Res $label", fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Auto", "60 Hz", "90 Hz", "120 Hz").forEach { hz ->
+                                FilterChip(
+                                    selected = game.targetHzLabel == hz,
+                                    onClick = { vm.updateGameApexProfile(game.packageName, targetHzLabel = hz) },
+                                    label = { Text(hz, fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(
+                                selected = game.autoOverlay,
+                                onClick = { vm.updateGameApexProfile(game.packageName, autoOverlay = !game.autoOverlay) },
+                                label = { Text("HUD Flotante", fontSize = 10.sp) }
+                            )
+                            FilterChip(
+                                selected = game.autoFirewall,
+                                onClick = { vm.updateGameApexProfile(game.packageName, autoFirewall = !game.autoFirewall) },
+                                label = { Text("Firewall VPN", fontSize = 10.sp) }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameMode(game, GameMode.BATTERY) }) { Text("Ahorro (3)", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.compileGameArt(game) }) { Text("ART", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.inspectGameFrametime(game) }) { Text("Jank", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameIntervention(game, 90, "0.85") }) { Text("90 FPS · 0.85x", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                            Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.accentSoft, contentColor = ac.accent), onClick = { vm.startGameSession(game) }) { Text("Sesión DND", fontSize = 11.sp, maxLines = 1) }
+                            Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.accentSoft, contentColor = ac.accent), onClick = { vm.startApexGameSession(game) }) { Text("Sesión Apex", fontSize = 11.sp, maxLines = 1) }
                         }
                         Text(
-                            "Game Intervention usa código numérico (1=estándar, 2=rendimiento, 3=batería) para compatibilidad real con Android.",
+                            "Game Intervention usa código numérico (1=estándar, 2=rendimiento, 3=batería) + escalado proporcional wm size/density.",
                             style = MaterialTheme.typography.labelSmall,
                             color = ac.inkMuted
                         )
@@ -1513,6 +1579,7 @@ private fun HerramientasScreen(
     val state by vm.persistedState.collectAsState()
     val bench by vm.benchmarkReport.collectAsState()
     val sensors by vm.sensors.collectAsState()
+    val auditedApps by vm.auditedApps.collectAsState()
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
 
     LazyColumn(
@@ -1524,6 +1591,32 @@ private fun HerramientasScreen(
         item {
             Spacer(Modifier.height(2.dp))
             Text("Herramientas del sistema", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+        }
+
+        item {
+            ApexOverlayAndCrosshairCard(
+                config = state.apexConfig,
+                onToggleOverlayDefault = { vm.setOverlayDefaultEnabled(it) },
+                onLaunchTestOverlay = { vm.launchTestOverlay() },
+                onStopOverlay = { vm.stopOverlayService() },
+                onOpenOverlayPermission = { vm.openOverlayPermissionSettings() },
+                onUpdateCrosshair = { enabled, style, colorHex, sizeDp ->
+                    vm.updateCrosshairConfig(enabled, style, colorHex, sizeDp)
+                }
+            )
+        }
+
+        item {
+            ApexFirewallAndHibernationCard(
+                config = state.apexConfig,
+                auditedApps = auditedApps,
+                canWriteShizuku = canWrite,
+                onToggleFirewallPackage = { vm.toggleFirewallPackage(it) },
+                onStartFirewallVpn = { vm.startLocalFirewallVpn() },
+                onStopFirewallVpn = { vm.stopLocalFirewallVpn() },
+                onToggleHibernationPackage = { vm.toggleHibernationPackage(it) },
+                onFreeHibernationNow = { vm.freeHibernationAppsNow() }
+            )
         }
 
         item {
@@ -2926,7 +3019,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
+        items(AtlasDefaults.parityMatrixV300 + AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

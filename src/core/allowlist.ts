@@ -14,6 +14,17 @@ export function getThermalZone(tempC: number): ThermalZone {
   return 'normal';
 }
 
+const PROTECTED_FORCE_STOP_PACKAGES = new Set([
+  'com.atlascore.android',
+  'moe.shizuku.privileged.api',
+  'com.android.systemui',
+  'com.android.server.telecom',
+  'com.android.phone',
+  'com.android.settings',
+  'com.google.android.marvin.talkback',
+  'android',
+]);
+
 export function validateAllowlistCommand(
   command: string,
   rules: AllowlistRule[],
@@ -63,10 +74,100 @@ export function validateAllowlistCommand(
     }
   }
 
+  if (matched.id === 'wl.am_force_stop') {
+    const pkg = clean.replace(/^am\s+force-stop\s+/i, '').trim();
+    if (!isValidAndroidPackageName(pkg) || PROTECTED_FORCE_STOP_PACKAGES.has(pkg.toLowerCase())) {
+      return {
+        allowed: false,
+        reason: `Paquete protegido o inválido en am force-stop: ${pkg || '(vacío)'}.`,
+      };
+    }
+  }
+
+  if (matched.id === 'wl.wm_size') {
+    const arg = clean.replace(/^wm\s+size\s+/i, '').trim();
+    if (arg !== 'reset') {
+      const m = arg.match(/^(\d{3,4})x(\d{3,4})$/);
+      const w = m ? Number(m[1]) : 0;
+      const h = m ? Number(m[2]) : 0;
+      if (!m || w < 480 || w > 2560 || h < 800 || h > 4096) {
+        return {
+          allowed: false,
+          reason: `Resolución wm size fuera de rango seguro (480..2560 x 800..4096): ${arg}`,
+        };
+      }
+    }
+  }
+
+  if (matched.id === 'wl.wm_density') {
+    const arg = clean.replace(/^wm\s+density\s+/i, '').trim();
+    if (arg !== 'reset') {
+      const d = /^\d{3}$/.test(arg) ? Number(arg) : 0;
+      if (d < 160 || d > 640) {
+        return {
+          allowed: false,
+          reason: `Densidad wm density fuera de rango seguro (160..640): ${arg}`,
+        };
+      }
+    }
+  }
+
   return {
     allowed: true,
     reason: `Autorizado por regla ${matched.id} (${matched.risk}).`,
     matchedRule: matched,
+  };
+}
+
+export function calculateProportionalScale(
+  physicalWidth: number,
+  physicalHeight: number,
+  physicalDpi: number,
+  percent: 100 | 85 | 75,
+): { widthPx: number; heightPx: number; dpi: number; percent: 100 | 85 | 75; wmSizeCommand: string; wmDensityCommand: string } {
+  if (percent === 100) {
+    return {
+      widthPx: physicalWidth,
+      heightPx: physicalHeight,
+      dpi: physicalDpi,
+      percent: 100,
+      wmSizeCommand: 'wm size reset',
+      wmDensityCommand: 'wm density reset',
+    };
+  }
+  const factor = percent / 100;
+  const targetW = Math.max(480, Math.round((physicalWidth * factor) / 2) * 2);
+  const targetH = Math.max(800, Math.round((physicalHeight * factor) / 2) * 2);
+  const targetDpi = Math.max(160, Math.min(640, Math.round(physicalDpi * factor)));
+  return {
+    widthPx: targetW,
+    heightPx: targetH,
+    dpi: targetDpi,
+    percent,
+    wmSizeCommand: `wm size ${targetW}x${targetH}`,
+    wmDensityCommand: `wm density ${targetDpi}`,
+  };
+}
+
+export function evaluateApexSessionThermal(tempC: number): {
+  action: 'OPTIMAL' | 'DEGRADE_TO_BALANCED' | 'FORCE_ROLLBACK';
+  reason: string;
+} {
+  if (tempC >= 44) {
+    return {
+      action: 'FORCE_ROLLBACK',
+      reason: `Temperatura crítica Apex (${tempC.toFixed(1)} °C > 44 °C): forzando rollback de seguridad.`,
+    };
+  }
+  if (tempC >= 41) {
+    return {
+      action: 'DEGRADE_TO_BALANCED',
+      reason: `Alerta térmica Apex (${tempC.toFixed(1)} °C > 41 °C): degradando perfil a Equilibrado sin bloquear juego.`,
+    };
+  }
+  return {
+    action: 'OPTIMAL',
+    reason: `Temperatura óptima (${tempC.toFixed(1)} °C ≤ 41 °C).`,
   };
 }
 

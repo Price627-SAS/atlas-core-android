@@ -1,6 +1,11 @@
 package com.atlascore.android.core.system
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.IBinder
+import com.atlascore.android.IAtlasShellService
 import com.atlascore.android.core.security.CommandExecutionResult
 import java.io.IOException
 import java.lang.reflect.InvocationTargetException
@@ -14,11 +19,12 @@ data class ShizukuStatus(
     val shizukuVersion: Int = -1,
     val uid: Int = -1,
     val shouldShowRationale: Boolean = false,
+    val userServiceBound: Boolean = false,
     val error: String? = null
 )
 
 /**
- * Real Shizuku API 13.x integration.
+ * Real Shizuku API 13.x integration + AIDL UserService (`AtlasShellUserService`).
  * Uses ProcessRunner with dedicated daemon stdout/stderr threads and blocking waitFor()
  * to avoid `IllegalArgumentException: process hasn't exited` on ShizukuRemoteProcess
  * across Android 10-17.
@@ -35,20 +41,42 @@ class ShizukuBridge {
 
     private var onChangeCallback: (() -> Unit)? = null
 
+    @Volatile
+    private var shellService: IAtlasShellService? = null
+
+    @Volatile
+    private var boundArgs: Shizuku.UserServiceArgs? = null
+
+    @Volatile
+    private var boundContext: Context? = null
+
+    private val userServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            shellService = IAtlasShellService.Stub.asInterface(service)
+            onChangeCallback?.invoke()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            shellService = null
+            onChangeCallback?.invoke()
+        }
+    }
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        boundContext?.let { ctx -> bindShellUserService(ctx) }
         onChangeCallback?.invoke()
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        shellService = null
         onChangeCallback?.invoke()
     }
 
-    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
-        if (requestCode == REQUEST_CODE_SHIZUKU) {
-            onChangeCallback?.invoke()
-        } else {
-            onChangeCallback?.invoke()
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            boundContext?.let { ctx -> bindShellUserService(ctx) }
         }
+        onChangeCallback?.invoke()
     }
 
     fun registerListeners(onChanged: () -> Unit) {
@@ -59,22 +87,58 @@ class ShizukuBridge {
     }
 
     fun unregisterListeners() {
+        boundContext?.let { unbindShellUserService(it) }
         runCatching { Shizuku.removeBinderReceivedListener(binderReceivedListener) }
         runCatching { Shizuku.removeBinderDeadListener(binderDeadListener) }
         runCatching { Shizuku.removeRequestPermissionResultListener(permissionResultListener) }
         onChangeCallback = null
     }
 
+    fun isUserServiceBound(): Boolean =
+        shellService?.asBinder()?.isBinderAlive == true
+
+    fun bindShellUserService(context: Context): Boolean {
+        boundContext = context.applicationContext
+        return runCatching {
+            val status = queryStatus()
+            if (!status.binderAlive || !status.permissionGranted || status.shizukuVersion < 11) {
+                return false
+            }
+            if (isUserServiceBound()) return true
+            val args = Shizuku.UserServiceArgs(
+                ComponentName(context.packageName, AtlasShellUserService::class.java.name)
+            )
+                .daemon(false)
+                .processNameSuffix("atlas_shell")
+                .debuggable(false)
+                .version(3000)
+            boundArgs = args
+            Shizuku.bindUserService(args, userServiceConnection)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun unbindShellUserService(context: Context) {
+        runCatching {
+            val args = boundArgs ?: Shizuku.UserServiceArgs(
+                ComponentName(context.packageName, AtlasShellUserService::class.java.name)
+            )
+            Shizuku.unbindUserService(args, userServiceConnection, true)
+        }
+        shellService = null
+    }
+
     fun queryStatus(): ShizukuStatus {
         return try {
             val alive = Shizuku.pingBinder()
             if (!alive) {
-                return ShizukuStatus(binderAlive = false, permissionGranted = false)
+                return ShizukuStatus(binderAlive = false, permissionGranted = false, userServiceBound = false)
             }
             if (Shizuku.isPreV11()) {
                 return ShizukuStatus(
                     binderAlive = true,
                     permissionGranted = false,
+                    userServiceBound = false,
                     error = "Versión de Shizuku anterior a v11 no soportada."
                 )
             }
@@ -89,12 +153,14 @@ class ShizukuBridge {
                 permissionGranted = granted,
                 shizukuVersion = version,
                 uid = uid,
-                shouldShowRationale = rationale
+                shouldShowRationale = rationale,
+                userServiceBound = isUserServiceBound()
             )
         } catch (t: Throwable) {
             ShizukuStatus(
                 binderAlive = false,
                 permissionGranted = false,
+                userServiceBound = false,
                 error = "${t.javaClass.simpleName}: ${t.message ?: "Error al consultar Shizuku"}"
             )
         }
@@ -123,6 +189,47 @@ class ShizukuBridge {
             joined.startsWith("dumpsys") || joined.startsWith("/system/bin/dumpsys") -> 25L
             else -> defaultSeconds
         }
+    }
+
+    suspend fun executeViaUserServiceOrShell(
+        argv: List<String>,
+        timeoutSeconds: Long = recommendedTimeoutSeconds(argv)
+    ): CommandExecutionResult = withContext(Dispatchers.IO) {
+        if (argv.isEmpty()) {
+            return@withContext CommandExecutionResult(-1, "", "Comando vacío.")
+        }
+        val service = shellService
+        val cmdLine = argv.joinToString(" ")
+        if (service != null && service.asBinder().isBinderAlive && timeoutSeconds <= 20L) {
+            val userServiceResult = runCatching {
+                val raw = service.execAllowlisted(cmdLine).orEmpty()
+                parseUserServiceResponse(raw, cmdLine)
+            }.getOrNull()
+            if (userServiceResult != null && userServiceResult.exitCode == 0) {
+                return@withContext userServiceResult
+            }
+        }
+        executeValidatedCommand(argv, timeoutSeconds)
+    }
+
+    private fun parseUserServiceResponse(raw: String, cmdLine: String): CommandExecutionResult? {
+        if (!raw.startsWith("OK|exit=")) return null
+        val exitMarker = "OK|exit="
+        val outMarker = "|out="
+        val errMarker = "|err="
+        val outIdx = raw.indexOf(outMarker)
+        val errIdx = raw.indexOf(errMarker)
+        if (outIdx <= exitMarker.length || errIdx <= outIdx) return null
+        val exitCode = raw.substring(exitMarker.length, outIdx).toIntOrNull() ?: return null
+        val stdout = raw.substring(outIdx + outMarker.length, errIdx)
+        val stderr = raw.substring(errIdx + errMarker.length)
+        return CommandExecutionResult(
+            exitCode = exitCode,
+            stdout = stdout,
+            stderr = stderr,
+            usedPath = "aidl:AtlasShellUserService",
+            commandLine = cmdLine
+        )
     }
 
     suspend fun executeValidatedCommand(

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { isValidAndroidPackageName } from '../core/allowlist';
-import { GameEntry, GameMode } from '../types/atlas';
+import { calculateProportionalScale, evaluateApexSessionThermal, isValidAndroidPackageName } from '../core/allowlist';
+import { GameEntry, GameMode, RefreshMode, ResolutionScalePercent } from '../types/atlas';
 
 export function JuegosView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
@@ -114,19 +114,41 @@ export function JuegosView() {
     });
   };
 
+  const updateGameApexProfile = (game: GameEntry, patch: Partial<Pick<GameEntry, 'resolutionPercent' | 'targetHz' | 'autoOverlay' | 'autoFirewall'>>) => {
+    setState((prev) => ({
+      ...prev,
+      games: prev.games.map((g) => (g.id === game.id ? { ...g, ...patch } : g)),
+    }));
+  };
+
   const startSessionWithDnd = async (game: GameEntry) => {
     if (!game.installed) return;
+    const thermalDecision = evaluateApexSessionThermal(state.telemetry.tempC);
+    if (thermalDecision.action === 'FORCE_ROLLBACK') {
+      pushToast(thermalDecision.reason, 'danger');
+      return;
+    }
     if (state.settings.lowPower) {
       pushToast('Anti-conflictos: Ahorro (low_power) está activo y puede limitar FPS en sesión.', 'warn');
     }
+    const resPct: ResolutionScalePercent = game.resolutionPercent ?? 100;
+    const scalePlan = calculateProportionalScale(1080, 2400, 420, resPct);
+    const degraded = thermalDecision.action === 'DEGRADE_TO_BALANCED';
+    const numericMode = degraded ? '1' : game.mode === 'performance' ? '2' : game.mode === 'battery' ? '3' : '1';
+    const overlayOn = Boolean(game.autoOverlay || state.apexConfig.overlayEnabled);
+    const firewallOn = Boolean(game.autoFirewall && state.apexConfig.firewallPackages.length > 0);
+
     await executePsevj({
-      action: `Iniciar sesión DND (${game.name})`,
-      moduleId: 'atlas.games',
-      command: 'cmd notification set_dnd on',
-      risk: 'Seguro',
+      action: `Iniciar sesión Apex (${game.name}${degraded ? ' · degradado térmico' : ''})`,
+      moduleId: 'atlas.apex_engine',
+      command:
+        resPct < 100 && !degraded
+          ? scalePlan.wmSizeCommand
+          : `cmd game set --mode ${numericMode} --fps ${game.targetFps} ${game.packageName}`,
+      risk: 'Normal',
       requiresUid2000: true,
-      beforeValue: state.settings.dndActive,
-      afterValue: true,
+      beforeValue: state.settings.wmSizeOverride ?? '1080x2400',
+      afterValue: resPct < 100 && !degraded ? `${scalePlan.widthPx}x${scalePlan.heightPx} @ ${scalePlan.dpi}dpi` : `${game.targetHz}Hz`,
       apply: (s) => ({
         ...s,
         activeGameSession: {
@@ -136,9 +158,25 @@ export function JuegosView() {
           prevAnimationScale: s.settings.animationScale,
           prevDndActive: s.settings.dndActive,
           prevFixedPerformance: s.settings.fixedPerformance,
+          prevWmSizeOverride: s.settings.wmSizeOverride,
+          prevRefreshMode: s.settings.refreshMode,
+          overlayActive: overlayOn,
+          firewallActive: firewallOn,
+          thermalDegraded: degraded,
           startedAtIso: new Date().toISOString(),
         },
-        settings: { ...s.settings, dndActive: true },
+        apexConfig: {
+          ...s.apexConfig,
+          overlayLiveVisible: overlayOn ? true : s.apexConfig.overlayLiveVisible,
+          firewallActive: firewallOn ? true : s.apexConfig.firewallActive,
+        },
+        settings: {
+          ...s.settings,
+          dndActive: true,
+          refreshMode: game.targetHz,
+          wmSizeOverride: resPct < 100 && !degraded ? `${scalePlan.widthPx}x${scalePlan.heightPx}` : s.settings.wmSizeOverride,
+          fixedPerformance: !degraded && game.mode === 'performance',
+        },
       }),
     });
     setHudRunning(true);
@@ -148,21 +186,28 @@ export function JuegosView() {
     const snap = state.activeGameSession;
     if (!snap) return;
     await executePsevj({
-      action: `Auto-reparación post-partida (${snap.gameName})`,
-      moduleId: 'atlas.games',
-      command: 'cmd notification set_dnd off',
+      action: `Rollback Apex post-partida (${snap.gameName})`,
+      moduleId: 'atlas.apex_engine',
+      command: 'wm size reset',
       risk: 'Seguro',
       requiresUid2000: true,
-      beforeValue: state.settings.dndActive,
-      afterValue: snap.prevDndActive,
+      beforeValue: state.settings.wmSizeOverride ?? 'activo',
+      afterValue: 'restaurado',
       apply: (s) => ({
         ...s,
         activeGameSession: null,
+        apexConfig: {
+          ...s.apexConfig,
+          overlayLiveVisible: false,
+          firewallActive: false,
+        },
         settings: {
           ...s.settings,
           animationScale: snap.prevAnimationScale,
           dndActive: snap.prevDndActive,
           fixedPerformance: snap.prevFixedPerformance,
+          wmSizeOverride: snap.prevWmSizeOverride ?? null,
+          refreshMode: snap.prevRefreshMode ?? s.settings.refreshMode,
         },
       }),
     });
@@ -241,12 +286,60 @@ export function JuegosView() {
         </button>
       </div>
 
+      {/* Zero-Touch Master Card */}
+      <section
+        className={`ac-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+          state.apexConfig.zeroTouchEnabled ? 'border-[var(--ac-accent)]' : ''
+        }`}
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+            <h2 className="font-display text-base font-semibold">Automatización Zero-Touch (Accesibilidad)</h2>
+          </div>
+          <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+            Detecta entrada y salida de juegos vía <span className="font-mono-tabular">TYPE_WINDOW_STATE_CHANGED</span> (<span className="font-mono-tabular">canRetrieveWindowContent=false</span>) y ejecuta rollback automático al salir o reiniciar (<span className="font-mono-tabular">BootRecoveryReceiver</span>).
+          </p>
+          <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
+            Estado: {state.apexConfig.zeroTouchEnabled ? 'Activo en vista previa' : 'Inactivo'} · Shizuku UserService: {state.apexConfig.userServiceBound ? 'AIDL conectado' : 'Respaldo Shell UID 2000'}
+          </p>
+        </div>
+        <label className="inline-flex items-center gap-2.5 shrink-0 cursor-pointer">
+          <span className="text-xs font-medium">{state.apexConfig.zeroTouchEnabled ? 'Activado' : 'Desactivado'}</span>
+          <input
+            type="checkbox"
+            checked={state.apexConfig.zeroTouchEnabled}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setState((prev) => ({
+                ...prev,
+                apexConfig: {
+                  ...prev.apexConfig,
+                  zeroTouchEnabled: next,
+                  userServiceBound: next && prev.privilegeMode === 'shizuku',
+                },
+              }));
+              pushToast(
+                next
+                  ? 'Zero-Touch activado (en APK requiere habilitar Servicio de Accesibilidad Atlas Core).'
+                  : 'Automatización Zero-Touch pausada.',
+                next ? 'ok' : 'info',
+              );
+            }}
+            className="h-4 w-4 accent-[var(--ac-accent)]"
+          />
+        </label>
+      </section>
+
       {state.activeGameSession?.active && (
         <div className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]">
           <div className="min-w-0">
-            <p className="text-sm font-semibold">Sesión activa: {state.activeGameSession.gameName}</p>
+            <p className="text-sm font-semibold">
+              Sesión Apex activa: {state.activeGameSession.gameName}
+              {state.activeGameSession.thermalDegraded ? ' · Degradado térmico' : ''}
+            </p>
             <p className="text-xs text-[var(--ac-ink-muted)]">
-              No Molestar activo · Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x).
+              Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x · wm/DND/Sync/HUD/VPN listos para rollback).
             </p>
           </div>
           <button
@@ -255,7 +348,7 @@ export function JuegosView() {
             className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
           >
             <ShieldCheck className="w-4 h-4" />
-            Terminar sesión y auto-reparar
+            Terminar sesión y restaurar Apex
           </button>
         </div>
       )}
@@ -423,10 +516,91 @@ export function JuegosView() {
                 </div>
               </div>
 
-              {/* Game Intervention + gfxinfo + DND */}
+              {/* Perfil Individual Apex Engine (wm size/density proporcional + Hz + HUD + VPN) */}
+              {(() => {
+                const resPct: ResolutionScalePercent = selected.resolutionPercent ?? 100;
+                const scalePreview = calculateProportionalScale(1080, 2400, 420, resPct);
+                return (
+                  <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold">Perfil Individual Apex Engine</p>
+                      <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
+                        {resPct === 100
+                          ? 'Nativa (wm size reset · wm density reset)'
+                          : `${scalePreview.widthPx}×${scalePreview.heightPx} · ${scalePreview.dpi} dpi`}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Resolución proporcional + DPI</p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {([100, 85, 75] as ResolutionScalePercent[]).map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => updateGameApexProfile(selected, { resolutionPercent: pct })}
+                              className={`py-2 text-xs font-mono-tabular rounded-[var(--ac-radius-sm)] border min-h-[38px] ac-focus ${
+                                resPct === pct
+                                  ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] font-semibold'
+                                  : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                              }`}
+                            >
+                              {pct === 100 ? '100% Nativa' : `${pct}%`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Frecuencia objetivo (Hz)</p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(['60', '90', '120'] as RefreshMode[]).map((hz) => (
+                            <button
+                              key={hz}
+                              type="button"
+                              onClick={() => updateGameApexProfile(selected, { targetHz: hz })}
+                              className={`py-2 text-xs font-mono-tabular rounded-[var(--ac-radius-sm)] border min-h-[38px] ac-focus ${
+                                selected.targetHz === hz
+                                  ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] font-semibold'
+                                  : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                              }`}
+                            >
+                              {hz} Hz
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-4 text-xs">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selected.autoOverlay)}
+                          onChange={(e) => updateGameApexProfile(selected, { autoOverlay: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--ac-accent)]"
+                        />
+                        Auto-lanzar HUD flotante
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selected.autoFirewall)}
+                          onChange={(e) => updateGameApexProfile(selected, { autoFirewall: e.target.checked })}
+                          className="h-4 w-4 accent-[var(--ac-accent)]"
+                        />
+                        Auto-activar Firewall VPN (10.0.0.2/32)
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Game Intervention + gfxinfo + Sesión Apex */}
               <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
                 <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Game Intervention (`cmd game set`), frametimes (`dumpsys gfxinfo`) y sesión DND sin root:
+                  Game Intervention (`cmd game set`), frametimes (`dumpsys gfxinfo`) y sesión Apex con rollback:
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -448,7 +622,7 @@ export function JuegosView() {
                     onClick={() => startSessionWithDnd(selected)}
                     className="ac-btn-primary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
                   >
-                    Sesión DND
+                    Iniciar sesión Apex
                   </button>
                 </div>
                 {selected.lastGfxReport && (

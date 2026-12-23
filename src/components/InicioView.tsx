@@ -161,7 +161,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                {t.healthTitle} · Atlas Core v2.9.5 · P-S-E-V-J
+                {t.healthTitle} · Atlas Core v3.0.0 · P-S-E-V-J
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-1 text-balance">
                 {health.score >= 88
@@ -248,10 +248,11 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         <section className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3 border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]">
           <div className="min-w-0">
             <p className="text-sm font-semibold">
-              Sesión de juego activa: {state.activeGameSession.gameName}
+              Sesión Apex activa: {state.activeGameSession.gameName}
+              {state.activeGameSession.thermalDegraded ? ' · Degradado térmico' : ''}
             </p>
             <p className="text-xs text-[var(--ac-ink-muted)]">
-              Auto-reparación restaurará animación {state.activeGameSession.prevAnimationScale}x, DND y rendimiento fijo al terminar.
+              Rollback restaurará animación {state.activeGameSession.prevAnimationScale}x, wm size/density reset, DND, sincronización y cerrará HUD/VPN.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -267,9 +268,9 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               onClick={() => {
                 const snap = state.activeGameSession!;
                 executePsevj({
-                  action: `Auto-reparación post-partida (${snap.gameName})`,
-                  moduleId: 'atlas.games',
-                  command: `settings put global window_animation_scale ${snap.prevAnimationScale}`,
+                  action: `Auto-reparación Apex post-partida (${snap.gameName})`,
+                  moduleId: 'atlas.apex_engine',
+                  command: `wm size reset`,
                   risk: 'Seguro',
                   requiresUid2000: true,
                   beforeValue: state.settings.animationScale,
@@ -277,18 +278,25 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   apply: (s) => ({
                     ...s,
                     activeGameSession: null,
+                    apexConfig: {
+                      ...s.apexConfig,
+                      overlayLiveVisible: false,
+                      firewallActive: false,
+                    },
                     settings: {
                       ...s.settings,
                       animationScale: snap.prevAnimationScale,
                       dndActive: snap.prevDndActive,
                       fixedPerformance: snap.prevFixedPerformance,
+                      wmSizeOverride: snap.prevWmSizeOverride ?? null,
+                      refreshMode: snap.prevRefreshMode ?? s.settings.refreshMode,
                     },
                   }),
                 });
               }}
               className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] ac-focus"
             >
-              Auto-reparar ahora
+              Rollback Apex ahora
             </button>
           </div>
         </section>
@@ -481,6 +489,31 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             </button>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigate('juegos')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border ac-focus ${
+                state.apexConfig.zeroTouchEnabled
+                  ? 'border-[var(--ac-ok)] bg-[var(--ac-accent-soft)] text-[var(--ac-ok)]'
+                  : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              Automatización Zero-Touch: {state.apexConfig.zeroTouchEnabled ? 'Activa' : 'Inactiva'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('herramientas')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border ac-focus ${
+                state.apexConfig.overlayEnabled || state.apexConfig.overlayLiveVisible
+                  ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                  : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              HUD Flotante: {state.apexConfig.overlayEnabled || state.apexConfig.overlayLiveVisible ? 'Listo' : 'Apagado'}
+            </button>
+          </div>
+
           {showAdbGuide && (
             <ol className="p-4 ac-surface-muted space-y-2 text-xs leading-relaxed text-[var(--ac-ink)] list-decimal list-inside">
               <li>Activa Opciones de desarrollador tocando 7 veces en Número de compilación.</li>
@@ -496,13 +529,14 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           <div>
             <h2 className="font-display text-lg font-semibold">Simulador térmico web</h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-relaxed">
-              En el APK lee el sensor real de batería/dispositivo. Normal ≤38 °C · Precaución 39–41 °C (pausa fstrim/IA) · Crítico ≥42 °C (bloquea escrituras).
+              En el APK lee el sensor real de batería/dispositivo. Normal ≤38 °C · Degradar Apex &gt;41 °C · Rollback Apex &gt;44 °C.
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { label: 'Normal', temp: 34 },
                 { label: 'Precaución', temp: 40 },
-                { label: 'Crítico', temp: 43 },
+                { label: 'Degradar', temp: 41.5 },
+                { label: 'Rollback', temp: 44.5 },
               ].map((preset) => (
                 <button
                   key={preset.label}
@@ -514,7 +548,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                     }))
                   }
                   className={`py-2.5 px-2 text-xs font-medium rounded-[var(--ac-radius-sm)] border min-h-[44px] transition-colors ac-focus ${
-                    getThermalZone(state.telemetry.tempC) === getThermalZone(preset.temp)
+                    Math.abs(state.telemetry.tempC - preset.temp) < 0.6
                       ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-ink)]'
                       : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
                   }`}

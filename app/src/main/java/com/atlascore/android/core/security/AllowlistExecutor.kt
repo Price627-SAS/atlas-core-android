@@ -92,6 +92,17 @@ class AllowlistExecutor(
     )
     private val packageNameRegex = Regex("""^[a-zA-Z0-9._]+$""")
     private val coreAnimRuleIds = setOf("wl.anim_window", "wl.anim_transition", "wl.anim_animator")
+    private val protectedSystemPackages = setOf(
+        "android",
+        "com.android.systemui",
+        "com.android.server.telecom",
+        "com.android.phone",
+        "com.android.settings",
+        "com.google.android.marvin.talkback",
+        "moe.shizuku.privileged.api",
+        "com.atlascore.android",
+        "com.atlascore.android.debug"
+    )
 
     fun hasInjectionCharacters(raw: String): Boolean = injectionRegex.containsMatchIn(raw)
 
@@ -302,6 +313,15 @@ class AllowlistExecutor(
             "wl.kill_all_bg", "wl.restart_systemui" -> {
                 if (rest.isEmpty()) true to "" else false to "Este comando no acepta argumentos adicionales."
             }
+            "wl.am_force_stop" -> {
+                when {
+                    !packageNameRegex.matches(rest) || "." !in rest ->
+                        false to "Nombre de paquete inválido para force-stop: \"$rest\"."
+                    rest in protectedSystemPackages ->
+                        false to "Paquete protegido excluido de force-stop: \"$rest\"."
+                    else -> true to ""
+                }
+            }
             "wl.brightness_mode" -> {
                 if (rest in allowedBinaryValues) true to ""
                 else false to "Modo de brillo inválido: \"$rest\" (0=manual, 1=adaptativo)."
@@ -370,8 +390,8 @@ class AllowlistExecutor(
                     val match = Regex("""^(\d{3,4})x(\d{3,4})$""").matchEntire(rest)
                     val w = match?.groupValues?.get(1)?.toIntOrNull()
                     val h = match?.groupValues?.get(2)?.toIntOrNull()
-                    if (w != null && h != null && w in 540..2560 && h in 960..4096) true to ""
-                    else false to "Resolución wm size fuera de rango seguro (540..2560 x 960..4096 o reset): \"$rest\"."
+                    if (w != null && h != null && w in 480..2560 && h in 800..4096) true to ""
+                    else false to "Resolución wm size fuera de rango seguro (480..2560 x 800..4096 o reset): \"$rest\"."
                 }
             }
             "wl.doze_whitelist" -> {
@@ -402,8 +422,8 @@ class AllowlistExecutor(
                     true to ""
                 } else {
                     val dpi = rest.toIntOrNull()
-                    if (dpi != null && dpi in 200..640) true to ""
-                    else false to "DPI fuera de rango seguro (200–640 o reset): \"$rest\"."
+                    if (dpi != null && dpi in 160..640) true to ""
+                    else false to "DPI fuera de rango seguro (160–640 o reset): \"$rest\"."
                 }
             }
             "wl.freeze_pkg", "wl.unfreeze_pkg" -> {

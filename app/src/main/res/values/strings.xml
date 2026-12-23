@@ -4,4 +4,5 @@
     <string name="app_tagline">Tu equipo, en su mejor punto.</string>
     <string name="credits_primary">Desarrollado por John · Price627-SAS</string>
     <string name="credits_secondary">Co-creado con Lilith — arquitectura, IA y diseño.</string>
+    <string name="accessibility_service_description">Detecta únicamente el nombre del paquete en primer plano al abrir o cerrar juegos para aplicar y revertir perfiles de rendimiento sin leer el contenido de tu pantalla.</string>
 </resources>
