@@ -24,6 +24,8 @@ import com.atlascore.android.core.model.AutomationRule
 import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.CustomThemeSpec
 import com.atlascore.android.core.model.DeviceSnapshot
+import com.atlascore.android.core.model.DiagnosticCheckResult
+import com.atlascore.android.core.model.DiagnosticCheckStatus
 import com.atlascore.android.core.model.GameEntry
 import com.atlascore.android.core.model.GameSessionSnapshot
 import com.atlascore.android.core.model.JournalEntry
@@ -147,6 +149,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _antiConflictWarning = MutableStateFlow<String?>(null)
     val antiConflictWarning: StateFlow<String?> = _antiConflictWarning.asStateFlow()
+
+    private val _diagnosticResults = MutableStateFlow<List<DiagnosticCheckResult>>(emptyList())
+    val diagnosticResults: StateFlow<List<DiagnosticCheckResult>> = _diagnosticResults.asStateFlow()
+
+    private val _diagnosticRunning = MutableStateFlow(false)
+    val diagnosticRunning: StateFlow<Boolean> = _diagnosticRunning.asStateFlow()
+
+    private val _systemUiFallbackRecommended = MutableStateFlow(false)
+    val systemUiFallbackRecommended: StateFlow<Boolean> = _systemUiFallbackRecommended.asStateFlow()
 
     init {
         // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
@@ -357,7 +368,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     // --- Theme, custom theme QR ---
 
     fun setTheme(preset: ThemePreset) {
-        viewModelScope.launch { repository.update { it.copy(themePreset = preset) } }
+        viewModelScope.launch {
+            repository.update {
+                // Ensure choosing a light theme actually switches out of dark mode (and dark themes switch into dark mode).
+                // Only Material You keeps the current override (or Auto).
+                val nextOverride = if (preset == ThemePreset.MATERIAL_YOU) it.darkModeOverride else preset.isDark
+                it.copy(themePreset = preset, darkModeOverride = nextOverride)
+            }
+        }
     }
 
     fun setDarkModeOverride(dark: Boolean?) {
@@ -519,19 +537,45 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun applyDnsProfile(profile: DnsProfileSpec, customHostOverride: String = "") {
+    fun applyDnsProfile(
+        profile: DnsProfileSpec,
+        customHostOverride: String = "",
+        confirmDisablePrivateDns: Boolean = false
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
             val modeArg = profile.mode
             val hostArg = customHostOverride.trim().ifBlank { profile.hostname }
+
+            val prevModeRaw = if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(listOf("settings", "get", "global", "private_dns_mode"))
+                    .stdout.trim().takeIf { it.isNotBlank() && it != "null" } ?: "opportunistic"
+            } else {
+                if (EffectVerifier.isCustomPrivateDnsActive(null, snap.privateDnsHost)) "hostname" else "opportunistic"
+            }
+            val prevHostRaw = if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
+                shizukuBridge.executeValidatedCommand(listOf("settings", "get", "global", "private_dns_specifier"))
+                    .stdout.trim().takeIf { it.isNotBlank() && it != "null" } ?: ""
+            } else {
+                snap.privateDnsHost.takeUnless { DiagnosticSanitizer.isSystemDnsLabel(it) }.orEmpty()
+            }
+
+            if (EffectVerifier.shouldConfirmPrivateDnsOverride(prevModeRaw, prevHostRaw, modeArg) && !confirmDisablePrivateDns) {
+                _statusMessage.value = "Protección DNS: tienes un DNS privado activo. Confirma explícitamente si deseas cambiar a «${profile.name}»."
+                return@launch
+            }
+
             executeValidatedFeatureCommand(
                 featureId = "feat.dns_mode",
                 title = "DNS privado → ${profile.name}",
                 moduleId = "atlas.telemetry_touch_storage_suite",
                 argv = listOf("settings", "put", "global", "private_dns_mode", modeArg),
                 risk = RiskLevel.NORMAL,
+                beforeArgv = listOf("settings", "get", "global", "private_dns_mode"),
                 verifyArgv = listOf("settings", "get", "global", "private_dns_mode"),
                 expectedOutput = modeArg,
-                rollbackArgv = listOf("settings", "put", "global", "private_dns_mode", "opportunistic")
+                rollbackArgv = listOf("settings", "put", "global", "private_dns_mode", prevModeRaw)
             )
             if (modeArg == "hostname" && hostArg.isNotBlank()) {
                 executeValidatedFeatureCommand(
@@ -541,7 +585,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     argv = listOf("settings", "put", "global", "private_dns_specifier", hostArg),
                     risk = RiskLevel.NORMAL,
                     verifyArgv = listOf("settings", "get", "global", "private_dns_specifier"),
-                    expectedOutput = hostArg
+                    expectedOutput = hostArg,
+                    rollbackArgv = if (prevHostRaw.isNotBlank()) {
+                        listOf("settings", "put", "global", "private_dns_specifier", prevHostRaw)
+                    } else null
                 )
             }
             repository.update { it.copy(selectedDnsProfileId = profile.id) }
@@ -795,10 +842,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 rollback = {}
             )
             _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
+            _systemUiFallbackRecommended.value = !result.ok
             val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = afterSnap
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
-            _statusMessage.value = result.message
+            _statusMessage.value = if (!result.ok) {
+                "SystemUI bloqueado por OEM / Requiere root. Usa «Contraer cortina», «Accesibilidad» o «Pantalla» debajo."
+            } else {
+                result.message
+            }
         }
     }
 
@@ -834,35 +886,33 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyAppStandbyBucket(packageName: String, bucket: String) {
-        executeValidatedFeatureCommand(
-            featureId = "feat.bucket_$packageName",
-            title = "Standby $packageName → $bucket",
-            moduleId = "atlas.doze_wakelock_control",
-            argv = listOf("am", "set-standby-bucket", packageName, bucket),
-            risk = RiskLevel.NORMAL,
-            beforeArgv = listOf("am", "get-standby-bucket", packageName),
-            verifyArgv = listOf("am", "get-standby-bucket", packageName),
-            customVerify = {
-                val r = runBlocking(Dispatchers.IO) {
-                    shizukuBridge.executeValidatedCommand(listOf("am", "get-standby-bucket", packageName))
-                }
-                val code = r.stdout.trim()
-                val expectedCodes = when (bucket) {
-                    "active" -> setOf("10", "active")
-                    "working_set" -> setOf("20", "working_set")
-                    "frequent" -> setOf("30", "frequent")
-                    "rare" -> setOf("40", "rare")
-                    "restricted" -> setOf("45", "restricted")
-                    else -> setOf(bucket)
-                }
-                if (r.exitCode == 0 && code.lowercase(Locale.ROOT) in expectedCodes) {
-                    StepOutcome(true, "bucket verificado=$code")
-                } else {
-                    StepOutcome(false, "bucket leído=\"$code\" (esperado $bucket)")
-                }
-            },
-            rollbackArgv = listOf("am", "set-standby-bucket", packageName, "active")
-        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val beforeRaw = if (sz.binderAlive && sz.permissionGranted) {
+                shizukuBridge.executeValidatedCommand(listOf("am", "get-standby-bucket", packageName)).stdout.trim()
+            } else "solo lectura"
+            executeValidatedFeatureCommand(
+                featureId = "feat.bucket_$packageName",
+                title = "Ahorro en segundo plano ($packageName → $bucket)",
+                moduleId = "atlas.doze_wakelock_control",
+                argv = listOf("am", "set-standby-bucket", packageName, bucket),
+                risk = RiskLevel.NORMAL,
+                beforeArgv = listOf("am", "get-standby-bucket", packageName),
+                verifyArgv = listOf("am", "get-standby-bucket", packageName),
+                customVerify = {
+                    val r = runBlocking(Dispatchers.IO) {
+                        shizukuBridge.executeValidatedCommand(listOf("am", "get-standby-bucket", packageName))
+                    }
+                    EffectVerifier.verifyStandbyBucket(
+                        expectedBucket = bucket,
+                        beforeRaw = beforeRaw,
+                        afterRaw = r.stdout,
+                        exitCode = r.exitCode
+                    )
+                },
+                rollbackArgv = listOf("am", "set-standby-bucket", packageName, "active")
+            )
+        }
     }
 
     fun applyAppBgRestriction(packageName: String, allow: Boolean) {
@@ -1279,16 +1329,17 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _statusMessage.value = "Paquete no instalado: ${game.name}. No se envió a Game Intervention."
                 return@launch
             }
+            val numericMode = EffectVerifier.normalizeGameModeNumeric(game.mode) ?: "2"
             val argv = listOf(
                 "cmd", "game", "set",
-                "--mode", game.mode,
+                "--mode", numericMode,
                 "--fps", targetFps.toString(),
                 "--downscale", downscale,
                 game.packageName
             )
             executeValidatedFeatureCommand(
                 featureId = "feat.game_set_${game.packageName}",
-                title = "Game Intervention ${game.name} (${targetFps} FPS · ${downscale}x)",
+                title = "Game Intervention ${game.name} (modo $numericMode · ${targetFps} FPS · ${downscale}x)",
                 moduleId = "atlas.game_manager",
                 argv = argv,
                 risk = RiskLevel.NORMAL,
@@ -1474,14 +1525,50 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runBgDexoptJob() {
-        executeValidatedFeatureCommand(
-            featureId = "feat.bg_dexopt",
-            title = "Optimización ART global (bg-dexopt-job)",
-            moduleId = "atlas.telemetry_touch_storage_suite",
-            argv = listOf("cmd", "package", "bg-dexopt-job"),
-            risk = RiskLevel.AVANZADO,
-            requiresFstrimGuards = true
-        )
+        viewModelScope.launch(Dispatchers.IO) {
+            recordRecent("feat.bg_dexopt")
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            if (snap.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) {
+                _statusMessage.value = "Optimización ART global requiere Shizuku UID 2000."
+                return@launch
+            }
+            if (snap.tempCelsius > 38f || (snap.batteryPct < 30 && !snap.charging)) {
+                _statusMessage.value = "Guarda térmica: ART bg-dexopt requiere temp ≤38 °C y batería ≥30% o cargando."
+                return@launch
+            }
+            _statusMessage.value = "Ejecutando optimización ART (puede tardar hasta 90 s según el equipo)…"
+            val res = shizukuBridge.executeValidatedCommand(
+                argv = listOf("cmd", "package", "bg-dexopt-job"),
+                timeoutSeconds = 90L
+            )
+            val detail = when {
+                res.timedOut -> "Tardó más de 90 s y pudo seguir en segundo plano por Android. Deja el teléfono en reposo y cargando; no es un fallo grave."
+                res.exitCode == 0 -> "Optimización ART global finalizada correctamente."
+                else -> "Resultado OEM/ART: ${res.summary}"
+            }
+            val entry = JournalEntry(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                timestampIso = Instant.now().toString(),
+                action = "Optimización ART global (bg-dexopt-job, timeout 90 s)",
+                moduleId = "atlas.telemetry_touch_storage_suite",
+                command = "cmd package bg-dexopt-job",
+                risk = RiskLevel.AVANZADO,
+                status = if (res.exitCode == 0) JournalStatus.OK else JournalStatus.FAILED_VERIFICATION,
+                reversible = false,
+                keyPath = "feat.bg_dexopt",
+                beforeValue = "pendiente",
+                afterValue = if (res.timedOut) "en segundo plano (90s)" else "exit=${res.exitCode}",
+                diagnosticDetail = detail,
+                steps = emptyList(),
+                prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                hash = ""
+            )
+            _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            _statusMessage.value = detail
+        }
     }
 
     fun applyWmSize(target: String) {
@@ -1782,5 +1869,263 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             syncActiveProfileWithRealScale(after.windowAnimationScale)
             _statusMessage.value = "Deshacer todo completado (${pending.size} entradas revertidas)."
         }
+    }
+
+    /**
+     * Clears ONLY journal entry records.
+     * NEVER deletes snapshot history, user settings, profiles, Android Keystore keys, or active game session.
+     */
+    fun clearJournalOnly() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = journalStore.clearEntriesOnly()
+            if (ok) {
+                _journal.value = emptyList()
+                _statusMessage.value = "Diario limpiado (solo registros). Snapshots, ajustes, claves y sesión activa intactos."
+            } else {
+                _statusMessage.value = "No se pudo limpiar el archivo del diario."
+            }
+        }
+    }
+
+    fun exportJournalRedacted(): String {
+        val snap = _snapshot.value
+        val raw = buildString {
+            appendLine("Atlas Core ${BuildConfig.VERSION_NAME} — Exportación redactada del Diario")
+            appendLine("Fecha: ${Instant.now()}")
+            appendLine("Entradas: ${_journal.value.size}")
+            appendLine("--------------------------------------------------")
+            _journal.value.forEach { e ->
+                appendLine("#${e.seq} [${e.status.name}] ${e.timestampIso} · ${e.action}")
+                appendLine("  cmd: ${e.command}")
+                appendLine("  antes=${e.beforeValue ?: "-"} -> después=${e.afterValue ?: "-"}")
+                if (e.diagnosticDetail.isNotBlank()) appendLine("  detalle: ${e.diagnosticDetail}")
+                appendLine("  sha256: ${e.hash.take(24)}…")
+            }
+        }
+        return DiagnosticSanitizer.redact(raw, snap.privateDnsHost)
+    }
+
+    /**
+     * Safe, read-only / non-destructive diagnostic suite (v2.9.1).
+     * NEVER alters user DNS or active profile, and NEVER runs Risk actions without confirmation.
+     */
+    fun runSafeDiagnosticSuite() {
+        if (_diagnosticRunning.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _diagnosticRunning.value = true
+            val now = Instant.now().toString()
+            val results = mutableListOf<DiagnosticCheckResult>()
+
+            val sz = shizukuBridge.queryStatus()
+            _shizukuStatus.value = sz
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            val hasUid2000 = sz.binderAlive && sz.permissionGranted
+
+            results += DiagnosticCheckResult(
+                id = "diag.shizuku",
+                label = "Conexión con Shizuku",
+                plainDescription = "Comprueba si Atlas Core puede aplicar ajustes reales sin root.",
+                beforeValue = if (sz.binderAlive) "Servicio activo" else "Detenido",
+                afterValue = if (hasUid2000) "Autorizado (UID ${sz.uid})" else "Solo lectura",
+                status = if (hasUid2000) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.READ_ONLY,
+                detail = if (hasUid2000) "Shizuku API v${sz.shizukuVersion} listo." else "Sin autorización UID 2000; se ejecutarán solo lecturas seguras.",
+                timestampIso = now
+            )
+
+            results += DiagnosticCheckResult(
+                id = "diag.wss",
+                label = "Permiso ajustes seguros (WSS)",
+                plainDescription = "Sirve de respaldo si Shizuku se detiene.",
+                beforeValue = if (snap.hasWriteSecureSettings) "Concedido" else "Pendiente",
+                afterValue = if (snap.hasWriteSecureSettings) "Concedido" else "Pendiente",
+                status = if (snap.hasWriteSecureSettings) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.WARN,
+                detail = if (snap.hasWriteSecureSettings) "WRITE_SECURE_SETTINGS activo." else "Opcional: puedes concederlo en Sistema con 1 toque vía Shizuku.",
+                timestampIso = now
+            )
+
+            results += DiagnosticCheckResult(
+                id = "diag.thermal",
+                label = "Temperatura y batería",
+                plainDescription = "Verifica que el equipo esté en zona segura para mantenimiento.",
+                beforeValue = "${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C · ${snap.batteryPct}%",
+                afterValue = snap.thermalStatusLabel,
+                status = when {
+                    snap.tempCelsius >= 42f -> DiagnosticCheckStatus.FAIL
+                    snap.tempCelsius > 38f -> DiagnosticCheckStatus.WARN
+                    else -> DiagnosticCheckStatus.OK
+                },
+                detail = if (snap.tempCelsius <= 38f) "Zona térmica normal (≤38 °C)." else "Temperatura elevada: tareas pesadas (TRIM/ART) pausadas por seguridad.",
+                timestampIso = now
+            )
+
+            results += DiagnosticCheckResult(
+                id = "diag.anim",
+                label = "Velocidad de animaciones (3 claves)",
+                plainDescription = "Lee las tres escalas sin cambiar tu perfil activo.",
+                beforeValue = "w=${snap.windowAnimationScale} · t=${snap.transitionAnimationScale} · a=${snap.animatorDurationScale}",
+                afterValue = "Sin cambios (perfil ${persistedState.value.activeProfileId})",
+                status = if (kotlin.math.abs(snap.windowAnimationScale - snap.transitionAnimationScale) < 0.02f) {
+                    DiagnosticCheckStatus.OK
+                } else {
+                    DiagnosticCheckStatus.WARN
+                },
+                detail = if (kotlin.math.abs(snap.windowAnimationScale - snap.transitionAnimationScale) < 0.02f) {
+                    "Las tres claves coinciden."
+                } else {
+                    "Hay una pequeña diferencia entre escalas; usa Todo listo si deseas alinearlas."
+                },
+                timestampIso = now
+            )
+
+            val supportedHz = if (snap.supportedRefreshRatesHz.isNotEmpty()) snap.supportedRefreshRatesHz.joinToString("/") + " Hz" else "no expuestos"
+            results += DiagnosticCheckResult(
+                id = "diag.hz",
+                label = "Fluidez de pantalla (Hz)",
+                plainDescription = "Revisa la tasa actual y los modos que anuncia el panel.",
+                beforeValue = "${String.format(Locale.US, "%.1f", snap.refreshRateHz)} Hz",
+                afterValue = "Modos: $supportedHz",
+                status = DiagnosticCheckStatus.OK,
+                detail = "Si tu pantalla usa Hz dinámico (LTPO/OEM), el sistema varía la tasa según el contenido aunque fijes peak_refresh_rate.",
+                timestampIso = now
+            )
+
+            val dnsMasked = DiagnosticSanitizer.maskPrivateDnsHost(snap.privateDnsHost)
+            val hasPrivateDns = EffectVerifier.isCustomPrivateDnsActive(null, snap.privateDnsHost)
+            results += DiagnosticCheckResult(
+                id = "diag.dns",
+                label = "DNS privado (protegido)",
+                plainDescription = "Solo lectura: nunca cambia ni desactiva tu DNS privado.",
+                beforeValue = dnsMasked,
+                afterValue = "Sin cambios",
+                status = DiagnosticCheckStatus.OK,
+                detail = if (hasPrivateDns) {
+                    "DNS privado detectado y protegido (se redacta en reportes y no se vuelve automático sin confirmación)."
+                } else {
+                    "Usando modo automático/estándar del operador."
+                },
+                timestampIso = now
+            )
+
+            results += DiagnosticCheckResult(
+                id = "diag.blur",
+                label = "Desenfoque de ventanas (Blur)",
+                plainDescription = "Comprueba si el sistema informa estado real del desenfoque.",
+                beforeValue = snap.crossWindowBlurEnabled?.let { if (it) "Activo" else "Desactivado" } ?: "No expuesto",
+                afterValue = "Sin cambios",
+                status = if (snap.crossWindowBlurEnabled != null) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.READ_ONLY,
+                detail = if (snap.crossWindowBlurEnabled != null) {
+                    "Compositor expone isCrossWindowBlurEnabled."
+                } else {
+                    "Android <12 u OEM no expone estado real del blur (puede requerir root si el ajuste no surte efecto)."
+                },
+                timestampIso = now
+            )
+
+            if (hasUid2000) {
+                val freezerOut = shizukuBridge.executeValidatedCommand(listOf("settings", "get", "global", "cached_apps_freezer"))
+                results += DiagnosticCheckResult(
+                    id = "diag.freezer",
+                    label = "Congelador de apps en caché",
+                    plainDescription = "Lectura real de cached_apps_freezer.",
+                    beforeValue = freezerOut.stdout.trim().ifBlank { "no expuesto" },
+                    afterValue = "Sin cambios",
+                    status = if (freezerOut.exitCode == 0) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.WARN,
+                    detail = if (freezerOut.exitCode == 0) "Legible vía Shizuku." else freezerOut.summary,
+                    timestampIso = now
+                )
+
+                val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
+                results += DiagnosticCheckResult(
+                    id = "diag.wm_size",
+                    label = "Resolución de pantalla (wm size)",
+                    plainDescription = "Confirma resolución física o temporal sin modificarla.",
+                    beforeValue = EffectVerifier.parseWmSizeSummary(wmOut.stdout),
+                    afterValue = "Sin cambios",
+                    status = if (wmOut.exitCode == 0) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.WARN,
+                    detail = if (wmOut.exitCode == 0) "Lectura correcta." else wmOut.summary,
+                    timestampIso = now
+                )
+
+                val gameOut = shizukuBridge.executeValidatedCommand(listOf("dumpsys", "game"))
+                results += DiagnosticCheckResult(
+                    id = "diag.game_manager",
+                    label = "GameManager (modo numérico 1/2/3)",
+                    plainDescription = "Verifica que el servicio de juegos responda.",
+                    beforeValue = if (gameOut.exitCode == 0) "Disponible" else "Error",
+                    afterValue = "Normalizador activo (1/2/3)",
+                    status = if (gameOut.exitCode == 0) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.WARN,
+                    detail = "cmd game set envía --mode numérico (2=rendimiento) para evitar NumberFormatException.",
+                    timestampIso = now
+                )
+
+                val selfBucket = shizukuBridge.executeValidatedCommand(listOf("am", "get-standby-bucket", getApplication<Application>().packageName))
+                results += DiagnosticCheckResult(
+                    id = "diag.standby",
+                    label = "Lectura de ahorro en segundo plano (Standby)",
+                    plainDescription = "Confirma que Android permita consultar el bucket real antes y después.",
+                    beforeValue = selfBucket.stdout.trim().ifBlank { "sin respuesta" },
+                    afterValue = "Sin cambios",
+                    status = if (selfBucket.exitCode == 0) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.WARN,
+                    detail = if (selfBucket.exitCode == 0) "Lectura antes/después disponible en Auditoría." else selfBucket.summary,
+                    timestampIso = now
+                )
+            } else {
+                results += DiagnosticCheckResult(
+                    id = "diag.uid2000_bundle",
+                    label = "Pruebas avanzadas (Freezer / wm size / GameManager / Standby)",
+                    plainDescription = "Requieren autorización Shizuku UID 2000.",
+                    beforeValue = "Sin Shizuku",
+                    afterValue = "Omitidas",
+                    status = DiagnosticCheckStatus.READ_ONLY,
+                    detail = "No se ejecutó ningún comando ni se modificó tu equipo.",
+                    timestampIso = now
+                )
+            }
+
+            results += DiagnosticCheckResult(
+                id = "diag.risk_guard",
+                label = "Acciones de Riesgo / Avanzadas",
+                plainDescription = "SystemUI (pkill), TRIM, ART y Lista Negra.",
+                beforeValue = "Protegidas",
+                afterValue = "Omitidas sin confirmar",
+                status = DiagnosticCheckStatus.SKIPPED_RISK,
+                detail = "El diagnóstico seguro nunca ejecuta acciones de Riesgo ni cambia tu DNS o perfil sin tu confirmación.",
+                risk = RiskLevel.RIESGO,
+                timestampIso = now
+            )
+
+            val chain = Sha256ChainVerifier.verify(_journal.value)
+            results += DiagnosticCheckResult(
+                id = "diag.journal",
+                label = "Integridad del Diario cifrado",
+                plainDescription = "Verifica la cadena SHA-256 de las entradas guardadas.",
+                beforeValue = "${_journal.value.size} entradas",
+                afterValue = if (chain.valid) "Íntegro" else "Revisar",
+                status = if (chain.valid) DiagnosticCheckStatus.OK else DiagnosticCheckStatus.FAIL,
+                detail = if (chain.valid) "Cadena SHA-256 verificada (${chain.checked} registros)." else "Discrepancia en ${chain.brokenAtId}.",
+                timestampIso = now
+            )
+
+            _diagnosticResults.value = results
+            _diagnosticRunning.value = false
+            val okCount = results.count { it.status == DiagnosticCheckStatus.OK }
+            _statusMessage.value = "Diagnóstico completado: $okCount/${results.size} OK (DNS y perfil sin cambios)."
+        }
+    }
+
+    fun exportDiagnosticSuiteReport(): String {
+        val snap = _snapshot.value
+        val results = _diagnosticResults.value
+        val raw = buildString {
+            appendLine(buildRedactedDiagnostics())
+            appendLine("=== Prueba / Diagnóstico seguro (${results.size} comprobaciones) ===")
+            results.forEach { r ->
+                appendLine("[${r.status.label}] ${r.label}")
+                appendLine("  antes=${r.beforeValue} | después=${r.afterValue}")
+                appendLine("  causa/detalle=${r.detail}")
+            }
+        }
+        return DiagnosticSanitizer.redact(raw, snap.privateDnsHost)
     }
 }

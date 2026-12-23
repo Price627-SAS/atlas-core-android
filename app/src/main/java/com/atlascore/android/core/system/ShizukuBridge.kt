@@ -117,9 +117,10 @@ class ShizukuBridge {
     fun recommendedTimeoutSeconds(argv: List<String>, defaultSeconds: Long = 15L): Long {
         val joined = argv.joinToString(" ")
         return when {
-            joined.startsWith("cmd package compile") || joined.startsWith("/system/bin/cmd package compile") -> 45L
-            joined.startsWith("sm fstrim") || joined.startsWith("/system/bin/sm fstrim") -> 35L
-            joined.startsWith("dumpsys") || joined.startsWith("/system/bin/dumpsys") -> 20L
+            joined.startsWith("cmd package bg-dexopt-job") || joined.startsWith("/system/bin/cmd package bg-dexopt-job") -> 90L
+            joined.startsWith("cmd package compile") || joined.startsWith("/system/bin/cmd package compile") -> 60L
+            joined.startsWith("sm fstrim") || joined.startsWith("/system/bin/sm fstrim") -> 45L
+            joined.startsWith("dumpsys") || joined.startsWith("/system/bin/dumpsys") -> 25L
             else -> defaultSeconds
         }
     }

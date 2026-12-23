@@ -56,6 +56,7 @@ interface AtlasContextValue {
   runTodoListo: () => Promise<{ touched: number; message: string }>;
   applyProfile: (profileId: string) => Promise<void>;
   exitActiveProfile: () => Promise<void>;
+  clearJournalOnly: () => void;
   resetState: () => void;
   toasts: ToastMessage[];
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
@@ -762,11 +763,19 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     });
   }, [executePsevj]);
 
+  const clearJournalOnly = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      journal: [],
+    }));
+    pushToast('Diario limpiado (solo registros). Snapshots, ajustes, claves y sesión activa intactos.', 'ok');
+  }, [pushToast]);
+
   const resetState = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Carbon v2.9.0).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Carbon v2.9.1).', 'info');
   }, [pushToast]);
 
   return (
@@ -780,6 +789,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         runTodoListo,
         applyProfile,
         exitActiveProfile,
+        clearJournalOnly,
         resetState,
         toasts,
         pushToast,

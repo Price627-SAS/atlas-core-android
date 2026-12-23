@@ -333,6 +333,7 @@ class AllowlistExecutor(
                 val allowedFlags = setOf("--mode", "--fps", "--downscale")
                 var idx = 0
                 var flagsValid = validPkg
+                var modeRejectReason = ""
                 while (idx < parts.size - 1 && flagsValid) {
                     val flag = parts[idx]
                     val value = parts.getOrNull(idx + 1)
@@ -340,7 +341,13 @@ class AllowlistExecutor(
                         flagsValid = false
                     } else {
                         flagsValid = when (flag) {
-                            "--mode" -> value in allowedGameModes
+                            "--mode" -> {
+                                val ok = value in setOf("1", "2", "3")
+                                if (!ok) {
+                                    modeRejectReason = " (Android exige --mode numérico: 1=estándar, 2=rendimiento, 3=batería; evita \"$value\")"
+                                }
+                                ok
+                            }
                             "--fps" -> value in setOf("0", "30", "45", "60", "90", "120")
                             "--downscale" -> value in setOf("0.5", "0.65", "0.75", "0.85", "0.9", "1.0", "disable")
                             else -> false
@@ -349,7 +356,7 @@ class AllowlistExecutor(
                     idx += 2
                 }
                 if (flagsValid && idx == parts.size - 1) true to ""
-                else false to "Parámetros cmd game set inválidos: \"$rest\"."
+                else false to "Parámetros de ajuste de juego inválidos: \"$rest\".$modeRejectReason"
             }
             "wl.dumpsys_gfxinfo" -> {
                 val parts = rest.split(whitespaceRegex)

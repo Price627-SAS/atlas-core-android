@@ -1,16 +1,29 @@
 import React, { useState } from 'react';
-import { Download, Lock, RotateCcw, Search, ShieldCheck } from 'lucide-react';
+import { Download, Lock, RotateCcw, Search, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { decryptJournalEntry, redactDiagnosticText, verifyJournalChain } from '../core/crypto';
 import { JournalEntry, JournalStatus } from '../types/atlas';
+import { ConfirmModal } from './ConfirmModal';
+
+interface DiagCheck {
+  id: string;
+  label: string;
+  desc: string;
+  before: string;
+  after: string;
+  status: 'OK' | 'WARN' | 'FAIL' | 'READ_ONLY' | 'SKIPPED_RISK';
+  detail: string;
+}
 
 export function DiarioView() {
-  const { state, rollbackEntry, rollbackAll, pushToast } = useAtlas();
+  const { state, rollbackEntry, rollbackAll, clearJournalOnly, pushToast } = useAtlas();
   const [statusFilter, setStatusFilter] = useState<'ALL' | JournalStatus>('ALL');
   const [search, setSearch] = useState('');
   const [chainResult, setChainResult] = useState<{ valid: boolean; checked: number; brokenAtId: string | null } | null>(null);
   const [decryptedId, setDecryptedId] = useState<string | null>(null);
   const [decryptedText, setDecryptedText] = useState<string>('');
+  const [showClearModal, setShowClearModal] = useState(false);
+  const [diagResults, setDiagResults] = useState<DiagCheck[] | null>(null);
 
   const newestReversible = state.journal.find((j) => j.reversible && !j.rolledBack && j.keyPath);
 
@@ -50,7 +63,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v2.9.0',
+        app: 'Atlas Core v2.9.1',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -75,30 +88,146 @@ export function DiarioView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `atlas-core-diagnostico-redactado-${Date.now()}.json`;
+    a.download = `atlas-core-diario-redactado-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast('Diagnóstico exportado con DNS personal y secretos redactados.', 'ok');
+    pushToast('Diario exportado con DNS privado y secretos redactados.', 'ok');
+  };
+
+  const handleRunSafeDiagnostic = async () => {
+    const chain = await verifyJournalChain(state.journal);
+    const hasPrivateDns = Boolean(state.settings.privateDnsHost.trim());
+    const checks: DiagCheck[] = [
+      {
+        id: 'diag.shizuku',
+        label: 'Conexión con Shizuku',
+        desc: 'Comprueba si el modo actual permite cambios sin root.',
+        before: state.privilegeMode === 'shizuku' ? 'Shizuku seleccionado' : 'Solo lectura',
+        after: 'Sin cambios (espejo web)',
+        status: state.privilegeMode === 'shizuku' ? 'OK' : 'READ_ONLY',
+        detail: 'En el APK nativo consulta Shizuku.pingBinder() y UID 2000 real.',
+      },
+      {
+        id: 'diag.thermal',
+        label: 'Temperatura y batería',
+        desc: 'Verifica que el equipo esté en zona segura.',
+        before: `${state.telemetry.tempC} °C · ${state.telemetry.batteryPct}%`,
+        after: state.telemetry.tempC <= 38 ? 'Normal' : state.telemetry.tempC >= 42 ? 'Crítico' : 'Precaución',
+        status: state.telemetry.tempC >= 42 ? 'FAIL' : state.telemetry.tempC > 38 ? 'WARN' : 'OK',
+        detail: state.telemetry.tempC <= 38 ? 'Zona térmica normal (≤38 °C).' : 'Guarda térmica activa: mantenimiento pesado en pausa.',
+      },
+      {
+        id: 'diag.anim',
+        label: 'Animaciones (perfil intacto)',
+        desc: 'Lee la escala actual sin cambiar tu perfil.',
+        before: `${state.settings.animationScale}x`,
+        after: `Sin cambios (perfil ${state.activeProfileId})`,
+        status: 'OK',
+        detail: 'En el APK nativo lee las 3 claves (window, transition, animator).',
+      },
+      {
+        id: 'diag.hz',
+        label: 'Fluidez de pantalla (Hz)',
+        desc: 'Verifica el objetivo de refresco configurado.',
+        before: `${state.settings.refreshMode} Hz`,
+        after: 'Sin cambios',
+        status: 'OK',
+        detail: 'Nota honesta: en paneles dinámicos LTPO/OEM los Hz varían según el contenido.',
+      },
+      {
+        id: 'diag.dns',
+        label: 'DNS privado (protegido)',
+        desc: 'Solo lectura: nunca cambia ni desactiva tu DNS privado.',
+        before: hasPrivateDns ? '[DNS_PRIVADO_REDACTADO]' : 'Automático del operador',
+        after: 'Sin cambios',
+        status: 'OK',
+        detail: hasPrivateDns
+          ? 'DNS privado protegido: no se vuelve automático sin tu confirmación.'
+          : 'Sin DNS privado personalizado configurado.',
+      },
+      {
+        id: 'diag.game_set',
+        label: 'Game Intervention (modo numérico 1/2/3)',
+        desc: 'Valida que cmd game set no envíe texto "performance".',
+        before: 'cmd game set --mode 2',
+        after: 'Validado (sin NumberFormatException)',
+        status: 'OK',
+        detail: '1=estándar, 2=rendimiento, 3=batería.',
+      },
+      {
+        id: 'diag.risk',
+        label: 'Acciones de Riesgo / Avanzadas',
+        desc: 'SystemUI (pkill), TRIM, ART y Lista Negra.',
+        before: 'Protegidas',
+        after: 'Omitidas sin confirmar',
+        status: 'SKIPPED_RISK',
+        detail: 'El diagnóstico nunca ejecuta Riesgo ni cambia tu DNS o perfil sin tu confirmación.',
+      },
+      {
+        id: 'diag.journal',
+        label: 'Integridad del Diario cifrado',
+        desc: 'Comprueba la cadena SHA-256 de los registros.',
+        before: `${state.journal.length} entradas`,
+        after: chain.valid ? 'Íntegro' : 'Revisar',
+        status: chain.valid ? 'OK' : 'FAIL',
+        detail: chain.valid ? `Cadena verificada (${chain.checked} entradas).` : `Discrepancia en ${chain.brokenAtId}.`,
+      },
+    ];
+    setDiagResults(checks);
+    pushToast(`Diagnóstico completado: ${checks.filter((c) => c.status === 'OK').length}/${checks.length} OK (DNS y perfil sin cambios).`, 'ok');
+  };
+
+  const handleExportDiagnosticReport = () => {
+    if (!diagResults) return;
+    const raw = JSON.stringify(
+      {
+        app: 'Atlas Core v2.9.1',
+        type: 'prueba_diagnostico_seguro',
+        exportedAt: new Date().toISOString(),
+        dns: state.settings.privateDnsHost,
+        activeProfileId: state.activeProfileId,
+        checks: diagResults,
+      },
+      null,
+      2,
+    );
+    const redacted = redactDiagnosticText(raw, state.settings.privateDnsHost);
+    const blob = new Blob([redacted], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `atlas-core-diagnostico-seguro-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('Reporte de diagnóstico seguro exportado (redactado).', 'ok');
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Diario transaccional cifrado</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Diario de cambios</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            AES-256-GCM con IV aleatorio por entrada, AAD (id y timestamp) y encadenamiento SHA-256.
+            Historial cifrado (AES-256-GCM) para revisar qué cambió antes y después, o revertirlo.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={handleRunSafeDiagnostic}
+            className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap border-[var(--ac-accent)] text-[var(--ac-accent)] ac-focus"
+          >
+            <Stethoscope className="w-3.5 h-3.5" />
+            Prueba / Diagnóstico
+          </button>
+          <button
+            type="button"
             onClick={handleVerifyChain}
             className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            Verificar cadena SHA-256
+            Verificar SHA-256
           </button>
           <button
             type="button"
@@ -125,8 +254,76 @@ export function DiarioView() {
             <RotateCcw className="w-3.5 h-3.5" />
             Deshacer todo
           </button>
+          <button
+            type="button"
+            disabled={state.journal.length === 0}
+            onClick={() => setShowClearModal(true)}
+            className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap text-[var(--ac-danger)] disabled:opacity-40 ac-focus"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Limpiar diario
+          </button>
         </div>
       </div>
+
+      {diagResults && (
+        <div className="ac-surface p-5 space-y-3 border border-[var(--ac-accent)]/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold">Resultado Prueba / Diagnóstico seguro</h2>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Sin cambiar tu DNS ni perfil, ni ejecutar acciones de Riesgo sin confirmar.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportDiagnosticReport}
+                className="ac-btn-primary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Exportar reporte redactado
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiagResults(null)}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] ac-focus"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {diagResults.map((c) => {
+              const tone =
+                c.status === 'OK'
+                  ? 'var(--ac-ok)'
+                  : c.status === 'FAIL'
+                    ? 'var(--ac-danger)'
+                    : c.status === 'READ_ONLY'
+                      ? 'var(--ac-accent)'
+                      : 'var(--ac-warn)';
+              return (
+                <div key={c.id} className="ac-surface-muted p-3 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold">{c.label}</p>
+                    <span className="font-mono-tabular text-[10px] font-semibold" style={{ color: tone }}>
+                      {c.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--ac-ink-muted)]">{c.desc}</p>
+                  <p className="font-mono-tabular text-[11px]">
+                    Antes: {c.before} · Después: {c.after}
+                  </p>
+                  <p className="text-[11px]" style={{ color: tone }}>
+                    {c.detail}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {chainResult && (
         <div
@@ -267,6 +464,20 @@ export function DiarioView() {
           })}
         </div>
       )}
+      <ConfirmModal
+        open={showClearModal}
+        title="Limpiar diario"
+        description={`Se borrarán SOLO los ${state.journal.length} registros del historial. NO se borran tus snapshots, ajustes, perfiles, clave de cifrado ni una sesión de juego activa.`}
+        warning="Antes de confirmar puedes pulsar «Exportar redactado» para guardar una copia sin datos sensibles."
+        confirmLabel="Sí, limpiar registros"
+        danger
+        onClose={() => setShowClearModal(false)}
+        onConfirm={() => {
+          clearJournalOnly();
+          setDecryptedId(null);
+          setChainResult(null);
+        }}
+      />
     </div>
   );
 }

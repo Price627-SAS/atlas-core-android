@@ -456,6 +456,26 @@ data class ParityRow(
     val realPhoneStatus: String
 )
 
+enum class DiagnosticCheckStatus(val label: String) {
+    OK("OK"),
+    WARN("Aviso / OEM"),
+    FAIL("Falló"),
+    READ_ONLY("Solo lectura"),
+    SKIPPED_RISK("Requiere confirmación")
+}
+
+data class DiagnosticCheckResult(
+    val id: String,
+    val label: String,
+    val plainDescription: String,
+    val beforeValue: String,
+    val afterValue: String,
+    val status: DiagnosticCheckStatus,
+    val detail: String,
+    val risk: RiskLevel = RiskLevel.SEGURO,
+    val timestampIso: String = ""
+)
+
 object AtlasDefaults {
     const val GENESIS_HASH = "GENESIS_ATLAS_CORE_V2_9"
 
@@ -568,7 +588,7 @@ object AtlasDefaults {
         AllowlistRule("wl.restart_systemui", "pkill", "-TERM com.android.systemui", "(sin parámetros; confirmación previa)", RiskLevel.AVANZADO, true, "Restablecer cortina y navegación sin reiniciar teléfono."),
         AllowlistRule("wl.standby_bucket", "am", "set-standby-bucket", "active | working_set | frequent | rare | restricted", RiskLevel.NORMAL, true, "Standby bucket reversible para Doze."),
         AllowlistRule("wl.game_mode", "cmd game", "mode", "(standard|performance|battery) <paquete>", RiskLevel.NORMAL, true, "GameManager oficial de Android."),
-        AllowlistRule("wl.game_set", "cmd game", "set", "(--mode ... | --fps ... | --downscale ...) <paquete>", RiskLevel.NORMAL, true, "Game Intervention oficial (FPS / resolución sin root)."),
+        AllowlistRule("wl.game_set", "cmd game", "set", "(--mode 1|2|3 | --fps ... | --downscale ...) <paquete>", RiskLevel.NORMAL, true, "Ajustar FPS y resolución en juegos (Android exige modo numérico: 1=estándar, 2=rendimiento, 3=batería)."),
         AllowlistRule("wl.dumpsys_game", "dumpsys", "game", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real del estado GameManager / game_overlay."),
         AllowlistRule("wl.dumpsys_gfxinfo", "dumpsys", "gfxinfo", "<paquete> framestats", RiskLevel.SEGURO, true, "Lectura real de frametimes y jank por paquete."),
         AllowlistRule("wl.art_compile", "cmd package", "compile -m", "speed-profile <paquete>", RiskLevel.AVANZADO, true, "Optimización ART segura por perfil."),
@@ -734,6 +754,16 @@ object AtlasDefaults {
             rollbackStrategy = "Solo lectura sin modificaciones",
             sha256Hint = "sha256:5b21...e702"
         )
+    )
+
+    val parityMatrixV291 = listOf(
+        ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)", "Diario", "1:1 Exacto", "Real (clearEntriesOnly)", "Pendiente validar"),
+        ParityRow("v2.9.1 Diario y Diagnóstico", "Botón Prueba / Diagnóstico seguro con antes/después, causa exacta y reporte redactado", "Inicio / Diario", "1:1 Exacto", "Real (sin tocar DNS/perfil)", "Pendiente validar"),
+        ParityRow("v2.9.1 Correcciones video", "Game Intervention --mode numérico (1/2/3) evitando NumberFormatException performance", "Juegos", "1:1 Exacto", "Real (Allowlist + VM)", "Pendiente validar"),
+        ParityRow("v2.9.1 Correcciones video", "ART bg-dexopt timeout extendido (90 s) y mensaje honesto si continúa en segundo plano", "Herramientas", "Espejo honesto", "Real (ShizukuBridge)", "Pendiente validar"),
+        ParityRow("v2.9.1 Correcciones video", "Protección DNS privado: nunca cambia a automático sin confirmar y rollback real previo", "Herramientas", "1:1 Exacto", "Real (EffectVerifier)", "Pendiente validar"),
+        ParityRow("v2.9.1 Correcciones video", "Temas claros realmente claros + modo Auto respetando sistema/hora", "Sistema", "1:1 Exacto", "Real (setTheme + Resolver)", "Pendiente validar"),
+        ParityRow("v2.9.1 Correcciones video", "Auditoría Standby con antes/después honesto, Hz LTPO honesto, SystemUI alternativa y listas simples", "Global", "1:1 Exacto", "Real (Compose + VM)", "Pendiente validar")
     )
 
     val parityMatrixV29 = listOf(

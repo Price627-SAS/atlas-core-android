@@ -46,12 +46,12 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       { id: 'nav-wl', title: 'Lista blanca AllowlistExecutor', meta: 'Módulos · Seguridad', section: 'modulos' },
       { id: 'nav-bl', title: 'Lista negra y desbloqueo Riesgo', meta: 'Módulos · Seguridad', section: 'modulos' },
       { id: 'nav-triggers', title: 'Motor de disparadores (histéresis 120 s) y +Doze/-Doze', meta: 'Auditoría', section: 'auditoria' },
-      { id: 'nav-journal', title: 'Diario AES-256-GCM y Deshacer último / todo', meta: 'Diario', section: 'diario' },
+      { id: 'nav-journal', title: 'Diario AES-256-GCM, Limpiar diario y Prueba / Diagnóstico', meta: 'Diario', section: 'diario' },
       { id: 'nav-ai', title: 'Atlas Neural Core local y chat persistente', meta: 'IA', section: 'ia' },
       { id: 'nav-themes', title: '9 temas, Auto tema y QR (atlascore-theme://v1/)', meta: 'Sistema', section: 'sistema' },
       { id: 'nav-wss', title: 'Permisos WRITE_SECURE_SETTINGS y AxManager', meta: 'Sistema · Permisos', section: 'sistema' },
       { id: 'nav-backup', title: 'Respaldo cifrado AES-256-GCM y migración', meta: 'Sistema', section: 'sistema' },
-      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v2.9.0', meta: 'Sistema', section: 'sistema' },
+      { id: 'nav-parity', title: 'Matriz de paridad Web/APK/Teléfono real v2.9.1', meta: 'Sistema', section: 'sistema' },
     ];
     state.modules.forEach((m) =>
       items.push({ id: `m_${m.id}`, title: m.title, meta: `Módulo · ${m.id}`, section: 'modulos' }),

@@ -53,6 +53,16 @@ export function validateAllowlistCommand(
     };
   }
 
+  if (/^cmd game set\b/i.test(clean)) {
+    const modeMatch = clean.match(/--mode\s+(\S+)/i);
+    if (modeMatch && !['1', '2', '3'].includes(modeMatch[1])) {
+      return {
+        allowed: false,
+        reason: `Android exige --mode numérico en cmd game set (1=estándar, 2=rendimiento, 3=batería); evita "${modeMatch[1]}" para prevenir NumberFormatException.`,
+      };
+    }
+  }
+
   return {
     allowed: true,
     reason: `Autorizado por regla ${matched.id} (${matched.risk}).`,

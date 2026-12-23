@@ -100,6 +100,8 @@ import com.atlascore.android.core.model.AiAutonomyLevel
 import com.atlascore.android.core.model.AnimationScale
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.BlacklistEntry
+import com.atlascore.android.core.model.DiagnosticCheckResult
+import com.atlascore.android.core.model.DiagnosticCheckStatus
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.ThemePreset
@@ -107,6 +109,7 @@ import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.system.DnsProfileSpec
+import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.ui.components.AtlasCard
@@ -181,6 +184,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
     var currentTab by remember { mutableStateOf(AtlasTab.INICIO) }
     var showSearch by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showDiagnosticDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMsg by viewModel.statusMessage.collectAsState()
     val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -320,7 +324,14 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 .padding(padding)
         ) {
             when (currentTab) {
-                AtlasTab.INICIO -> InicioScreen(viewModel, onNavigate = { currentTab = it })
+                AtlasTab.INICIO -> InicioScreen(
+                    viewModel,
+                    onNavigate = { currentTab = it },
+                    onOpenDiagnostics = {
+                        showDiagnosticDialog = true
+                        viewModel.runSafeDiagnosticSuite()
+                    }
+                )
                 AtlasTab.OPTIMIZAR -> OptimizarScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
                 AtlasTab.JUEGOS -> JuegosScreen(viewModel, onOpenJournal = { currentTab = AtlasTab.DIARIO })
                 AtlasTab.HERRAMIENTAS -> HerramientasScreen(
@@ -332,7 +343,13 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 AtlasTab.IA -> IaScreen(viewModel)
                 AtlasTab.LISTAS -> ModulosListasScreen(viewModel)
                 AtlasTab.AUDITORIA -> AuditoriaScreen(viewModel)
-                AtlasTab.DIARIO -> DiarioScreen(viewModel)
+                AtlasTab.DIARIO -> DiarioScreen(
+                    viewModel,
+                    onOpenDiagnostics = {
+                        showDiagnosticDialog = true
+                        viewModel.runSafeDiagnosticSuite()
+                    }
+                )
                 AtlasTab.SISTEMA -> SistemaScreen(viewModel)
             }
         }
@@ -415,6 +432,13 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 currentTab = it
                 showSearch = false
             }
+        )
+    }
+
+    if (showDiagnosticDialog) {
+        DiagnosticSuiteDialog(
+            vm = viewModel,
+            onDismiss = { showDiagnosticDialog = false }
         )
     }
 }
@@ -554,7 +578,11 @@ private fun atlasChipColors() = FilterChipDefaults.filterChipColors(
 )
 
 @Composable
-private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
+private fun InicioScreen(
+    vm: AtlasViewModel,
+    onNavigate: (AtlasTab) -> Unit,
+    onOpenDiagnostics: () -> Unit
+) {
     val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
@@ -653,6 +681,14 @@ private fun InicioScreen(vm: AtlasViewModel, onNavigate: (AtlasTab) -> Unit) {
                 }
                 state.lastTodoListoMessage?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                }
+                OutlinedButton(
+                    onClick = onOpenDiagnostics,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Prueba / Diagnóstico seguro (sin cambiar DNS ni perfil)", fontSize = 12.sp, color = ac.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1252,6 +1288,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "games_header") {
@@ -1392,6 +1429,11 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                             OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyGameIntervention(game, 90, "0.85") }) { Text("90 FPS · 0.85x", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.accentSoft, contentColor = ac.accent), onClick = { vm.startGameSession(game) }) { Text("Sesión DND", fontSize = 11.sp, maxLines = 1) }
                         }
+                        Text(
+                            "Game Intervention usa código numérico (1=estándar, 2=rendimiento, 3=batería) para compatibilidad real con Android.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
                     }
                 }
             )
@@ -1714,10 +1756,15 @@ private fun HerramientasScreen(
                         OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyFixedPerformanceMode(true) }) { Text("Perf Fijo", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runTrimCaches() }) { Text("Trim Cachés", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runBgDexoptJob() }) { Text("ART bg-dexopt", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyLowPowerMode(snap.lowPowerEnabled != true) }) { Text("low_power", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runTrimCaches() }) { Text("Limpiar caché", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.runBgDexoptJob() }) { Text("ART (90 s)", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyLowPowerMode(snap.lowPowerEnabled != true) }) { Text("Ahorro sys", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
                     }
+                    Text(
+                        "ART global puede tardar hasta 90 s o continuar en segundo plano por Android (déjalo en reposo cargando).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("720x1600") }) { Text("wm 720p", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                         OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("reset") }) { Text("wm Reset", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
@@ -1803,10 +1850,19 @@ private fun HerramientasScreen(
                         onClick = { confirmSystemUi = true },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Restablecer SystemUI (Requiere root en OEM)", color = ac.ink, maxLines = 1) }
+                    val sysUiFallback by vm.systemUiFallbackRecommended.collectAsState()
+                    if (sysUiFallback) {
+                        Text(
+                            "El sistema rechazó reiniciar SystemUI sin root. Usa estas alternativas seguras:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.warn
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             enabled = canWrite,
                             shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (sysUiFallback) ac.accent else ac.border),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             onClick = { vm.collapseStatusBarShade() },
                             modifier = Modifier.weight(1f)
@@ -1824,6 +1880,11 @@ private fun HerramientasScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("Pantalla", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                     }
+                    Text(
+                        "Nota honesta Hz/LTPO: en pantallas adaptativas el fabricante varía los Hz según la app aunque fijes peak_refresh_rate.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
                 }
 
                 // DNS por situación (10 perfiles) con latencia TCP real
@@ -1939,12 +2000,33 @@ private fun HerramientasScreen(
                 )
             }
             pendingDns?.let { target ->
+                val replacesPrivate = EffectVerifier.shouldConfirmPrivateDnsOverride(
+                    currentModeRaw = null,
+                    currentHostRaw = snap.privateDnsHost,
+                    targetMode = target.mode
+                )
                 AlertDialog(
                     containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
                     onDismissRequest = { pendingDns = null },
-                    title = { Text("Cambiar DNS privado") },
-                    text = { Text("¿Sobrescribir el DNS privado actual por «${target.name}»? Se registrará en el Diario cifrado con opción de restaurar.") },
-                    confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), onClick = { vm.applyDnsProfile(target); pendingDns = null }) { Text("Aplicar DNS") } },
+                    title = { Text(if (replacesPrivate) "Atención: tienes DNS privado activo" else "Cambiar DNS privado") },
+                    text = {
+                        Text(
+                            if (replacesPrivate) {
+                                "Actualmente usas un DNS privado configurado. ¿Seguro que deseas cambiarlo a «${target.name}»? Atlas Core nunca desactiva tu DNS privado automáticamente; se guardará el valor previo para poder revertirlo."
+                            } else {
+                                "¿Aplicar el perfil «${target.name}»? Se guardará tu DNS anterior en el Diario cifrado para poder volver atrás."
+                            }
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = if (replacesPrivate) ac.warn else ac.accent, contentColor = ac.accentInk),
+                            onClick = {
+                                vm.applyDnsProfile(target, confirmDisablePrivateDns = replacesPrivate)
+                                pendingDns = null
+                            }
+                        ) { Text(if (replacesPrivate) "Sí, reemplazar DNS" else "Aplicar DNS") }
+                    },
                     dismissButton = { TextButton(onClick = { pendingDns = null }) { Text("Cancelar", color = ac.inkMuted) } }
                 )
             }
@@ -2167,8 +2249,8 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                     AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = rule.enabled) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("${rule.prefix} ${rule.subcommand}".trim(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                                Text("${rule.risk.label} · ${rule.allowedValues}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                                Text(rule.description, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                Text("${rule.risk.label} · ${rule.prefix} ${rule.subcommand}".trim(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                             }
                             Switch(checked = rule.enabled, colors = atlasSwitchColors(), onCheckedChange = { vm.toggleAllowlistRule(rule.id, it) })
                         }
@@ -2264,8 +2346,8 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
     ) {
         item(key = "audit_header") {
             Spacer(Modifier.height(4.dp))
-            Text("Auditoría real de paquetes (PackageManager)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
-            Text("Mostrando ${pageItems.size} de ${filtered.size} paquetes. Standby, AppOps, Doze whitelist y Congelar separados.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            Text("Apps y permisos reales", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Mostrando ${pageItems.size} de ${filtered.size} apps. Standby = limitar uso en reposo (se verifica antes y después); AppOps = fondo; Doze+ = excepción batería; Congelar = pausar app.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it; visibleCount = 18 },
@@ -2345,10 +2427,15 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
 }
 
 @Composable
-private fun DiarioScreen(vm: AtlasViewModel) {
+private fun DiarioScreen(
+    vm: AtlasViewModel,
+    onOpenDiagnostics: () -> Unit
+) {
     val ac = LocalAtlasColors.current
+    val context = LocalContext.current
     val entries by vm.journal.collectAsState()
     var decryptedPreview by remember { mutableStateOf<String?>(null) }
+    var showClearDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier
@@ -2363,12 +2450,30 @@ private fun DiarioScreen(vm: AtlasViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Diario Keystore AES-256-GCM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar SHA-256", color = ac.accent) }
+                Column(Modifier.weight(1f)) {
+                    Text("Diario de cambios", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text("Historial cifrado AES-256-GCM para revisar o revertir ajustes.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar", color = ac.accent) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último", color = ac.ink) }
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo", color = ac.ink) }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
+                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.55f)),
+                    onClick = onOpenDiagnostics,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Prueba / Diagnóstico", color = ac.accent, maxLines = 1, fontSize = 12.sp) }
+                OutlinedButton(
+                    enabled = entries.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (entries.isNotEmpty()) ac.danger.copy(alpha = 0.6f) else ac.border),
+                    onClick = { showClearDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Limpiar diario", color = if (entries.isNotEmpty()) ac.danger else ac.inkMuted, maxLines = 1, fontSize = 12.sp) }
             }
             decryptedPreview?.let {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
@@ -2381,7 +2486,7 @@ private fun DiarioScreen(vm: AtlasViewModel) {
             item {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "Sin transacciones aún. Ejecuta un ajuste P-S-E-V-J para crear la primera entrada cifrada.",
+                        "Sin registros en el diario. Cuando apliques un ajuste, aquí verás qué cambió antes y después.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ac.inkMuted
                     )
@@ -2400,11 +2505,11 @@ private fun DiarioScreen(vm: AtlasViewModel) {
                         AtlasPillLabel(entry.status.name, color = if (isOk) ac.ok else ac.danger, bgColor = if (isOk) ac.okSoft else ac.dangerSoft)
                     }
                     Text(entry.action, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("Antes: ${entry.beforeValue ?: "-"} · Después: ${entry.afterValue ?: "-"}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                     if (entry.diagnosticDetail.isNotBlank()) {
                         Text(
-                            "Causa / detalle: ${entry.diagnosticDetail}",
-                            fontFamily = FontFamily.Monospace,
+                            "Resultado / causa: ${entry.diagnosticDetail}",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (entry.status.name.contains("OK")) ac.accent else ac.danger
                         )
@@ -2424,6 +2529,139 @@ private fun DiarioScreen(vm: AtlasViewModel) {
         }
         item { Spacer(Modifier.height(20.dp)) }
     }
+
+    if (showClearDialog) {
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Limpiar diario") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Se borrarán SOLO los ${entries.size} registros del historial. NO se borra tu snapshot de ajustes, perfiles, clave de cifrado (Keystore) ni una sesión de juego activa.",
+                        color = ac.ink
+                    )
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Diario redactado v${BuildConfig.VERSION_NAME}")
+                                putExtra(Intent.EXTRA_TEXT, vm.exportJournalRedacted())
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(share, "Exportar diario antes de limpiar")) }
+                        }
+                    ) { Text("Exportar antes (redactado, opcional)", color = ac.accent) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
+                    onClick = {
+                        vm.clearJournalOnly()
+                        decryptedPreview = null
+                        showClearDialog = false
+                    }
+                ) { Text("Sí, limpiar registros") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticSuiteDialog(
+    vm: AtlasViewModel,
+    onDismiss: () -> Unit
+) {
+    val ac = LocalAtlasColors.current
+    val context = LocalContext.current
+    val results by vm.diagnosticResults.collectAsState()
+    val running by vm.diagnosticRunning.collectAsState()
+
+    AlertDialog(
+        containerColor = ac.surface,
+        titleContentColor = ac.ink,
+        textContentColor = ac.inkMuted,
+        onDismissRequest = onDismiss,
+        title = { Text("Prueba / Diagnóstico seguro") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Valida funciones seguras en solo lectura (antes/después y causa exacta). No cambia tu DNS ni perfil, ni ejecuta acciones de Riesgo sin confirmar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                if (running) {
+                    Text("Ejecutando comprobaciones seguras…", style = MaterialTheme.typography.bodyMedium, color = ac.accent)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.height(290.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(results, key = { it.id }) { item ->
+                            val (fg, bg) = when (item.status) {
+                                DiagnosticCheckStatus.OK -> ac.ok to ac.okSoft
+                                DiagnosticCheckStatus.WARN -> ac.warn to ac.warnSoft
+                                DiagnosticCheckStatus.FAIL -> ac.danger to ac.dangerSoft
+                                DiagnosticCheckStatus.READ_ONLY -> ac.accent to ac.accentSoft
+                                DiagnosticCheckStatus.SKIPPED_RISK -> ac.warn to ac.warnSoft
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.border)
+                            ) {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(item.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, color = ac.ink, modifier = Modifier.weight(1f))
+                                        AtlasPillLabel(item.status.label, color = fg, bgColor = bg)
+                                    }
+                                    Text(item.plainDescription, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                    Text("Antes: ${item.beforeValue} · Después: ${item.afterValue}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                                    Text(item.detail, style = MaterialTheme.typography.labelSmall, color = fg)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !running && results.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Reporte de Diagnóstico redactado v${BuildConfig.VERSION_NAME}")
+                        putExtra(Intent.EXTRA_TEXT, vm.exportDiagnosticSuiteReport())
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(share, "Exportar reporte redactado")) }
+                }
+            ) { Text("Exportar reporte") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(enabled = !running, onClick = { vm.runSafeDiagnosticSuite() }) { Text("Repetir", color = ac.accent) }
+                TextButton(onClick = onDismiss) { Text("Cerrar", color = ac.inkMuted) }
+            }
+        }
+    )
 }
 
 @Composable
@@ -2687,7 +2925,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         item {
             Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
         }
-        items(AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
+        items(AtlasDefaults.parityMatrixV291 + AtlasDefaults.parityMatrixV29 + AtlasDefaults.parityMatrixV28, key = { "${it.phase}_${it.feature}" }) { row ->
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)

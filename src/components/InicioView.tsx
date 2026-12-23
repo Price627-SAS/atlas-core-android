@@ -161,7 +161,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
             <div className="min-w-0 flex-1">
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                {t.healthTitle} · Atlas Core v2.9.0 · P-S-E-V-J
+                {t.healthTitle} · Atlas Core v2.9.1 · P-S-E-V-J
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-1 text-balance">
                 {health.score >= 88
@@ -193,6 +193,13 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 className="ac-btn-secondary px-4 py-3 text-sm font-medium min-h-[44px] whitespace-nowrap ac-focus"
               >
                 Ver diario ({state.journal.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('diario')}
+                className="ac-btn-secondary px-4 py-3 text-sm font-medium min-h-[44px] whitespace-nowrap border-[var(--ac-accent)]/50 text-[var(--ac-accent)] ac-focus"
+              >
+                Prueba / Diagnóstico
               </button>
             </div>
             {todoMsg && (

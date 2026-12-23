@@ -194,9 +194,90 @@ object EffectVerifier {
     fun verifyCachedAppsFreezer(expected: String, readBackRaw: String): StepOutcome {
         val clean = readBackRaw.trim().lowercase()
         return if (clean == expected.lowercase()) {
-            StepOutcome(true, "cached_apps_freezer verificado=$clean.")
+            StepOutcome(true, "Congelador de apps en caché verificado=$clean.")
         } else {
-            StepOutcome(false, "cached_apps_freezer leído=\"$clean\" (esperado=$expected).")
+            StepOutcome(false, "Congelador leído=\"$clean\" (esperado=$expected).")
         }
+    }
+
+    /**
+     * Verifies Android App Standby bucket strictly by reading `am get-standby-bucket`
+     * before and after the change. Explains honestly when OEM blocks or ignores the request.
+     */
+    fun verifyStandbyBucket(
+        expectedBucket: String,
+        beforeRaw: String,
+        afterRaw: String,
+        exitCode: Int
+    ): StepOutcome {
+        val before = beforeRaw.trim().ifBlank { "desconocido" }
+        val after = afterRaw.trim()
+        val expectedCodes = when (expectedBucket.lowercase()) {
+            "active" -> setOf("10", "active")
+            "working_set" -> setOf("20", "working_set")
+            "frequent" -> setOf("30", "frequent")
+            "rare" -> setOf("40", "rare")
+            "restricted" -> setOf("45", "restricted")
+            else -> setOf(expectedBucket.lowercase())
+        }
+        val label = when (after.lowercase()) {
+            "5", "exempted" -> "exenta (5)"
+            "10", "active" -> "activa (10)"
+            "20", "working_set" -> "uso frecuente (20)"
+            "30", "frequent" -> "habitual (30)"
+            "40", "rare" -> "uso raro (40)"
+            "45", "restricted" -> "restringida (45)"
+            else -> after.ifBlank { "sin respuesta" }
+        }
+        return if (exitCode == 0 && after.lowercase() in expectedCodes) {
+            StepOutcome(
+                ok = true,
+                detail = "Ahorro de fondo verificado: antes=$before → después=$label."
+            )
+        } else {
+            StepOutcome(
+                ok = false,
+                detail = "Sin cambio confirmado (antes=$before → después=$label, esperado=$expectedBucket). El sistema u OEM puede mantener esta app protegida o retrasar el cambio."
+            )
+        }
+    }
+
+    /**
+     * True when the device currently uses a custom private DNS hostname (DoT).
+     */
+    fun isCustomPrivateDnsActive(currentModeRaw: String?, currentHostRaw: String?): Boolean {
+        val mode = currentModeRaw?.trim()?.lowercase().orEmpty()
+        val host = currentHostRaw?.trim().orEmpty()
+        if (mode == "hostname") return true
+        return host.isNotEmpty() &&
+            !host.startsWith("No ") &&
+            !host.startsWith("Sin ") &&
+            !host.startsWith("Solo lectura") &&
+            !host.startsWith("Automático") &&
+            host != "null"
+    }
+
+    /**
+     * Never silently switch a user's custom private DNS back to opportunistic/off without explicit confirmation.
+     */
+    fun shouldConfirmPrivateDnsOverride(
+        currentModeRaw: String?,
+        currentHostRaw: String?,
+        targetMode: String
+    ): Boolean {
+        val target = targetMode.trim().lowercase()
+        val disablingCustom = target == "opportunistic" || target == "off"
+        return disablingCustom && isCustomPrivateDnsActive(currentModeRaw, currentHostRaw)
+    }
+
+    /**
+     * Normalizes GameManager mode strings to numeric codes required by `cmd game set --mode`.
+     * Prevents `NumberFormatException: For input string: "performance"`.
+     */
+    fun normalizeGameModeNumeric(raw: String): String? = when (raw.trim().lowercase()) {
+        "1", "standard", "estandar", "estándar" -> "1"
+        "2", "performance", "rendimiento" -> "2"
+        "3", "battery", "ahorro" -> "3"
+        else -> null
     }
 }

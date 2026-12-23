@@ -39,7 +39,7 @@ export function AuditoriaView() {
   const setBucket = async (pkg: AuditedPackage, bucket: StandbyBucket) => {
     const before = pkg.standbyBucket;
     await executePsevj({
-      action: `Standby bucket ${pkg.label} → ${bucket}`,
+      action: `Ahorro en segundo plano (${pkg.label}: ${before} → ${bucket})`,
       moduleId: 'atlas.doze_wakelock_control',
       command: `am set-standby-bucket ${pkg.packageName} ${bucket}`,
       risk: 'Normal',
@@ -47,6 +47,7 @@ export function AuditoriaView() {
       keyPath: `package.bucket:${pkg.id}`,
       beforeValue: before,
       afterValue: bucket,
+      diagnosticDetail: `En el APK nativo verifica antes/después con «am get-standby-bucket ${pkg.packageName}» (algunos OEM retrasan el cambio).`,
       apply: (s) => ({
         ...s,
         packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, standbyBucket: bucket } : p)),

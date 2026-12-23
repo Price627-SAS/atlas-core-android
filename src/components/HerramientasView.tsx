@@ -11,6 +11,7 @@ export function HerramientasView() {
   const [dnsDraft, setDnsDraft] = useState(state.settings.privateDnsHost);
   const [showDnsInput, setShowDnsInput] = useState(false);
   const [confirmDns, setConfirmDns] = useState(false);
+  const [pendingAutoDns, setPendingAutoDns] = useState<DnsProfileSpec | null>(null);
   const [pendingRadio, setPendingRadio] = useState<'wifi' | 'data' | null>(null);
   const [confirmSystemUi, setConfirmSystemUi] = useState(false);
   const [dnsLatency, setDnsLatency] = useState<Record<string, string>>({});
@@ -95,28 +96,36 @@ export function HerramientasView() {
     });
   };
 
+  const executeAutoDnsSwitch = async (profile: DnsProfileSpec) => {
+    await executePsevj({
+      action: `DNS por situación → ${profile.name}`,
+      moduleId: 'atlas.dns',
+      command: 'settings put global private_dns_mode opportunistic',
+      risk: 'Normal',
+      requiresUid2000: true,
+      keyPath: 'settings.privateDnsHost',
+      beforeValue: state.settings.privateDnsHost,
+      afterValue: '',
+      apply: (s) => ({
+        ...s,
+        settings: {
+          ...s.settings,
+          selectedDnsProfileId: profile.id,
+          privateDnsHost: '',
+          privateDnsProtected: false,
+        },
+      }),
+    });
+    setDnsDraft('');
+  };
+
   const applyDnsProfile = async (profile: DnsProfileSpec) => {
     if (profile.mode === 'automatic') {
-      await executePsevj({
-        action: `DNS por situación → ${profile.name}`,
-        moduleId: 'atlas.dns',
-        command: 'settings put global private_dns_mode opportunistic',
-        risk: 'Normal',
-        requiresUid2000: true,
-        keyPath: 'settings.privateDnsHost',
-        beforeValue: state.settings.privateDnsHost,
-        afterValue: '',
-        apply: (s) => ({
-          ...s,
-          settings: {
-            ...s.settings,
-            selectedDnsProfileId: profile.id,
-            privateDnsHost: '',
-            privateDnsProtected: false,
-          },
-        }),
-      });
-      setDnsDraft('');
+      if (state.settings.privateDnsHost.trim()) {
+        setPendingAutoDns(profile);
+        return;
+      }
+      await executeAutoDnsSwitch(profile);
       return;
     }
 
@@ -413,17 +422,17 @@ export function HerramientasView() {
                     ))}
                   </div>
                   <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
-                    Nota honesta: Blur verifica WindowManager.isCrossWindowBlurEnabled (API 31+) y puede requerir root en OEMs; en Honor/HyperOS pkill SystemUI falla sin root y «Contraer cortina» es la alternativa segura.
+                    Nota honesta: Blur verifica WindowManager.isCrossWindowBlurEnabled (API 31+) y puede requerir root en OEMs. En paneles dinámicos LTPO/OEM los Hz varían según la app aunque fijes peak_refresh_rate. En Honor/HyperOS pkill SystemUI falla sin root y «Contraer cortina» es la alternativa segura.
                   </p>
                 </div>
               </div>
 
-              {/* Optimización extrema sin root (verificable v2.9) */}
+              {/* Optimización extrema sin root (verificable v2.9.1) */}
               <div className="ac-surface p-6 space-y-4">
                 <div>
                   <h2 className="font-display text-lg font-semibold">Optimización extrema sin root (verificable)</h2>
                   <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-                    Controles oficiales de Android 11–16 verificados vía AllowlistExecutor + P-S-E-V-J sin hacks placebo.
+                    Controles oficiales de Android 11–16 en lenguaje simple, verificados antes y después.
                   </p>
                 </div>
 
@@ -530,25 +539,26 @@ export function HerramientasView() {
                     }
                     className="ac-btn-secondary px-3 py-2.5 text-xs font-medium min-h-[42px] ac-focus"
                   >
-                    Trim Cachés 256M
+                    Limpiar caché (256M)
                   </button>
 
                   <button
                     type="button"
                     onClick={() =>
                       executePsevj({
-                        action: 'Compilación global ART (bg-dexopt-job)',
+                        action: 'Optimización global ART (timeout 90 s)',
                         moduleId: 'atlas.system_actions',
                         command: 'cmd package bg-dexopt-job',
                         risk: 'Avanzado',
                         requiresUid2000: true,
                         reversible: false,
+                        diagnosticDetail: 'Puede tardar hasta 90 s o continuar en segundo plano por Android (déjalo en reposo cargando).',
                         apply: (s) => s,
                       })
                     }
                     className="ac-btn-secondary px-3 py-2.5 text-xs font-medium min-h-[42px] ac-focus"
                   >
-                    ART bg-dexopt
+                    ART (90 s)
                   </button>
 
                   <button
@@ -976,6 +986,20 @@ export function HerramientasView() {
             diagnosticDetail: 'EffectVerifier compara PID de SystemUI antes/después; en OEM sin root requiere privilegio root.',
             apply: (s) => s,
           });
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingAutoDns)}
+        title="Atención: tienes DNS privado activo"
+        description={`Actualmente usas un DNS privado configurado. ¿Seguro que deseas cambiarlo a «${pendingAutoDns?.name ?? 'Automático'}»?`}
+        warning="Atlas Core nunca desactiva tu DNS privado automáticamente. Se guardará el valor previo en el Diario para poder revertirlo."
+        confirmLabel="Sí, cambiar a automático"
+        danger
+        onClose={() => setPendingAutoDns(null)}
+        onConfirm={() => {
+          if (pendingAutoDns) executeAutoDnsSwitch(pendingAutoDns);
+          setPendingAutoDns(null);
         }}
       />
     </div>

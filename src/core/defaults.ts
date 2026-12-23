@@ -343,6 +343,13 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v2.9.1 Diario y Diagnóstico', item: 'Botón Limpiar diario con confirmación y exportar antes (solo registros, no snapshot/claves)', where: 'Diario', web: '1:1 Exacto', android: 'Real (clearEntriesOnly)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Diario y Diagnóstico', item: 'Botón Prueba / Diagnóstico seguro con antes/después, causa exacta y reporte redactado', where: 'Inicio / Diario', web: '1:1 Exacto', android: 'Real (sin tocar DNS/perfil)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Correcciones video', item: 'Game Intervention --mode numérico (1/2/3) evitando NumberFormatException performance', where: 'Juegos', web: '1:1 Exacto', android: 'Real (Allowlist + VM)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Correcciones video', item: 'ART bg-dexopt timeout extendido (90 s) y mensaje honesto si continúa en segundo plano', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (ShizukuBridge)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Correcciones video', item: 'Protección DNS privado: nunca cambia a automático sin confirmar y rollback real previo', where: 'Herramientas', web: '1:1 Exacto', android: 'Real (EffectVerifier)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Correcciones video', item: 'Temas claros realmente claros + modo Auto respetando sistema/hora', where: 'Sistema', web: '1:1 Exacto', android: 'Real (setTheme + Resolver)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.9.1 Correcciones video', item: 'Auditoría Standby con antes/después honesto, Hz LTPO honesto, SystemUI alternativa y listas simples', where: 'Global', web: '1:1 Exacto', android: 'Real (Compose + VM)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9 Pruebas reales + No-Root', item: 'Visibilidad paquetes Android 11+ (queries + QUERY_ALL_PACKAGES + Shizuku pm list)', where: 'Juegos / Auditoría', web: 'Espejo honesto', android: 'Real (PM + Shizuku)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9 Pruebas reales + No-Root', item: 'Juegos personalizados validados contra PackageManager (solo accionables si instalados)', where: 'Juegos', web: '1:1 Exacto', android: 'Real (isPackageInstalled)', realPhone: 'Pendiente validar' },
   { phase: 'v2.9 Pruebas reales + No-Root', item: 'Escala granular → Personalizado sin sobrescribir perfiles ni otros ajustes', where: 'Inicio / Herramientas', web: '1:1 Exacto', android: 'Real (AtlasViewModel)', realPhone: 'Pendiente validar' },
@@ -363,6 +370,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '2.9.1', code: 2901, date: '2026-12-23', sha256: 'f14a8c21...9e02', notes: 'Diario y Diagnóstico: botón «Limpiar diario» con confirmación y exportar antes (solo borra registros, nunca snapshots/ajustes/claves/sesión activa); botón «Prueba / Diagnóstico» seguro con antes/después, resultado real, causa exacta y reporte redactado sin tocar DNS/perfil ni ejecutar Riesgo sin confirmar. Correcciones del video v2.9: Game Intervention --mode numérico (1/2/3), ART bg-dexopt timeout 90 s, protección DNS privado, temas claros realmente claros/Auto, Hz LTPO honesto, SystemUI alternativa sin root, Auditoría Standby antes/después y listas en lenguaje simple.' },
   { channel: 'Beta' as const, version: '2.9.0', code: 2900, date: '2026-12-23', sha256: 'e93f4b10...7d29', notes: 'Correcciones de prueba real Android 11+ (queries + QUERY_ALL_PACKAGES + Shizuku pm list), validación real de juegos personalizados, escala granular → Personalizado, TopAppBar sin solapamiento, Game Intervention (cmd game set --fps --downscale), dumpsys gfxinfo framestats, Auto-reparación post-partida, Modo Banco/Emergencia, cached_apps_freezer, set-fixed-performance-mode-enabled, pm trim-caches, bg-dexopt-job, wm size reversible, Doze whitelist separado y anti-conflictos.' },
   { channel: 'Beta' as const, version: '2.8.0', code: 2800, date: '2026-12-23', sha256: 'b84e2c1a...9f30', notes: 'Fusión web/APK y v2.8.0 Honor/MagicOS: APK como fuente única de verdad, paridad 1:1 en temas (4 oscuros + 4 claros + Material You), 11 perfiles, EffectVerifier real (Blur, Hz, SystemUI), Contraer cortina sin root, guía WRITE_SECURE_SETTINGS, estado honesto AxManager y cero funciones falsas en la web.' },
   { channel: 'Beta' as const, version: '2.7.0', code: 2700, date: '2026-12-22', sha256: 'a71c3f9e...4b20', notes: 'Auto/Día/Noche sigue sistema y hora (19:00–06:59), Todo listo respeta perfil/escala sin imponer 0.5x, escala 0.0x soportada, Juegos separados entre instalados y catálogo desactivado, paginación y Baseline Profile + R8.' },
@@ -442,7 +450,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v2.9',
+        model: 'Atlas Neural Core v2.9.1',
       },
     ],
     aiWeights: {

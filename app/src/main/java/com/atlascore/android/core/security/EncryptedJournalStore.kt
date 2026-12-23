@@ -74,6 +74,18 @@ class EncryptedJournalStore(
         runCatching { atomicWrite(json.encodeToString(entries)) }
     }
 
+    /**
+     * Deletes ONLY persisted journal records.
+     * NEVER touches the Android Keystore key, snapshot history, DataStore settings, or active game session.
+     */
+    suspend fun clearEntriesOnly(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            if (tempFile.exists()) tempFile.delete()
+            atomicWrite("[]")
+            true
+        }.getOrDefault(false)
+    }
+
     fun decryptEntry(entry: JournalEntry): String {
         val env = entry.encrypted ?: return "Sin payload cifrado."
         return runCatching { crypto.decrypt(env) }
