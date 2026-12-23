@@ -25,7 +25,7 @@ Atlas Core es una suite de optimización para Android **sin root**. Este manual 
 
 Necesitas:
 
-- Un teléfono o tablet con **Android 8.0 o superior**.
+- Un teléfono o tablet con **Android 10 o superior**.
 - Conexión a internet solo para descargar el APK.
 - *(Opcional, pero recomendado)* La app **Shizuku**, para desbloquear los ajustes avanzados. Sin Shizuku, Atlas Core funciona en modo básico.
 - **No necesitas root.** Nunca te pediremos desbloquear el bootloader ni modificar el sistema.
