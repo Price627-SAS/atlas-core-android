@@ -43,8 +43,8 @@ const NAV_ITEMS: { id: NavSection; icon: React.ComponentType<{ className?: strin
   { id: 'sistema', icon: Settings },
 ];
 
-const MOBILE_PRIMARY: NavSection[] = ['inicio', 'juegos', 'herramientas', 'modulos'];
-const MOBILE_EXTRA: NavSection[] = ['auditoria', 'diario', 'ia', 'sistema'];
+const MOBILE_PRIMARY: NavSection[] = ['inicio', 'juegos', 'herramientas'];
+const MOBILE_EXTRA: NavSection[] = ['ia', 'modulos', 'sistema', 'diario', 'auditoria'];
 
 function AtlasMark() {
   return (
@@ -160,7 +160,34 @@ function AtlasShell() {
         </header>
 
         {/* Active View */}
-        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-24 lg:pb-12 max-w-[1320px] w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-28 lg:pb-12 max-w-[1320px] w-full mx-auto">
+          {MOBILE_EXTRA.includes(section) && (
+            <div className="mb-5 flex gap-1.5 overflow-x-auto pb-1">
+              {([
+                { id: 'ia', label: 'Agente IA' },
+                { id: 'modulos', label: 'Módulos' },
+                { id: 'sistema', label: 'Sistema' },
+                { id: 'diario', label: 'Diario' },
+                { id: 'auditoria', label: 'Auditoría' },
+              ] as const).map((seg) => {
+                const active = section === seg.id;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => navigate(seg.id)}
+                    className={`px-3.5 py-2 text-xs font-medium rounded-full border whitespace-nowrap transition-colors ac-focus ${
+                      active
+                        ? 'bg-[var(--ac-accent-soft)] border-[var(--ac-accent)] text-[var(--ac-accent)]'
+                        : 'bg-[var(--ac-surface)] border-[var(--ac-border)] text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
+                    }`}
+                  >
+                    {seg.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {section === 'inicio' && <InicioView onNavigate={navigate} />}
           {section === 'juegos' && <JuegosView />}
           {section === 'herramientas' && <HerramientasView />}
@@ -172,40 +199,44 @@ function AtlasShell() {
         </main>
       </div>
 
-      {/* Responsive floating Mobile Bottom Nav Bar (compact <= 15% height cap) */}
+      {/* Floating Capsule Mobile Nav Bar (v4.0 Material 3 Expressive) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 ac-glass border-x-0 border-b-0 h-16 px-2 grid grid-cols-5 items-center"
-        aria-label="Navegación inferior"
+        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface)]/92 backdrop-blur-xl shadow-2xl h-16 px-2 grid grid-cols-4 items-center gap-1"
+        aria-label="Navegación principal"
       >
-        {MOBILE_PRIMARY.map((id) => {
-          const item = NAV_ITEMS.find((n) => n.id === id)!;
+        {([
+          { id: 'inicio', label: 'Panel', icon: Home },
+          { id: 'juegos', label: 'Juegos', icon: Gamepad2 },
+          { id: 'herramientas', label: 'Herramientas', icon: Wrench },
+        ] as const).map((item) => {
           const Icon = item.icon;
-          const active = section === id;
+          const active = section === item.id;
           return (
             <button
-              key={id}
+              key={item.id}
               type="button"
-              onClick={() => navigate(id)}
+              onClick={() => navigate(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ac-focus ${
-                active ? 'text-[var(--ac-accent)]' : 'text-[var(--ac-ink-muted)]'
+              className={`flex flex-col items-center justify-center h-12 rounded-full transition-all ac-focus ${
+                active ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] scale-[1.03]' : 'text-[var(--ac-ink-muted)]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium mt-0.5 truncate max-w-full">{labels[id]}</span>
+              <Icon className="w-4 h-4" />
+              <span className="text-[10px] font-medium mt-0.5 truncate max-w-full">{item.label}</span>
             </button>
           );
         })}
 
         <button
           type="button"
-          onClick={() => setMoreSheetOpen(true)}
-          className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors ac-focus ${
-            MOBILE_EXTRA.includes(section) ? 'text-[var(--ac-accent)]' : 'text-[var(--ac-ink-muted)]'
+          onClick={() => navigate(MOBILE_EXTRA.includes(section) ? section : 'ia')}
+          aria-current={MOBILE_EXTRA.includes(section) ? 'page' : undefined}
+          className={`flex flex-col items-center justify-center h-12 rounded-full transition-all ac-focus ${
+            MOBILE_EXTRA.includes(section) ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] scale-[1.03]' : 'text-[var(--ac-ink-muted)]'
           }`}
         >
-          <MoreHorizontal className="w-5 h-5" />
-          <span className="text-[10px] font-medium mt-0.5">{t.moreLabel}</span>
+          <Sparkles className="w-4 h-4" />
+          <span className="text-[10px] font-medium mt-0.5 truncate max-w-full">Centro Core</span>
         </button>
       </nav>
 

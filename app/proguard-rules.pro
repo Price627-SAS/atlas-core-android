@@ -31,3 +31,12 @@
 -keep class com.atlascore.android.core.network.** { *; }
 -keep class com.atlascore.android.ui.overlay.** { *; }
 
+# v4.0.0 Apex Singularity: AI Agent, Store Catalog, Benchmarks, OEM Scanner
+-keep class com.atlascore.android.core.ai.** { *; }
+-keep class com.atlascore.android.core.data.** { *; }
+-keep class com.atlascore.android.core.system.** { *; }
+-keep class com.atlascore.android.core.security.KeystoreCrypto { *; }
+-keep class com.atlascore.android.ui.theme.** { *; }
+-keepattributes Signature, RuntimeVisibleAnnotations, AnnotationDefault
+-dontwarn com.google.mediapipe.**
+-dontwarn org.tensorflow.**

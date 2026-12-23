@@ -6,11 +6,15 @@ import {
   AtlasState,
   AuditedPackage,
   BlacklistEntry,
+  ContextualRule,
   DnsProfileSpec,
   GameEntry,
   LocalModelSpec,
+  SessionBenchmark,
+  StoreModuleSpec,
   ThemeConfig,
   TriggerRule,
+  V4ThemePalette,
 } from '../types/atlas';
 
 /**
@@ -348,6 +352,12 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v4.0.0 Apex Singularity', item: 'Motor de Temas Material 3 Expressive: 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo', where: 'Global / Sistema', web: '1:1 Exacto', android: 'Real (ThemeEngine + Compose)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)', where: 'Global', web: '1:1 Exacto', android: 'Real (Compose Spring + Haptics)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'Agente IA Autónomo (ApexAiAgent + 16 herramientas + GeminiAgentClient + OfflineRuleEngine + 3 niveles autonomía)', where: 'Centro Core / Agente IA', web: '1:1 Exacto (Offline Parser)', android: 'Real (Keystore + Allowlist)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'Tienda de Módulos v4.0 + docs/modules.json (6 packs curados con SHA-256 real + import/export JSON verificado)', where: 'Centro Core / Módulos', web: '1:1 Exacto (Web Crypto SHA-256)', android: 'Real (DefaultModuleCatalog)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'Benchmarks Post-Partida (avg FPS, 1% Low, pico térmico, Δ batería) + Escáner OEM (settings list)', where: 'Juegos / Herramientas', web: '1:1 Exacto', android: 'Real (Store + ShizukuBridge)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'Automatización contextual (cargador + Auto-AOT PACKAGE_REPLACED) y APK Release firmado en CI/CD', where: 'Herramientas / CI', web: 'Espejo honesto', android: 'Real (Receiver + R8 Release)', realPhone: 'Pendiente validar' },
   { phase: 'v3.1.0 Apex Ultra', item: 'Telemetría real de FPS cuadro a cuadro (SurfaceFlingerFpsProbe --timestats) con degradación limpia a Hz del Display', where: 'Herramientas / HUD', web: '1:1 Exacto (FPS reales)', android: 'Real (TimeStats UID 2000)', realPhone: 'Pendiente validar' },
   { phase: 'v3.1.0 Apex Ultra', item: 'Game Interventions nativas (device_config put game_overlay + rollback delete) sin deformar UI, con respaldo wm size', where: 'Juegos / Pantalla', web: '1:1 Exacto', android: 'Real (Allowlist + EffectVerifier)', realPhone: 'Pendiente validar' },
   { phase: 'v3.1.0 Apex Ultra', item: 'Optimización AOT bajo demanda (cmd package compile -m speed-profile/everything -f) + Standby Buckets & AppOps', where: 'Juegos / Sistema', web: '1:1 Exacto', android: 'Real (Coordinator + Journal)', realPhone: 'Pendiente validar' },
@@ -391,6 +401,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.0.0', code: 4000, date: '2026-12-23', sha256: '4000a9ex...4000', notes: 'APEX SINGULARITY v4.0.0: Material 3 Expressive con 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), negro puro OLED #000000, acento adaptativo por estado, FloatingNavBar cápsula (4 destinos + Centro Core), Agente IA autónomo híbrido (16 herramientas + 3 niveles), Tienda de Módulos v4.0 (docs/modules.json con SHA-256 real), Benchmarks post-partida (avg FPS, 1% Low), Escáner OEM (settings list), Automatización contextual (cargador + Auto-AOT PACKAGE_REPLACED) y Release APK firmado en CI/CD.' },
   { channel: 'Beta' as const, version: '3.1.0', code: 3100, date: '2026-12-23', sha256: 'b310u1tr...3100', notes: 'APEX ULTRA v3.1.0 (Techo UID 2000): Telemetría real de FPS cuadro a cuadro vía SurfaceFlinger --timestats, Game Overlay 3D nativo (device_config put/delete game_overlay) sin deformar UI con fallback wm size, compilación AOT bajo demanda (speed-profile / everything -f) + Standby Buckets & RUN_ANY_IN_BACKGROUND, WifiLock WIFI_MODE_FULL_LOW_LATENCY, DND nativo (NotificationPolicyController), Pixel Shift OLED (±2 px / 45 s) y Quick Settings Tiles (ApexModeTileService + HudOverlayTileService).' },
   { channel: 'Beta' as const, version: '3.0.0', code: 3000, date: '2026-12-23', sha256: 'a300c0de...3000', notes: 'APEX ENGINE v3.0.0: Automatización Zero-Touch (GameDetectorAccessibilityService + BootRecoveryReceiver), Shizuku UserService AIDL persistente (IAtlasShellService), escala proporcional wm size + wm density (100/85/75%), HUD Flotante Compose con Mira Táctica FLAG_NOT_TOUCHABLE, Firewall VPN local (10.0.0.2/32), Hibernación segura (am force-stop) y ThermalGuard reactivo (>41 °C degradar / >44 °C rollback).' },
   { channel: 'Beta' as const, version: '2.9.5', code: 2905, date: '2026-12-23', sha256: 'f29e0d7a...2905', notes: 'Corrección de compilación CI #15 en tests: reemplazado parámetro obsoleto rules = por allowlist = en V291DiarioDiagnosticoTest y V293JournalAndGameModeTest según la firma real de AllowlistExecutor.validate; además actualizado V29RealDeviceFixesTest para validar --mode 2 numérico y seguir rechazando --mode performance en texto tras auditar las 14 suites JVM.' },
@@ -514,5 +525,175 @@ export function createInitialState(): AtlasState {
       firewallPackages: [],
       hibernationPackages: [],
     },
+    v4Palette: 'apex_cyber',
+    oledBlackEnabled: false,
+    adaptiveAccentEnabled: true,
+    aiAutonomyMode: 'piloto_inteligente',
+    installedStoreModuleIds: [],
+    sessionBenchmarks: DEFAULT_BENCHMARKS,
+    contextualRules: DEFAULT_CONTEXTUAL_RULES,
   };
 }
+
+export const V4_PALETTES: { id: V4ThemePalette; name: string; primary: string; secondary: string; bgDark: string; subtitle: string }[] = [
+  { id: 'apex_cyber', name: 'Apex Cyber', primary: '#00E5FF', secondary: '#7C4DFF', bgDark: '#090D16', subtitle: 'Cian eléctrico + Violeta sobre grafito profundo' },
+  { id: 'emerald_pulse', name: 'Emerald Pulse', primary: '#00E676', secondary: '#1DE9B6', bgDark: '#07120E', subtitle: 'Verde táctico bio-luminiscente' },
+  { id: 'solar_flare', name: 'Solar Flare', primary: '#FF6D00', secondary: '#FFC400', bgDark: '#140D07', subtitle: 'Ámbar volcánico de alto contraste' },
+  { id: 'monochrome_pro', name: 'Monochrome Pro', primary: '#ECEFF1', secondary: '#90A4AE', bgDark: '#0C0E10', subtitle: 'Minimalismo puro de precisión' },
+];
+
+export const OFFICIAL_MODULE_CATALOG_URL =
+  'https://raw.githubusercontent.com/Price627-SAS/atlas-core-android/main/docs/modules.json';
+
+export const STORE_MODULES: StoreModuleSpec[] = [
+  {
+    id: 'store.magicos_gaming_unleashed',
+    version: '4.0.0',
+    title: 'MagicOS / Honor Gaming Unleashed',
+    category: 'Juegos',
+    description: 'Perfil seguro UID 2000 para Honor/MagicOS: escalas 0.2x, peak_refresh_rate 120 Hz, desactiva escaneo Wi-Fi y aplica game_overlay compatible con fallback wm size.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: true,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Shizuku UID 2000', 'Honor / MagicOS o AOSP compatible'],
+    snapshotKeys: ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'peak_refresh_rate', 'wifi_scan_throttle_enabled'],
+    rollbackStrategy: 'Restaurar escalas previas, Hz y escaneo Wi-Fi vía P-S-E-V-J',
+    commands: [
+      'settings put global window_animation_scale 0.2',
+      'settings put global transition_animation_scale 0.2',
+      'settings put global animator_duration_scale 0.2',
+      'settings put global wifi_scan_throttle_enabled 0',
+      'settings put system peak_refresh_rate 120',
+    ],
+    tags: ['honor', 'magicos', 'gaming', '120hz'],
+    sha256: '5a8d4ad0809bb471cc93650e9c4675cae186f3ab71c518a89e88ecaddd5a198f',
+  },
+  {
+    id: 'store.competitive_120hz_low_latency',
+    version: '4.0.0',
+    title: 'Competitive 120Hz Low-Latency',
+    category: 'Pantalla y tacto',
+    description: 'Animaciones instantáneas 0.0x, panel a 120 Hz sostenido y prioridad Wi-Fi baja latencia para shooters competitivos.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: true,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Panel ≥ 120 Hz', 'Shizuku UID 2000'],
+    snapshotKeys: ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'peak_refresh_rate', 'min_refresh_rate'],
+    rollbackStrategy: 'Restaurar valores de animación y frecuencia LTPO originales',
+    commands: [
+      'settings put global window_animation_scale 0.0',
+      'settings put global transition_animation_scale 0.0',
+      'settings put global animator_duration_scale 0.0',
+      'settings put system peak_refresh_rate 120',
+      'settings put system min_refresh_rate 120',
+    ],
+    tags: ['fps', '120hz', 'competitive', 'touch'],
+    sha256: 'c26ff0cc06cf8255416d32247abde9ad351c076315b442402893ea4e1e45b089',
+  },
+  {
+    id: 'store.thermal_shield_pro',
+    version: '4.0.0',
+    title: 'Thermal Shield Pro',
+    category: 'Batería',
+    description: 'Protección térmica preventiva: activa ahorro adaptativo, baja a 60 Hz y habilita congelador de procesos en caché para enfriar sesiones largas.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: true,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Shizuku UID 2000', 'Temp ≥ 39 °C recomendada'],
+    snapshotKeys: ['peak_refresh_rate', 'adaptive_battery_management_enabled', 'cached_apps_freezer'],
+    rollbackStrategy: 'Restaurar frecuencia previa y cached_apps_freezer a device_default',
+    commands: [
+      'settings put system peak_refresh_rate 60',
+      'settings put global adaptive_battery_management_enabled 1',
+      'settings put global cached_apps_freezer enabled',
+      'cmd power set-fixed-performance-mode-enabled false',
+    ],
+    tags: ['thermal', 'cooling', 'battery', 'shield'],
+    sha256: 'c5acf484c8c7a10fb293734376ab9265fbe105000676edd26d31e0b1cd238e4a',
+  },
+  {
+    id: 'store.aot_shader_precompiler',
+    version: '4.0.0',
+    title: 'AOT Shader Pre-Compiler',
+    category: 'Optimización',
+    description: 'Pre-compila perfiles ART speed-profile y limpia cachés temporales del sistema para reducir micro-tirones al abrir juegos pesados.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: false,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Shizuku UID 2000', 'Temp ≤ 38 °C y batería ≥ 30%'],
+    snapshotKeys: ['art.last_compile_job'],
+    rollbackStrategy: 'Operación idempotente del runtime ART de Android',
+    commands: [
+      'pm trim-caches 256M internal',
+      'cmd package bg-dexopt-job',
+    ],
+    tags: ['art', 'aot', 'shaders', 'stutter'],
+    sha256: 'dbbf28f2e37eeebb10c957359d7c88bb868a94c28a635c3e2ca5a890f18658dc',
+  },
+  {
+    id: 'store.zero_ping_firewall_pack',
+    version: '4.0.0',
+    title: 'Zero-Ping Firewall Pack',
+    category: 'Red',
+    description: 'Configura DNS sobre TLS rápido (Cloudflare 1.1.1.1) y desactiva escaneos Wi-Fi en segundo plano para estabilizar la latencia en partida.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: true,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Confirmación previa de cambio DNS', 'Shizuku UID 2000'],
+    snapshotKeys: ['private_dns_mode', 'private_dns_specifier', 'wifi_scan_throttle_enabled'],
+    rollbackStrategy: 'Restaurar modo y servidor DNS previo más wifi_scan_throttle_enabled',
+    commands: [
+      'settings put global private_dns_mode hostname',
+      'settings put global private_dns_specifier one.one.one.one',
+      'settings put global wifi_scan_throttle_enabled 0',
+    ],
+    tags: ['dns', 'ping', 'wifi', 'firewall'],
+    sha256: 'e84b5596815624f4eb0a8033aeee3594a131c5bf2cf1d6b19152e3a2782b3f06',
+  },
+  {
+    id: 'store.oled_safe_pro_hud',
+    version: '4.0.0',
+    title: 'OLED Safe Pro HUD',
+    category: 'Pantalla y tacto',
+    description: 'Optimiza paneles OLED/AMOLED activando luz cálida nocturna opcional, desactivando AOD durante juego y preparando Pixel Shift ±2 px / 45 s.',
+    author: 'Price627-SAS',
+    requiresUid2000: true,
+    readOnlyFallback: true,
+    reversible: true,
+    thermalLevel: 'normal',
+    experimental: false,
+    preconditions: ['Panel OLED/AMOLED', 'Shizuku UID 2000'],
+    snapshotKeys: ['doze_always_on', 'disable_window_blurs'],
+    rollbackStrategy: 'Restaurar AOD y blur de ventanas al salir del perfil',
+    commands: [
+      'settings put secure doze_always_on 0',
+      'settings put global disable_window_blurs 1',
+    ],
+    tags: ['oled', 'burn-in', 'hud', 'amoled'],
+    sha256: 'e6a8adec57353c2bc5b1e05ef82ada18b60275e9784327315ba80f1b79197769',
+  },
+];
+
+export const DEFAULT_CONTEXTUAL_RULES: ContextualRule[] = [
+  { id: 'ctx.power_connected_turbo', name: 'Cargador conectado → Equilibrado térmico', trigger: 'power_connected', enabled: false, actionProfileId: 'equilibrado', note: 'Evita sobrecalentamiento al conectar corriente.' },
+  { id: 'ctx.power_disconnected_save', name: 'Cargador desconectado → Diario', trigger: 'power_disconnected', enabled: true, actionProfileId: 'diario', note: 'Vuelve automáticamente a un perfil eficiente.' },
+  { id: 'ctx.pkg_replaced_auto_aot', name: 'Auto-AOT tras actualización de juego', trigger: 'package_replaced', enabled: true, autoAotSpeedProfile: true, note: 'Ejecuta speed-profile -f cuando se actualiza un juego.' },
+];
+
+export const DEFAULT_BENCHMARKS: SessionBenchmark[] = [];
+

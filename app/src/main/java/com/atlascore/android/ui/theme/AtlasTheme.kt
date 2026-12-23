@@ -199,15 +199,36 @@ fun AtlasTheme(
     darkModeOverride: Boolean? = null,
     cornerRadiusDp: Int = 18,
     fontScale: Float = 1.0f,
+    v4Palette: com.atlascore.android.core.model.V4ThemePalette = com.atlascore.android.core.model.V4ThemePalette.APEX_CYBER,
+    useV4ExpressiveTheme: Boolean = true,
+    oledBlack: Boolean = false,
+    adaptiveAccentEnabled: Boolean = true,
+    activeProfileId: String = "equilibrado",
+    tempCelsius: Float = 32f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val useDark = ThemeResolver.resolveUseDark(darkModeOverride, systemDark)
-    val palette = resolveAtlasPalette(preset, useDark)
+    val palette = if (useV4ExpressiveTheme && preset != ThemePreset.MATERIAL_YOU) {
+        val spec = ThemeEngine.resolveSpec(
+            palette = v4Palette,
+            useDark = useDark,
+            oledBlack = oledBlack,
+            adaptiveEnabled = adaptiveAccentEnabled,
+            activeProfileId = activeProfileId,
+            tempCelsius = tempCelsius
+        )
+        ThemeEngine.toAtlasColors(spec)
+    } else {
+        resolveAtlasPalette(preset, useDark)
+    }
 
     val colorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        if (useDark && oledBlack) {
+            base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0C0F))
+        } else base
     } else {
         toM3Scheme(palette, useDark)
     }

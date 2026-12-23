@@ -13,8 +13,8 @@ android {
         applicationId = "com.atlascore.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3100
-        versionName = "3.1.0"
+        versionCode = 4000
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,12 +24,20 @@ android {
 
     signingConfigs {
         val keystorePath = System.getenv("ATLAS_RELEASE_KEYSTORE")
+        val debugFallbackPath = System.getProperty("user.home") + "/.android/debug.keystore"
         if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
             create("release") {
                 storeFile = file(keystorePath)
                 storePassword = System.getenv("ATLAS_RELEASE_STORE_PASSWORD")
                 keyAlias = System.getenv("ATLAS_RELEASE_KEY_ALIAS")
                 keyPassword = System.getenv("ATLAS_RELEASE_KEY_PASSWORD")
+            }
+        } else if (file(debugFallbackPath).exists()) {
+            create("release") {
+                storeFile = file(debugFallbackPath)
+                storePassword = System.getenv("ATLAS_DEBUG_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("ATLAS_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("ATLAS_DEBUG_KEY_PASSWORD") ?: "android"
             }
         }
     }

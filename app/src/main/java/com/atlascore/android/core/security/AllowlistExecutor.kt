@@ -252,6 +252,10 @@ class AllowlistExecutor(
                 if (rest in allowedReadSecureKeys) true to ""
                 else false to "Clave secure de lectura no permitida: \"$rest\"."
             }
+            "wl.settings_list" -> {
+                if (rest in setOf("system", "secure", "global")) true to ""
+                else false to "Tabla settings list inválida: \"$rest\" (permitidas: system | secure | global)."
+            }
             "wl.getprop_safe" -> {
                 if (rest in allowedReadProps) true to ""
                 else false to "Propiedad getprop no permitida: \"$rest\"."

@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "4.0.0",
+  "updatedAt": "2026-12-23T00:00:00Z",
+  "publisher": "Price627-SAS",
+  "sourceUrl": "https://raw.githubusercontent.com/Price627-SAS/atlas-core-android/main/docs/modules.json",
+  "modules": [
+    {
+      "id": "store.magicos_gaming_unleashed",
+      "version": "4.0.0",
+      "title": "MagicOS / Honor Gaming Unleashed",
+      "category": "Juegos",
+      "description": "Perfil seguro UID 2000 para Honor/MagicOS: escalas 0.2x, peak_refresh_rate 120 Hz, desactiva escaneo Wi-Fi y aplica game_overlay compatible con fallback wm size.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": true,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Shizuku UID 2000",
+        "Honor / MagicOS o AOSP compatible"
+      ],
+      "snapshotKeys": [
+        "window_animation_scale",
+        "transition_animation_scale",
+        "animator_duration_scale",
+        "peak_refresh_rate",
+        "wifi_scan_throttle_enabled"
+      ],
+      "rollbackStrategy": "Restaurar escalas previas, Hz y escaneo Wi-Fi vía P-S-E-V-J",
+      "commands": [
+        "settings put global window_animation_scale 0.2",
+        "settings put global transition_animation_scale 0.2",
+        "settings put global animator_duration_scale 0.2",
+        "settings put global wifi_scan_throttle_enabled 0",
+        "settings put system peak_refresh_rate 120"
+      ],
+      "tags": [
+        "honor",
+        "magicos",
+        "gaming",
+        "120hz"
+      ],
+      "sha256": "5a8d4ad0809bb471cc93650e9c4675cae186f3ab71c518a89e88ecaddd5a198f"
+    },
+    {
+      "id": "store.competitive_120hz_low_latency",
+      "version": "4.0.0",
+      "title": "Competitive 120Hz Low-Latency",
+      "category": "Pantalla y tacto",
+      "description": "Animaciones instantáneas 0.0x, panel a 120 Hz sostenido y prioridad Wi-Fi baja latencia para shooters competitivos.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": true,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Panel ≥ 120 Hz",
+        "Shizuku UID 2000"
+      ],
+      "snapshotKeys": [
+        "window_animation_scale",
+        "transition_animation_scale",
+        "animator_duration_scale",
+        "peak_refresh_rate",
+        "min_refresh_rate"
+      ],
+      "rollbackStrategy": "Restaurar valores de animación y frecuencia LTPO originales",
+      "commands": [
+        "settings put global window_animation_scale 0.0",
+        "settings put global transition_animation_scale 0.0",
+        "settings put global animator_duration_scale 0.0",
+        "settings put system peak_refresh_rate 120",
+        "settings put system min_refresh_rate 120"
+      ],
+      "tags": [
+        "fps",
+        "120hz",
+        "competitive",
+        "touch"
+      ],
+      "sha256": "c26ff0cc06cf8255416d32247abde9ad351c076315b442402893ea4e1e45b089"
+    },
+    {
+      "id": "store.thermal_shield_pro",
+      "version": "4.0.0",
+      "title": "Thermal Shield Pro",
+      "category": "Batería",
+      "description": "Protección térmica preventiva: activa ahorro adaptativo, baja a 60 Hz y habilita congelador de procesos en caché para enfriar sesiones largas.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": true,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Shizuku UID 2000",
+        "Temp ≥ 39 °C recomendada"
+      ],
+      "snapshotKeys": [
+        "peak_refresh_rate",
+        "adaptive_battery_management_enabled",
+        "cached_apps_freezer"
+      ],
+      "rollbackStrategy": "Restaurar frecuencia previa y cached_apps_freezer a device_default",
+      "commands": [
+        "settings put system peak_refresh_rate 60",
+        "settings put global adaptive_battery_management_enabled 1",
+        "settings put global cached_apps_freezer enabled",
+        "cmd power set-fixed-performance-mode-enabled false"
+      ],
+      "tags": [
+        "thermal",
+        "cooling",
+        "battery",
+        "shield"
+      ],
+      "sha256": "c5acf484c8c7a10fb293734376ab9265fbe105000676edd26d31e0b1cd238e4a"
+    },
+    {
+      "id": "store.aot_shader_precompiler",
+      "version": "4.0.0",
+      "title": "AOT Shader Pre-Compiler",
+      "category": "Optimización",
+      "description": "Pre-compila perfiles ART speed-profile y limpia cachés temporales del sistema para reducir micro-tirones al abrir juegos pesados.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": false,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Shizuku UID 2000",
+        "Temp ≤ 38 °C y batería ≥ 30%"
+      ],
+      "snapshotKeys": [
+        "art.last_compile_job"
+      ],
+      "rollbackStrategy": "Operación idempotente del runtime ART de Android",
+      "commands": [
+        "pm trim-caches 256M internal",
+        "cmd package bg-dexopt-job"
+      ],
+      "tags": [
+        "art",
+        "aot",
+        "shaders",
+        "stutter"
+      ],
+      "sha256": "dbbf28f2e37eeebb10c957359d7c88bb868a94c28a635c3e2ca5a890f18658dc"
+    },
+    {
+      "id": "store.zero_ping_firewall_pack",
+      "version": "4.0.0",
+      "title": "Zero-Ping Firewall Pack",
+      "category": "Red",
+      "description": "Configura DNS sobre TLS rápido (Cloudflare 1.1.1.1) y desactiva escaneos Wi-Fi en segundo plano para estabilizar la latencia en partida.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": true,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Confirmación previa de cambio DNS",
+        "Shizuku UID 2000"
+      ],
+      "snapshotKeys": [
+        "private_dns_mode",
+        "private_dns_specifier",
+        "wifi_scan_throttle_enabled"
+      ],
+      "rollbackStrategy": "Restaurar modo y servidor DNS previo más wifi_scan_throttle_enabled",
+      "commands": [
+        "settings put global private_dns_mode hostname",
+        "settings put global private_dns_specifier one.one.one.one",
+        "settings put global wifi_scan_throttle_enabled 0"
+      ],
+      "tags": [
+        "dns",
+        "ping",
+        "wifi",
+        "firewall"
+      ],
+      "sha256": "e84b5596815624f4eb0a8033aeee3594a131c5bf2cf1d6b19152e3a2782b3f06"
+    },
+    {
+      "id": "store.oled_safe_pro_hud",
+      "version": "4.0.0",
+      "title": "OLED Safe Pro HUD",
+      "category": "Pantalla y tacto",
+      "description": "Optimiza paneles OLED/AMOLED activando luz cálida nocturna opcional, desactivando AOD durante juego y preparando Pixel Shift ±2 px / 45 s.",
+      "author": "Price627-SAS",
+      "requiresUid2000": true,
+      "readOnlyFallback": true,
+      "reversible": true,
+      "thermalLevel": "normal",
+      "experimental": false,
+      "preconditions": [
+        "Panel OLED/AMOLED",
+        "Shizuku UID 2000"
+      ],
+      "snapshotKeys": [
+        "doze_always_on",
+        "disable_window_blurs"
+      ],
+      "rollbackStrategy": "Restaurar AOD y blur de ventanas al salir del perfil",
+      "commands": [
+        "settings put secure doze_always_on 0",
+        "settings put global disable_window_blurs 1"
+      ],
+      "tags": [
+        "oled",
+        "burn-in",
+        "hud",
+        "amoled"
+      ],
+      "sha256": "e6a8adec57353c2bc5b1e05ef82ada18b60275e9784327315ba80f1b79197769"
+    }
+  ]
+}

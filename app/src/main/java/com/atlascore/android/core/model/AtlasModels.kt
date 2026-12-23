@@ -31,6 +31,133 @@ enum class ThemePreset(val displayName: String, val isDark: Boolean) {
 }
 
 @Serializable
+enum class V4ThemePalette(
+    val displayName: String,
+    val primaryHex: String,
+    val secondaryHex: String,
+    val darkBgHex: String,
+    val lightBgHex: String,
+    val subtitle: String
+) {
+    APEX_CYBER(
+        displayName = "Apex Cyber",
+        primaryHex = "#00E5FF",
+        secondaryHex = "#7C4DFF",
+        darkBgHex = "#090D16",
+        lightBgHex = "#F2F7FA",
+        subtitle = "Cian eléctrico + Violeta sobre grafito profundo"
+    ),
+    EMERALD_PULSE(
+        displayName = "Emerald Pulse",
+        primaryHex = "#00E676",
+        secondaryHex = "#1DE9B6",
+        darkBgHex = "#07120E",
+        lightBgHex = "#F1F9F4",
+        subtitle = "Verde táctico bio-luminiscente"
+    ),
+    SOLAR_FLARE(
+        displayName = "Solar Flare",
+        primaryHex = "#FF6D00",
+        secondaryHex = "#FFC400",
+        darkBgHex = "#140D07",
+        lightBgHex = "#FBF5EE",
+        subtitle = "Ámbar volcánico de alto contraste"
+    ),
+    MONOCHROME_PRO(
+        displayName = "Monochrome Pro",
+        primaryHex = "#ECEFF1",
+        secondaryHex = "#90A4AE",
+        darkBgHex = "#0C0E10",
+        lightBgHex = "#F6F7F8",
+        subtitle = "Minimalismo puro de precisión"
+    )
+}
+
+@Serializable
+enum class AgentAutonomyMode(
+    val label: String,
+    val description: String
+) {
+    COPILOTO_SEGURO(
+        label = "Copiloto Seguro",
+        description = "Propone el plan y pide confirmación antes de ejecutar herramientas."
+    ),
+    PILOTO_INTELIGENTE(
+        label = "Piloto Inteligente",
+        description = "Ejecuta acciones seguras y reversibles automáticamente; confirma las avanzadas."
+    ),
+    GUARDIAN_AI(
+        label = "Guardian AI",
+        description = "Supervisión reactiva cada 15 s durante partidas (térmica, FPS y enfriamiento)."
+    )
+}
+
+@Serializable
+data class SessionBenchmark(
+    val id: String,
+    val packageName: String,
+    val gameName: String,
+    val startedAtIso: String,
+    val durationSec: Long,
+    val avgFps: Float,
+    val onePercentLowFps: Float,
+    val startTempC: Float,
+    val peakTempC: Float,
+    val batteryStartPct: Int,
+    val batteryEndPct: Int,
+    val profileUsed: String
+) {
+    val batteryDeltaPct: Int get() = (batteryEndPct - batteryStartPct)
+}
+
+@Serializable
+data class OemSettingEntry(
+    val namespace: String,
+    val key: String,
+    val value: String,
+    val matchedKeyword: String
+)
+
+@Serializable
+enum class ContextualTriggerKind(val label: String) {
+    POWER_CONNECTED("Cargador conectado"),
+    POWER_DISCONNECTED("Cargador desconectado"),
+    PACKAGE_REPLACED("App / juego actualizado (Auto-AOT)")
+}
+
+@Serializable
+data class ContextualRule(
+    val id: String,
+    val name: String,
+    val trigger: ContextualTriggerKind,
+    val enabled: Boolean = true,
+    val actionProfileId: String? = null,
+    val autoAotSpeedProfile: Boolean = false,
+    val note: String = ""
+)
+
+@Serializable
+data class StoreModuleSpec(
+    val id: String,
+    val version: String,
+    val title: String,
+    val category: String,
+    val description: String,
+    val author: String = "Price627-SAS",
+    val requiresUid2000: Boolean = true,
+    val readOnlyFallback: Boolean = true,
+    val reversible: Boolean = true,
+    val thermalLevel: String = "normal",
+    val experimental: Boolean = false,
+    val preconditions: List<String> = emptyList(),
+    val snapshotKeys: List<String> = emptyList(),
+    val rollbackStrategy: String = "Restaurar snapshot previo vía P-S-E-V-J",
+    val commands: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val sha256: String = ""
+)
+
+@Serializable
 enum class UxMode(val label: String) {
     PRINCIPIANTE("Principiante"),
     AVANZADO("Avanzado")
@@ -530,7 +657,18 @@ data class AtlasPersistedState(
     val lastTodoListoMessage: String? = null,
     val onboardingCompleted: Boolean = true,
     val activeGameSession: GameSessionSnapshot? = null,
-    val apexConfig: ApexEngineConfig = ApexEngineConfig()
+    val apexConfig: ApexEngineConfig = ApexEngineConfig(),
+    val v4Palette: V4ThemePalette = V4ThemePalette.APEX_CYBER,
+    val useV4ExpressiveTheme: Boolean = true,
+    val oledBlackEnabled: Boolean = false,
+    val adaptiveAccentEnabled: Boolean = true,
+    val aiAutonomyMode: AgentAutonomyMode = AgentAutonomyMode.PILOTO_INTELIGENTE,
+    val aiApiEndpoint: String = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    val aiModelName: String = "gemini-2.5-flash",
+    val localLlmModelPath: String? = null,
+    val installedStoreModuleIds: Set<String> = emptySet(),
+    val sessionBenchmarks: List<SessionBenchmark> = emptyList(),
+    val contextualRules: List<ContextualRule> = AtlasDefaults.defaultContextualRules
 )
 
 data class HealthDeduction(
@@ -702,6 +840,7 @@ object AtlasDefaults {
         AllowlistRule("wl.anim_get_global", "settings get global", "", "window/transition/animator_scale | wifi_scan_throttle_enabled | private_dns_mode | private_dns_specifier | disable_window_blurs | zen_mode | low_power | cached_apps_freezer | adaptive_battery_management_enabled", RiskLevel.SEGURO, true, "Lectura verificada de claves globales por shell UID 2000."),
         AllowlistRule("wl.settings_get_system", "settings get system", "", "screen_brightness | screen_brightness_mode | screen_off_timeout | show_touches | peak_refresh_rate | min_refresh_rate", RiskLevel.SEGURO, true, "Lectura de claves de pantalla/sistema permitidas."),
         AllowlistRule("wl.settings_get_secure", "settings get secure", "", "doze_always_on | night_display_activated | navigation_mode", RiskLevel.SEGURO, true, "Lectura de AOD, luz cálida y modo de navegación."),
+        AllowlistRule("wl.settings_list", "settings list", "", "system | secure | global (solo lectura para Escáner OEM)", RiskLevel.SEGURO, true, "Lista claves de ajustes OEM para descubrimiento de tweaks ocultos."),
         AllowlistRule("wl.getprop_safe", "getprop", "", "debug.hwui.renderer | ro.hardware.egl | ro.hardware.vulkan | ro.product.cpu.abilist", RiskLevel.SEGURO, true, "Lectura segura de propiedades hardware/GPU."),
         AllowlistRule("wl.pidof_systemui", "pidof", "com.android.systemui", "(solo lectura)", RiskLevel.SEGURO, true, "Lectura real de PID SystemUI para verificación antes/después."),
         AllowlistRule("wl.get_standby_bucket", "am", "get-standby-bucket", "<paquete>", RiskLevel.SEGURO, true, "Lectura real de standby bucket para verificación."),
@@ -794,6 +933,33 @@ object AtlasDefaults {
         AutomationRule("auto.low_bat", "Ahorro al bajar batería", TriggerType.BATERIA_BAJA, "20%", "ahorro", "Activar perfil Ahorro (0.1x)", true),
         AutomationRule("auto.high_temp", "Protección térmica", TriggerType.TEMPERATURA_ALTA, "40 °C", "ahorro", "Avisar y bajar carga a Ahorro", true),
         AutomationRule("auto.night", "Descanso nocturno", TriggerType.HORA_NOCTURNA, "23:00–07:00", "noche", "Activar perfil Noche con luz cálida", false)
+    )
+
+    val defaultContextualRules = listOf(
+        ContextualRule(
+            id = "ctx.power_connected_turbo",
+            name = "Cargador conectado → Rendimiento térmico",
+            trigger = ContextualTriggerKind.POWER_CONNECTED,
+            enabled = false,
+            actionProfileId = "equilibrado",
+            note = "Cambia a perfil seguro al conectar corriente (evita sobrecalentamiento)."
+        ),
+        ContextualRule(
+            id = "ctx.power_disconnected_save",
+            name = "Cargador desconectado → Diario / Ahorro",
+            trigger = ContextualTriggerKind.POWER_DISCONNECTED,
+            enabled = true,
+            actionProfileId = "diario",
+            note = "Vuelve automáticamente a un perfil eficiente al desconectar el cargador."
+        ),
+        ContextualRule(
+            id = "ctx.pkg_replaced_auto_aot",
+            name = "Auto-AOT tras actualización de juego",
+            trigger = ContextualTriggerKind.PACKAGE_REPLACED,
+            enabled = true,
+            autoAotSpeedProfile = true,
+            note = "Ejecuta cmd package compile -m speed-profile -f cuando se actualiza un juego registrado."
+        )
     )
 
     val optionalAiRuntimes = listOf(
@@ -899,6 +1065,15 @@ object AtlasDefaults {
             rollbackStrategy = "Solo lectura sin modificaciones",
             sha256Hint = "sha256:5b21...e702"
         )
+    )
+
+    val parityMatrixV400 = listOf(
+        ParityRow("v4.0.0 Apex Singularity", "Motor de Temas Material 3 Expressive: Material You + 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo", "Global / Sistema", "1:1 Exacto", "Real (ThemeEngine + Compose)", "Pendiente validar"),
+        ParityRow("v4.0.0 Apex Singularity", "FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)", "Global", "1:1 Exacto", "Real (Compose Spring + Haptics)", "Pendiente validar"),
+        ParityRow("v4.0.0 Apex Singularity", "Agente IA Autónomo (ApexAiAgent + AgentToolRegistry 16 tools + GeminiAgentClient + OfflineRuleAndLlmEngine + 3 niveles autonomía)", "Centro Core / Agente IA", "1:1 Exacto (Offline Parser)", "Real (Keystore + Allowlist)", "Pendiente validar"),
+        ParityRow("v4.0.0 Apex Singularity", "Tienda de Módulos v4.0 + docs/modules.json (6 packs curados con SHA-256 real + importación/exportación JSON verificada)", "Centro Core / Módulos", "1:1 Exacto (Web Crypto SHA-256)", "Real (DefaultModuleCatalog)", "Pendiente validar"),
+        ParityRow("v4.0.0 Apex Singularity", "Benchmarks Post-Partida (SessionBenchmarkStore: avg FPS, 1% Low, pico térmico, Δ batería) + Escáner OEM (settings list)", "Juegos / Herramientas", "1:1 Exacto", "Real (Store + ShizukuBridge)", "Pendiente validar"),
+        ParityRow("v4.0.0 Apex Singularity", "Automatización contextual (ContextualAutomationReceiver: cargador + Auto-AOT PACKAGE_REPLACED) y APK Release firmado en CI/CD", "Herramientas / CI", "Espejo honesto", "Real (Receiver + R8 Release)", "Pendiente validar")
     )
 
     val parityMatrixV310 = listOf(

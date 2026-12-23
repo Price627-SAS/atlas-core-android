@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Download, Languages, QrCode, RotateCcw, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
+import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
 import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
@@ -129,7 +129,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '3.1.0',
+        version: '4.0.0',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -197,7 +197,7 @@ export function SistemaView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            9 temas (4 oscuros + 4 claros + Material You), QR, Auto tema, permisos WSS/AxManager, respaldos AES-256-GCM y paridad v3.1.0 Apex Ultra.
+            4 paletas Apex Singularity (v4.0), negro puro OLED, 9 presets clásicos, QR, permisos WSS/AxManager y respaldos AES-256-GCM.
           </p>
         </div>
 
@@ -225,6 +225,65 @@ export function SistemaView() {
 
       {tab === 'temas' && (
         <div className="space-y-6">
+          <div className="ac-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold">Motor de temas Expressive (v4.0)</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.0.0</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {V4_PALETTES.map((p) => {
+                const active = (state.v4Palette ?? 'apex_cyber') === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setState((prev) => ({ ...prev, v4Palette: p.id, darkModePreference: 'dark' }));
+                      pushToast(`Paleta aplicada: ${p.name}`, 'ok');
+                    }}
+                    className={`p-3.5 rounded-[var(--ac-radius-sm)] border text-left transition-all ac-focus ${
+                      active
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ background: p.primary }} />
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.secondary }} />
+                      <span className="text-xs font-semibold truncate">{p.name}</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{p.subtitle}</p>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-6 pt-2 border-t border-[var(--ac-border)]">
+              <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.oledBlackEnabled)}
+                  onChange={(e) => setState((prev) => ({ ...prev, oledBlackEnabled: e.target.checked, darkModePreference: e.target.checked ? 'dark' : prev.darkModePreference }))}
+                  className="h-4 w-4 accent-[var(--ac-accent)]"
+                />
+                Negro puro OLED (#000000)
+              </label>
+              <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.adaptiveAccentEnabled ?? true)}
+                  onChange={(e) => setState((prev) => ({ ...prev, adaptiveAccentEnabled: e.target.checked }))}
+                  className="h-4 w-4 accent-[var(--ac-accent)]"
+                />
+                Acento adaptativo por estado
+              </label>
+            </div>
+          </div>
+
           {/* Auto/Día/Noche + Principiante/Avanzado */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-3">

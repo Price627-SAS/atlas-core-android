@@ -93,10 +93,30 @@ export function IaView() {
       reply = `Temperatura actual: ${state.telemetry.tempC} °C (zona ${thermal}). ${thermal === 'normal' ? 'Todas las operaciones seguras están habilitadas.' : 'Las guardas térmicas protegen el equipo restringiendo fstrim/inferencia/escrituras.'}`;
     } else if (lower.includes('dns')) {
       reply = `Tu DNS privado está ${state.settings.privateDnsProtected ? 'protegido contra reemplazos silenciosos y enmascarado en pantalla' : 'en modo automático'}. Al exportar diagnósticos se redacta automáticamente.`;
+    } else if (lower.includes('emerald') || lower.includes('verde')) {
+      setState((prev) => ({ ...prev, v4Palette: 'emerald_pulse', darkModePreference: 'dark' }));
+      reply = 'Acción ejecutada: paleta cambiada a Emerald Pulse.';
+    } else if (lower.includes('solar') || lower.includes('naranja')) {
+      setState((prev) => ({ ...prev, v4Palette: 'solar_flare', darkModePreference: 'dark' }));
+      reply = 'Acción ejecutada: paleta cambiada a Solar Flare.';
+    } else if (lower.includes('mono') || lower.includes('minimal')) {
+      setState((prev) => ({ ...prev, v4Palette: 'monochrome_pro', darkModePreference: 'dark' }));
+      reply = 'Acción ejecutada: paleta cambiada a Monochrome Pro.';
+    } else if (lower.includes('cyber') || lower.includes('cian')) {
+      setState((prev) => ({ ...prev, v4Palette: 'apex_cyber', darkModePreference: 'dark' }));
+      reply = 'Acción ejecutada: paleta cambiada a Apex Cyber.';
+    } else if (lower.includes('oled')) {
+      const enable = !(lower.includes('desactiv') || lower.includes('apag') || lower.includes('quit'));
+      setState((prev) => ({ ...prev, oledBlackEnabled: enable, darkModePreference: enable ? 'dark' : prev.darkModePreference }));
+      reply = `Acción ejecutada: negro puro OLED ${enable ? 'activado (#000000)' : 'desactivado'}.`;
+    } else if (lower.includes('hud') || lower.includes('overlay')) {
+      const enable = !(lower.includes('apag') || lower.includes('ocult') || lower.includes('desactiv'));
+      setState((prev) => ({ ...prev, apexConfig: { ...prev.apexConfig, overlayLiveVisible: enable } }));
+      reply = `Acción ejecutada: vista previa HUD ${enable ? 'activada' : 'oculta'}.`;
     } else if (lower.includes('riesgo') || lower.includes('shizuku')) {
-      reply = `Autonomía actual: «${state.autonomyLevel}». Incluso en el nivel más alto nunca ejecuto acciones de Riesgo ni desbloqueo la Lista Negra sin tu doble confirmación.`;
+      reply = `Autonomía actual: «${state.aiAutonomyMode ?? 'piloto_inteligente'}». Incluso en el nivel más alto nunca ejecuto acciones de Riesgo ni desbloqueo la Lista Negra sin tu doble confirmación.`;
     } else {
-      reply = `Resumen local (sin nube): Salud depende de ${state.telemetry.tempC} °C, RAM ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB, modo ${state.privilegeMode === 'none' ? 'sin Shizuku' : state.privilegeMode.toUpperCase()} y ${state.journal.length} entrada(s) en el diario cifrado. Pregúntame por batería, temperatura, DNS, almacenamiento o riesgo.`;
+      reply = `Resumen local v4.0 (sin nube): Salud depende de ${state.telemetry.tempC} °C, RAM ${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
     }
 
     const now = new Date().toISOString();
@@ -105,14 +125,14 @@ export function IaView() {
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Neural Core v3.1.0' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.0.0' },
       ],
     }));
     setChatInput('');
   };
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v3.1.0 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.0.0 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 WriteSecureSettings: ${state.hasWriteSecureSettings}
 ThermalC: ${state.telemetry.tempC} (${thermal})

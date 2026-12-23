@@ -72,11 +72,22 @@ jobs:
       - name: Build Debug APK (assembleDebug)
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Rename APK artifact and log size
+      - name: Build Release APK (assembleRelease)
+        run: gradle :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Package APK artifacts and log sizes
         run: |
           mkdir -p build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
-          ls -lh build-artifacts/atlas-core-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk build-artifacts/atlas-core-release.apk
+          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk build-artifacts/atlas-core-release.apk
+          else
+            echo "Release APK not found" >&2
+            exit 1
+          fi
+          ls -lh build-artifacts/atlas-core-debug.apk build-artifacts/atlas-core-release.apk
 
       - name: Upload atlas-core-debug.apk
         uses: actions/upload-artifact@v4
@@ -85,3 +96,12 @@ jobs:
           path: build-artifacts/atlas-core-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload atlas-core-release.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-core-release.apk
+          path: build-artifacts/atlas-core-release.apk
+          if-no-files-found: error
+          retention-days: 30
+

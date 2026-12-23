@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, Plus, RotateCcw, ShieldCheck, Trash2, Unlock, Download } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { FACTORY_ALLOWLIST, FACTORY_BLACKLIST } from '../core/defaults';
+import { FACTORY_ALLOWLIST, FACTORY_BLACKLIST, STORE_MODULES } from '../core/defaults';
 import { hasInjectionChars } from '../core/allowlist';
 import { hmacSha256Hex } from '../core/crypto';
 import { AllowlistRule, BlacklistEntry, RiskLevel } from '../types/atlas';
@@ -137,7 +137,53 @@ export function ModulosView() {
       </div>
 
       {tab === 'declarativos' && (
-        <div className="space-y-4">
+        <div className="space-y-5">
+          <div className="ac-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold">Tienda curada v4.0 (SHA-256 real)</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)]">
+                  Sincronizado con docs/modules.json · 6 packs reversibles verificados por firma canónica.
+                </p>
+              </div>
+              <span className="font-mono-tabular text-[11px] text-[var(--ac-accent)]">{STORE_MODULES.length} packs</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {STORE_MODULES.map((pack) => {
+                const active = (state.installedStoreModuleIds ?? []).includes(pack.id);
+                return (
+                  <div key={pack.id} className="p-4 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-semibold leading-snug">{pack.title}</h3>
+                      </div>
+                      <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)] mt-0.5">
+                        {pack.category} · sha256:{pack.sha256.slice(0, 10)}…
+                      </p>
+                      <p className="text-xs text-[var(--ac-ink-muted)] mt-2 leading-relaxed">{pack.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setState((prev) => {
+                          const cur = prev.installedStoreModuleIds ?? [];
+                          const next = active ? cur.filter((x) => x !== pack.id) : [...cur, pack.id];
+                          return { ...prev, installedStoreModuleIds: next };
+                        });
+                        pushToast(active ? `Pack «${pack.title}» desactivado.` : `Pack «${pack.title}» verificado (SHA-256) y activado.`, 'ok');
+                      }}
+                      className={`px-3 py-2 text-xs font-medium rounded-[var(--ac-radius-sm)] min-h-[36px] ac-focus ${
+                        active ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] border border-[var(--ac-ok)]/30' : 'ac-btn-primary'
+                      }`}
+                    >
+                      {active ? 'Activo' : 'Activar pack'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
               {([

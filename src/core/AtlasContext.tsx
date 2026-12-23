@@ -263,7 +263,18 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     applyThemeToDocument(state.theme, state.darkModePreference);
-  }, [state.theme, state.darkModePreference]);
+    const root = document.documentElement;
+    if (state.v4Palette) {
+      root.setAttribute('data-v4-palette', state.v4Palette);
+    } else {
+      root.removeAttribute('data-v4-palette');
+    }
+    if (state.oledBlackEnabled) {
+      root.setAttribute('data-oled', 'true');
+    } else {
+      root.removeAttribute('data-oled');
+    }
+  }, [state.theme, state.darkModePreference, state.v4Palette, state.oledBlackEnabled]);
 
   // Honest browser telemetry probe
   useEffect(() => {

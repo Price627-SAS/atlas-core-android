@@ -114,6 +114,7 @@ import com.atlascore.android.core.system.DnsProfileSpec
 import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
+import com.atlascore.android.ui.components.AgentAutonomyCard
 import com.atlascore.android.ui.components.ApexFirewallAndHibernationCard
 import com.atlascore.android.ui.components.ApexOverlayAndCrosshairCard
 import com.atlascore.android.ui.components.ApexUltraSessionControlsCard
@@ -121,8 +122,14 @@ import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
 import com.atlascore.android.ui.components.AtlasPillLabel
+import com.atlascore.android.ui.components.ContextualAutomationCard
 import com.atlascore.android.ui.components.FeatureCard
+import com.atlascore.android.ui.components.FloatingNavBar
+import com.atlascore.android.ui.components.FloatingNavItem
 import com.atlascore.android.ui.components.HealthScoreRing
+import com.atlascore.android.ui.components.OemScannerCard
+import com.atlascore.android.ui.components.SessionBenchmarkCard
+import com.atlascore.android.ui.components.ThemeSelectorCard
 import com.atlascore.android.ui.components.ZeroTouchMasterCard
 import com.atlascore.android.ui.components.isZeroTouchAccessibilityEnabled
 import com.atlascore.android.ui.theme.LocalAtlasColors
@@ -144,8 +151,17 @@ private enum class AtlasTab(val label: String, val icon: ImageVector) {
 private val PRIMARY_BOTTOM_TABS = listOf(
     AtlasTab.INICIO,
     AtlasTab.JUEGOS,
-    AtlasTab.HERRAMIENTAS,
-    AtlasTab.MODULOS
+    AtlasTab.HERRAMIENTAS
+)
+
+private val CORE_HUB_TABS = setOf(
+    AtlasTab.IA,
+    AtlasTab.MODULOS,
+    AtlasTab.SISTEMA,
+    AtlasTab.DIARIO,
+    AtlasTab.AUDITORIA,
+    AtlasTab.OPTIMIZAR,
+    AtlasTab.LISTAS
 )
 
 private val MORE_SHEET_TABS = listOf(
@@ -293,43 +309,63 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            Surface(color = ac.surface) {
-                Column(Modifier.navigationBarsPadding()) {
-                    HorizontalDivider(color = ac.border)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PRIMARY_BOTTOM_TABS.forEach { tab ->
-                            AtlasBottomNavItem(
-                                label = tab.label,
-                                icon = tab.icon,
-                                selected = currentTab == tab,
-                                onClick = { currentTab = tab },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        AtlasBottomNavItem(
-                            label = "Más",
-                            icon = Icons.Rounded.MoreHoriz,
-                            selected = isMoreTabActive,
-                            onClick = { showMoreSheet = true },
-                            modifier = Modifier.weight(1f)
-                        )
+            val selectedNavId = when {
+                currentTab == AtlasTab.INICIO -> "panel"
+                currentTab == AtlasTab.JUEGOS -> "juegos"
+                currentTab == AtlasTab.HERRAMIENTAS -> "herramientas"
+                else -> "core"
+            }
+            FloatingNavBar(
+                items = listOf(
+                    FloatingNavItem("panel", "Panel", Icons.Rounded.Home),
+                    FloatingNavItem("juegos", "Juegos", Icons.Rounded.SportsEsports),
+                    FloatingNavItem("herramientas", "Herramientas", Icons.Rounded.Build),
+                    FloatingNavItem("core", "Centro Core", Icons.Rounded.AutoAwesome)
+                ),
+                selectedId = selectedNavId,
+                onSelect = { id ->
+                    currentTab = when (id) {
+                        "panel" -> AtlasTab.INICIO
+                        "juegos" -> AtlasTab.JUEGOS
+                        "herramientas" -> AtlasTab.HERRAMIENTAS
+                        else -> if (currentTab in CORE_HUB_TABS) currentTab else AtlasTab.IA
                     }
                 }
-            }
+            )
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ac.bg)
                 .padding(padding)
         ) {
+            if (currentTab in CORE_HUB_TABS) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        AtlasTab.IA to "Agente IA",
+                        AtlasTab.MODULOS to "Módulos",
+                        AtlasTab.SISTEMA to "Sistema",
+                        AtlasTab.DIARIO to "Diario",
+                        AtlasTab.AUDITORIA to "Auditoría",
+                        AtlasTab.LISTAS to "Listas"
+                    ).forEach { (tab, label) ->
+                        FilterChip(
+                            selected = currentTab == tab,
+                            onClick = { currentTab = tab },
+                            label = { Text(label, maxLines = 1) },
+                            colors = atlasChipColors()
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (currentTab) {
                 AtlasTab.INICIO -> InicioScreen(
                     viewModel,
@@ -358,6 +394,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     }
                 )
                 AtlasTab.SISTEMA -> SistemaScreen(viewModel)
+            }
             }
         }
     }
@@ -1316,6 +1353,9 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item(key = "games_benchmarks") {
+            SessionBenchmarkCard(benchmarks = state.sessionBenchmarks)
+        }
         item(key = "games_header") {
             Spacer(Modifier.height(2.dp))
             Row(
@@ -1635,6 +1675,23 @@ private fun HerramientasScreen(
                 onToggleDndPolicyInGame = { vm.updateApexUltraFlags(dndPolicyInGameEnabled = it) },
                 onTogglePreferGameOverlay = { vm.updateApexUltraFlags(preferNativeGameOverlay = it) },
                 onOpenDndPolicySettings = { vm.openNotificationPolicySettings() }
+            )
+        }
+
+        item {
+            val oemEntries by vm.oemSettings.collectAsState()
+            val oemScanning by vm.oemScanning.collectAsState()
+            OemScannerCard(
+                entries = oemEntries,
+                scanning = oemScanning,
+                onScan = { q -> vm.scanOemSettings(q) }
+            )
+        }
+
+        item {
+            ContextualAutomationCard(
+                rules = state.contextualRules,
+                onToggleRule = { id, enabled -> vm.toggleContextualRule(id, enabled) }
             )
         }
 
@@ -2222,6 +2279,12 @@ private fun IaScreen(vm: AtlasViewModel) {
     ) {
         item {
             Spacer(Modifier.height(2.dp))
+            AgentAutonomyCard(
+                mode = state.aiAutonomyMode,
+                onSelectMode = { mode -> vm.setAgentAutonomyMode(mode) }
+            )
+        }
+        item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("IA neuronal local (sin API key)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                 insight?.let {
@@ -2805,6 +2868,15 @@ private fun SistemaScreen(vm: AtlasViewModel) {
     ) {
         item {
             Spacer(Modifier.height(4.dp))
+            ThemeSelectorCard(
+                selectedPalette = state.v4Palette,
+                oledBlack = state.oledBlackEnabled,
+                adaptiveAccent = state.adaptiveAccentEnabled,
+                onSelectPalette = { palette -> vm.setV4Palette(palette) },
+                onToggleOled = { enabled -> vm.setOledBlack(enabled) },
+                onToggleAdaptive = { enabled -> vm.setAdaptiveAccent(enabled) }
+            )
+            Spacer(Modifier.height(6.dp))
             Text("Temas Material 3 Expressive (4 oscuros + 4 claros)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = state.uxMode == UxMode.PRINCIPIANTE, onClick = { vm.setUxMode(UxMode.PRINCIPIANTE) }, label = { Text("Principiante") }, colors = atlasChipColors())

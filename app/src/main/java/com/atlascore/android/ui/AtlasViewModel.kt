@@ -10,15 +10,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.ai.AiInsight
+import com.atlascore.android.core.ai.ApexAiAgent
 import com.atlascore.android.core.ai.LocalAiEngine
 import com.atlascore.android.core.automation.ApexSessionCoordinator
 import com.atlascore.android.core.automation.NotificationPolicyController
 import com.atlascore.android.core.data.AtlasRepository
+import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.data.JournalRepository
+import com.atlascore.android.core.data.SessionBenchmarkStore
 import com.atlascore.android.core.engine.AutomationEngine
 import com.atlascore.android.core.engine.PsevjEngine
 import com.atlascore.android.core.engine.PsevjRequest
 import com.atlascore.android.core.engine.StepOutcome
+import com.atlascore.android.core.model.AgentAutonomyMode
 import com.atlascore.android.core.model.AiAutonomyLevel
 import com.atlascore.android.core.model.AiChatMessage
 import com.atlascore.android.core.model.AiNeuralWeights
@@ -66,8 +70,13 @@ import com.atlascore.android.core.system.HardwareCompatProfile
 import com.atlascore.android.core.system.HardwareLab
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.NetworkProtocolSnapshot
+import com.atlascore.android.core.model.OemSettingEntry
+import com.atlascore.android.core.model.SessionBenchmark
+import com.atlascore.android.core.model.StoreModuleSpec
+import com.atlascore.android.core.model.V4ThemePalette
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.core.system.OemProfile
+import com.atlascore.android.core.system.OemSettingsScanner
 import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
@@ -171,6 +180,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _systemUiFallbackRecommended = MutableStateFlow(false)
     val systemUiFallbackRecommended: StateFlow<Boolean> = _systemUiFallbackRecommended.asStateFlow()
+
+    private val _oemSettings = MutableStateFlow<List<OemSettingEntry>>(emptyList())
+    val oemSettings: StateFlow<List<OemSettingEntry>> = _oemSettings.asStateFlow()
+
+    private val _oemScanning = MutableStateFlow(false)
+    val oemScanning: StateFlow<Boolean> = _oemScanning.asStateFlow()
 
     init {
         // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
@@ -2392,4 +2407,122 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = msg
         }
     }
+
+    // ---- v4.0.0 Apex Singularity Controls ----
+
+    fun setV4Palette(palette: V4ThemePalette) {
+        viewModelScope.launch {
+            repository.update { it.copy(v4Palette = palette, useV4ExpressiveTheme = true) }
+            _statusMessage.value = "Paleta aplicada: ${palette.displayName}."
+        }
+    }
+
+    fun setOledBlack(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(oledBlackEnabled = enabled) }
+            _statusMessage.value = if (enabled) "Negro puro OLED (#000000) activado." else "Negro puro OLED desactivado."
+        }
+    }
+
+    fun setAdaptiveAccent(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(adaptiveAccentEnabled = enabled) }
+            _statusMessage.value = if (enabled) "Acento adaptativo por estado activado." else "Acento adaptativo desactivado."
+        }
+    }
+
+    fun setAgentAutonomyMode(mode: AgentAutonomyMode) {
+        viewModelScope.launch {
+            repository.update { it.copy(aiAutonomyMode = mode) }
+            _statusMessage.value = "Autonomía IA: ${mode.label}."
+        }
+    }
+
+    fun toggleStoreModule(module: StoreModuleSpec, enable: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (enable) {
+                val check = DefaultModuleCatalog.verifyModuleIntegrity(module)
+                if (!check.valid) {
+                    _statusMessage.value = "Módulo rechazado: ${check.reason}"
+                    return@launch
+                }
+            }
+            repository.update { st ->
+                val next = if (enable) st.installedStoreModuleIds + module.id else st.installedStoreModuleIds - module.id
+                st.copy(installedStoreModuleIds = next)
+            }
+            _statusMessage.value = if (enable) {
+                "Pack «${module.title}» verificado (SHA-256) y activado."
+            } else {
+                "Pack «${module.title}» desactivado."
+            }
+        }
+    }
+
+    fun toggleContextualRule(ruleId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(
+                    contextualRules = st.contextualRules.map { r ->
+                        if (r.id == ruleId) r.copy(enabled = enabled) else r
+                    }
+                )
+            }
+        }
+    }
+
+    fun scanOemSettings(query: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _oemScanning.value = true
+            try {
+                val entries = OemSettingsScanner.scanAllNamespaces(bridge = shizukuBridge, query = query)
+                _oemSettings.value = entries
+                _statusMessage.value = if (entries.isEmpty()) {
+                    "Sin claves OEM coincidentes (verifica Shizuku UID 2000)."
+                } else {
+                    "Escáner OEM: ${entries.size} clave(s) detectada(s)."
+                }
+            } catch (e: Exception) {
+                _statusMessage.value = "Error en Escáner OEM: ${e.javaClass.simpleName}"
+            } finally {
+                _oemScanning.value = false
+            }
+        }
+    }
+
+    fun recordSessionBenchmark(benchmark: SessionBenchmark) {
+        viewModelScope.launch {
+            repository.update { st ->
+                st.copy(sessionBenchmarks = SessionBenchmarkStore.appendBounded(st.sessionBenchmarks, benchmark))
+            }
+        }
+    }
+
+    fun runApexAgentPrompt(prompt: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val st = persistedState.value
+            val decision = ApexAiAgent.evaluateRequest(
+                prompt = prompt,
+                snapshot = snapshot.value,
+                autonomyMode = st.aiAutonomyMode,
+                allowlist = st.allowlist,
+                blacklist = st.blacklist
+            )
+            if (decision.shouldAutoExecute) {
+                for (call in decision.plan.calls) {
+                    when (call.toolName) {
+                        "set_theme_palette" -> {
+                            val name = call.args["palette"]
+                            V4ThemePalette.entries.firstOrNull { it.name == name }?.let { setV4Palette(it) }
+                        }
+                        "toggle_oled_black" -> setOledBlack(call.args["enabled"] == "true")
+                        "toggle_hud_overlay" -> setOverlayDefaultEnabled(call.args["enabled"] == "true")
+                        "scan_oem_settings" -> scanOemSettings("")
+                    }
+                }
+            }
+            _statusMessage.value = decision.plan.explanation
+        }
+    }
 }
+

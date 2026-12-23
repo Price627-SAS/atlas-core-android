@@ -161,6 +161,49 @@
   --ac-danger-soft: rgba(248, 113, 113, 0.14);
 }
 
+/* v4.0.0 Apex Singularity curated palettes */
+.dark[data-v4-palette="apex_cyber"] {
+  --ac-bg: #090D16;
+  --ac-surface: #111827;
+  --ac-surface-2: #1B2436;
+  --ac-accent: #00E5FF;
+  --ac-accent-hover: #00B8D4;
+  --ac-accent-soft: rgba(0, 229, 255, 0.16);
+  --ac-accent-ink: #041A21;
+}
+.dark[data-v4-palette="emerald_pulse"] {
+  --ac-bg: #07120E;
+  --ac-surface: #0D1E18;
+  --ac-surface-2: #152B23;
+  --ac-accent: #00E676;
+  --ac-accent-hover: #00C853;
+  --ac-accent-soft: rgba(0, 230, 118, 0.16);
+  --ac-accent-ink: #051F12;
+}
+.dark[data-v4-palette="solar_flare"] {
+  --ac-bg: #140D07;
+  --ac-surface: #1F150C;
+  --ac-surface-2: #2C1E12;
+  --ac-accent: #FF6D00;
+  --ac-accent-hover: #E65100;
+  --ac-accent-soft: rgba(255, 109, 0, 0.16);
+  --ac-accent-ink: #1C0D02;
+}
+.dark[data-v4-palette="monochrome_pro"] {
+  --ac-bg: #0C0E10;
+  --ac-surface: #14181B;
+  --ac-surface-2: #1E2429;
+  --ac-accent: #ECEFF1;
+  --ac-accent-hover: #CFD8DC;
+  --ac-accent-soft: rgba(236, 239, 241, 0.14);
+  --ac-accent-ink: #0C0E10;
+}
+.dark[data-oled="true"] {
+  --ac-bg: #000000 !important;
+  --ac-surface: #0A0C0F !important;
+  --ac-surface-2: #14171C !important;
+}
+
 html {
   font-size: calc(16px * var(--ac-scale));
   background-color: var(--ac-bg);

@@ -35,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.AtlasModuleSpec
+import com.atlascore.android.core.model.StoreModuleSpec
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasPillLabel
+import com.atlascore.android.ui.components.StoreModulesCatalogCard
 import com.atlascore.android.ui.theme.LocalAtlasColors
 
 @Composable
@@ -79,7 +82,10 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
         onToggleRevoke = { id, revoke -> vm.toggleModuleRevoked(id, revoke) },
         audioSummary = "NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}",
         audioOutputs = audio.activeOutputs.joinToString(", ").ifEmpty { "Sin salidas detectadas" },
-        audioNote = audio.note
+        audioNote = audio.note,
+        storeModules = DefaultModuleCatalog.curatedModules,
+        installedStoreIds = state.installedStoreModuleIds,
+        onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) }
     )
 }
 
@@ -99,7 +105,10 @@ private fun LazyColumnModulos(
     onToggleRevoke: (String, Boolean) -> Unit,
     audioSummary: String,
     audioOutputs: String,
-    audioNote: String
+    audioNote: String,
+    storeModules: List<StoreModuleSpec>,
+    installedStoreIds: Set<String>,
+    onToggleStoreModule: (StoreModuleSpec, Boolean) -> Unit
 ) {
     val ac = LocalAtlasColors.current
 
@@ -164,6 +173,14 @@ private fun LazyColumnModulos(
                 Text("Salidas: $audioOutputs", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 Text(audioNote, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
+        }
+
+        item {
+            StoreModulesCatalogCard(
+                modules = storeModules,
+                installedIds = installedStoreIds,
+                onInstallToggle = onToggleStoreModule
+            )
         }
 
         if (modules.isEmpty()) {

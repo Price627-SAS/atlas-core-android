@@ -376,4 +376,60 @@ export interface AtlasState {
   favoriteFeatureIds: string[];
   activeGameSession: GameSessionSnapshot | null;
   apexConfig: ApexEngineConfig;
+  v4Palette?: V4ThemePalette;
+  oledBlackEnabled?: boolean;
+  adaptiveAccentEnabled?: boolean;
+  aiAutonomyMode?: AgentAutonomyMode;
+  installedStoreModuleIds?: string[];
+  sessionBenchmarks?: SessionBenchmark[];
+  contextualRules?: ContextualRule[];
 }
+
+export type V4ThemePalette = 'apex_cyber' | 'emerald_pulse' | 'solar_flare' | 'monochrome_pro';
+export type AgentAutonomyMode = 'copiloto_seguro' | 'piloto_inteligente' | 'guardian_ai';
+
+export interface StoreModuleSpec {
+  id: string;
+  version: string;
+  title: string;
+  category: string;
+  description: string;
+  author: string;
+  requiresUid2000: boolean;
+  readOnlyFallback: boolean;
+  reversible: boolean;
+  thermalLevel: string;
+  experimental: boolean;
+  preconditions: string[];
+  snapshotKeys: string[];
+  rollbackStrategy: string;
+  commands: string[];
+  tags: string[];
+  sha256: string;
+}
+
+export interface SessionBenchmark {
+  id: string;
+  packageName: string;
+  gameName: string;
+  startedAtIso: string;
+  durationSec: number;
+  avgFps: number;
+  onePercentLowFps: number;
+  startTempC: number;
+  peakTempC: number;
+  batteryStartPct: number;
+  batteryEndPct: number;
+  profileUsed: string;
+}
+
+export interface ContextualRule {
+  id: string;
+  name: string;
+  trigger: 'power_connected' | 'power_disconnected' | 'package_replaced';
+  enabled: boolean;
+  actionProfileId?: string;
+  autoAotSpeedProfile?: boolean;
+  note: string;
+}
+

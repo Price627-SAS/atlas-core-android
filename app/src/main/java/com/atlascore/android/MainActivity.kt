@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlascore.android.ui.AtlasCoreScaffold
 import com.atlascore.android.ui.AtlasViewModel
 import com.atlascore.android.ui.theme.AtlasTheme
+import com.atlascore.android.ui.theme.ThemeEngine
 import com.atlascore.android.ui.theme.ThemeResolver
 import com.atlascore.android.ui.theme.resolveAtlasPalette
 
@@ -51,7 +52,19 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val systemDark = isSystemInDarkTheme()
             val useDark = ThemeResolver.resolveUseDark(persisted.darkModeOverride, systemDark)
-            val activePalette = resolveAtlasPalette(persisted.themePreset, useDark)
+            val activePalette = if (persisted.useV4ExpressiveTheme && persisted.themePreset != com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {
+                ThemeEngine.toAtlasColors(
+                    ThemeEngine.resolveSpec(
+                        palette = persisted.v4Palette,
+                        useDark = useDark,
+                        oledBlack = persisted.oledBlackEnabled,
+                        adaptiveEnabled = persisted.adaptiveAccentEnabled,
+                        activeProfileId = persisted.activeProfileId
+                    )
+                )
+            } else {
+                resolveAtlasPalette(persisted.themePreset, useDark)
+            }
 
             LaunchedEffect(useDark, activePalette.bg, activePalette.surface) {
                 val bgArgb = activePalette.bg.toArgb()
@@ -74,7 +87,12 @@ class MainActivity : ComponentActivity() {
                 preset = persisted.themePreset,
                 darkModeOverride = persisted.darkModeOverride,
                 cornerRadiusDp = persisted.cornerRadiusDp,
-                fontScale = persisted.fontScale
+                fontScale = persisted.fontScale,
+                v4Palette = persisted.v4Palette,
+                useV4ExpressiveTheme = persisted.useV4ExpressiveTheme,
+                oledBlack = persisted.oledBlackEnabled,
+                adaptiveAccentEnabled = persisted.adaptiveAccentEnabled,
+                activeProfileId = persisted.activeProfileId
             ) {
                 if (startupError != null) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
