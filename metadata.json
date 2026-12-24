@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.1.0: módulos reales de audio, red, batería, juegos, privacidad y almacenamiento; perfiles por app, recetas, modo banco, analizadores, widgets, tiles, respaldo y release firmado.",
+  "description": "Atlas Core v4.2.0: diseño Material 3 Expressive, panel real, Lilith IA local, HUD adaptativo, resolución DPI independiente, herramientas, módulos firmados y auditoría reversible.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

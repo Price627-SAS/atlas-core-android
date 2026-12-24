@@ -2903,7 +2903,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = state.uxMode == UxMode.PRINCIPIANTE, onClick = { vm.setUxMode(UxMode.PRINCIPIANTE) }, label = { Text("Principiante") }, colors = atlasChipColors())
                 FilterChip(selected = state.uxMode == UxMode.AVANZADO, onClick = { vm.setUxMode(UxMode.AVANZADO) }, label = { Text("Avanzado") }, colors = atlasChipColors())
-                FilterChip(selected = state.languageCode == "es", onClick = { vm.setLanguage("es") }, label = { Text("ES") }, colors = atlasChipColors())
+                FilterChip(selected = state.languageCode == "es", onClick = { vm.setLanguage("es") }, label = { Text("Español latino") }, colors = atlasChipColors())
                 FilterChip(selected = state.languageCode == "en", onClick = { vm.setLanguage("en") }, label = { Text("EN") }, colors = atlasChipColors())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

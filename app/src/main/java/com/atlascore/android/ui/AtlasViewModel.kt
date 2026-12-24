@@ -547,7 +547,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         val clean = if (code == "en") "en" else "es"
         viewModelScope.launch {
             repository.update { it.copy(languageCode = clean) }
-            _statusMessage.value = if (clean == "en") "Language preference saved: English." else "Idioma guardado: Español."
+            _statusMessage.value = if (clean == "en") "Language preference saved: English." else "Idioma guardado: Español latino."
         }
     }
 

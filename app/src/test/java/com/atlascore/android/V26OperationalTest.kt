@@ -21,9 +21,21 @@ class V26OperationalTest {
 
     private val executor = AllowlistExecutor()
 
+    private fun portableProcess(unixCommand: Array<String>, windowsCommand: Array<String>): java.lang.Process {
+        val command = if ((System.getProperty("os.name") ?: "").startsWith("Windows", ignoreCase = true)) {
+            windowsCommand
+        } else {
+            unixCommand
+        }
+        return ProcessBuilder(*command).start()
+    }
+
     @Test
     fun processRunnerCompletesSlowProcessWithRealExitCodeAndStdout() {
-        val process = ProcessBuilder("sh", "-c", "sleep 0.25; echo atlas-ok").start()
+        val process = portableProcess(
+            unixCommand = arrayOf("sh", "-c", "sleep 0.25; echo atlas-ok"),
+            windowsCommand = arrayOf("powershell.exe", "-NoProfile", "-Command", "Start-Sleep -Milliseconds 250; Write-Output atlas-ok")
+        )
         val res = ProcessRunner.executeProcess(
             process = process,
             timeoutMs = 3_000L,
@@ -37,8 +49,17 @@ class V26OperationalTest {
 
     @Test
     fun processRunnerDrainsLargeConcurrentOutputWithoutDeadlockAndTruncates() {
-        val cmd = "head -c 140000 /dev/zero | tr '\\0' 'A'; head -c 140000 /dev/zero | tr '\\0' 'B' >&2"
-        val process = ProcessBuilder("sh", "-c", cmd).start()
+        val process = if ((System.getProperty("os.name") ?: "").startsWith("Windows", ignoreCase = true)) {
+            ProcessBuilder(
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                "\$o=('A'*140000); \$e=('B'*140000); [Console]::Out.Write(\$o); [Console]::Error.Write(\$e)"
+            ).start()
+        } else {
+            val cmd = "head -c 140000 /dev/zero | tr '\\0' 'A'; head -c 140000 /dev/zero | tr '\\0' 'B' >&2"
+            ProcessBuilder("sh", "-c", cmd).start()
+        }
         val res = ProcessRunner.executeProcess(
             process = process,
             timeoutMs = 5_000L,
@@ -54,7 +75,10 @@ class V26OperationalTest {
 
     @Test
     fun processRunnerEnforcesTimeoutAndDestroysStuckProcess() {
-        val process = ProcessBuilder("sh", "-c", "sleep 5").start()
+        val process = portableProcess(
+            unixCommand = arrayOf("sh", "-c", "sleep 5"),
+            windowsCommand = arrayOf("powershell.exe", "-NoProfile", "-Command", "Start-Sleep -Seconds 5")
+        )
         val start = System.currentTimeMillis()
         val res = ProcessRunner.executeProcess(
             process = process,

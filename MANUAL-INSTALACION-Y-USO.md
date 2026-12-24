@@ -38,7 +38,7 @@ Atlas Core es una app *sideload* (se instala desde un archivo APK, no desde Goog
 
 1. Entra a la página de la última versión:
    **[Releases de Atlas Core](https://github.com/Price627-SAS/atlas-core-android/releases/latest)**
-2. En la sección **Assets**, descarga el archivo **`atlas-core-vX.Y.Z.apk`** (por ejemplo, `atlas-core-v4.1.0.apk`).
+2. En la sección **Assets**, descarga el archivo **`atlas-core-vX.Y.Z.apk`** (por ejemplo, `atlas-core-v4.2.0.apk`).
    - Descarga también `atlas-core-vX.Y.Z.apk.sha256` si quieres verificar el archivo (ver [sección 3](#3-verificar-la-descarga-con-sha-256-recomendado)).
 3. Abre el archivo descargado desde la notificación de descarga o desde tu carpeta **Descargas**.
 4. Si Android dice que tu navegador (o tu gestor de archivos) **no puede instalar apps desconocidas**, toca **Ajustes** y activa **«Permitir desde esta fuente»** para esa app. Luego vuelve atrás y abre el APK otra vez.

@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.0] — 2026-12-24 (versionCode 4200)
+Atlas Core v4.2.0 consolida la experiencia Expressive y completa la entrega:
+- **Diseño v4.2**: Material 3 Expressive con Carbon y OLED AMOLED reales, tema claro/oscuro/automático, paletas curadas, escala UI persistente y barra flotante predictiva.
+- **Panel operativo**: comprobaciones reales, métricas antes/después, guardas térmicas configurables y reversión P-S-E-V-J.
+- **Lilith IA local**: decisiones contextuales, explicación simple, aprendizaje local y chat/voz sin compartir datos personales.
+- **HUD y pantalla**: HUD adaptable con insets seguros; resolución y DPI independientes con restauración de fábrica/actual.
+- **OEM y herramientas**: sensores agrupados, equivalentes honestos, benchmark interpretado y comandos protegidos por privilegios.
+- **Distribución segura**: módulos HTTPS firmados por SHA-256/firma, rollback y revocación; canal, respaldo, modo seguro y actualizaciones guiadas.
+- **Auditoría práctica**: diario cifrado, filtros/búsqueda, interruptores por función, listas blancas/negras y acciones avanzadas colapsables.
+- **Calidad**: pruebas unitarias portables, APK debug/release verificable, SHA-256 y publicación automática de GitHub Actions.
+
 ## [4.1.0] — 2026-12-23 (versionCode 4100)
 Módulos operativos y experiencia v4.1:
 - **Módulos reales**: audio, red, batería, juegos, privacidad y almacenamiento mantienen sondas honestas basadas en Android APIs; no presentan datos simulados como mediciones reales.
