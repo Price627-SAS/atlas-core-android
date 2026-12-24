@@ -4,6 +4,7 @@ import com.atlascore.android.core.engine.PsevjEngine
 import com.atlascore.android.core.engine.PsevjRequest
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.JournalStatus
+import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import org.junit.Assert.assertEquals
@@ -23,6 +24,7 @@ class PsevjEngineTest {
                 moduleId = "atlas.animation_scale_override",
                 command = "settings put global window_animation_scale 0.5",
                 risk = RiskLevel.SEGURO,
+                actor = JournalActor.USER,
                 keyPath = "settings.animation_scale",
                 beforeValue = "1.0",
                 afterValue = "0.5",
@@ -45,6 +47,7 @@ class PsevjEngineTest {
 
         assertTrue(res.ok)
         assertEquals(JournalStatus.OK, res.status)
+        assertEquals(JournalActor.USER, res.entry.actor)
         assertEquals("0.5", state)
         assertEquals(5, res.entry.steps.size)
     }

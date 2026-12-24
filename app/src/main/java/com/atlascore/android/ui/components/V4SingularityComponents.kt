@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -333,9 +335,12 @@ fun ContextualAutomationCard(
 fun StoreModulesCatalogCard(
     modules: List<StoreModuleSpec>,
     installedIds: Set<String>,
-    onInstallToggle: (StoreModuleSpec, Boolean) -> Unit
+    revokedIds: Set<String>,
+    onInstallToggle: (StoreModuleSpec, Boolean) -> Unit,
+    onRevoke: (String, Boolean) -> Unit
 ) {
     val ac = LocalAtlasColors.current
+    var pendingInstall by remember { mutableStateOf<Pair<StoreModuleSpec, Boolean>?>(null) }
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -352,6 +357,7 @@ fun StoreModulesCatalogCard(
         }
         modules.forEach { mod ->
             val installed = mod.id in installedIds
+            val revoked = mod.id in revokedIds
             HorizontalDivider(color = ac.border)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -365,13 +371,51 @@ fun StoreModulesCatalogCard(
                     }
                     OutlinedButton(
                         shape = RoundedCornerShape(10.dp),
-                        onClick = { onInstallToggle(mod, !installed) }
+                        enabled = !revoked,
+                        onClick = { pendingInstall = mod to !installed }
                     ) {
-                        Text(if (installed) "Activo" else "Activar", color = if (installed) ac.ok else ac.accent)
+                        Text(if (installed) "Retirar" else "Instalar", color = if (installed) ac.ok else ac.accent)
+                    }
+                    if (revoked) {
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = { onRevoke(mod.id, false) }
+                        ) { Text("Restaurar", color = ac.warn) }
+                    } else {
+                        TextButton(onClick = { onRevoke(mod.id, true) }) {
+                            Text("Revocar", color = ac.warn)
+                        }
                     }
                 }
                 Text(mod.description, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             }
         }
+    }
+    pendingInstall?.let { (module, install) ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingInstall = null },
+            title = { Text(if (install) "Instalar módulo" else "Retirar módulo") },
+            text = {
+                Text(
+                    if (install) "Se guardará «${module.title}» en la biblioteca local tras verificar su SHA-256. Esta acción no ejecuta comandos del sistema."
+                    else "Se retirará «${module.title}» de la biblioteca instalada."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        onInstallToggle(module, install)
+                        pendingInstall = null
+                    }
+                ) { Text(if (install) "Confirmar instalación" else "Confirmar retirada") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingInstall = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
     }
 }

@@ -1,6 +1,7 @@
 package com.atlascore.android.core.security
 
 import com.atlascore.android.core.model.ThermalZone
+import com.atlascore.android.core.model.ThermalGuardConfig
 import java.util.Locale
 
 data class GuardDecision(
@@ -40,19 +41,32 @@ object ThermalGuard {
      * - > 44.0 °C: forces preventive rollback of resolution, GameManager, and fixed performance.
      * - > 41.0 °C: degrades extreme profile to Balanced (1.0x / standard) and alerts overlay HUD.
      */
-    fun evaluateApexSessionThermal(tempCelsius: Float): ApexThermalDecision {
+    fun evaluateApexSessionThermal(
+        tempCelsius: Float,
+        systemThermalStatus: Int? = null,
+        config: ThermalGuardConfig = ThermalGuardConfig()
+    ): ApexThermalDecision {
         val zone = classify(tempCelsius)
         val formatted = String.format(Locale.US, "%.1f", tempCelsius)
         return when {
-            tempCelsius > APEX_ROLLBACK_MIN_CELSIUS -> ApexThermalDecision(
+            config.systemThermalGuardEnabled && systemThermalStatus != null &&
+                systemThermalStatus >= config.systemRollbackStatus -> ApexThermalDecision(
                 action = ApexThermalAction.FORCE_ROLLBACK,
                 zone = zone,
-                reason = "Temperatura crítica ($formatted °C > 44.0 °C): rollback preventivo automático para proteger la batería."
+                reason = "Estado térmico Android crítico ($systemThermalStatus): rollback preventivo."
             )
-            tempCelsius > APEX_DEGRADE_MIN_CELSIUS -> ApexThermalDecision(
+            config.batteryGuardEnabled && tempCelsius > config.batteryCriticalCelsius ||
+                tempCelsius > APEX_ROLLBACK_MIN_CELSIUS -> ApexThermalDecision(
+                action = ApexThermalAction.FORCE_ROLLBACK,
+                zone = zone,
+                reason = "Temperatura crítica ($formatted °C): rollback preventivo automático para proteger la batería."
+            )
+            config.systemThermalGuardEnabled && systemThermalStatus != null &&
+                systemThermalStatus >= config.systemWarnStatus ||
+                tempCelsius > APEX_DEGRADE_MIN_CELSIUS -> ApexThermalDecision(
                 action = ApexThermalAction.DEGRADE_TO_BALANCED,
                 zone = zone,
-                reason = "Temperatura alta ($formatted °C > 41.0 °C): perfil degradado a Equilibrado (1.0x)."
+                reason = "Estado térmico elevado (Android=$systemThermalStatus, batería=$formatted °C): perfil degradado a Equilibrado."
             )
             else -> ApexThermalDecision(
                 action = ApexThermalAction.OPTIMAL,
@@ -62,13 +76,21 @@ object ThermalGuard {
         }
     }
 
-    fun checkWriteAllowed(tempCelsius: Float, riskOverrideConfirmed: Boolean = false): GuardDecision {
+    fun checkWriteAllowed(
+        tempCelsius: Float,
+        riskOverrideConfirmed: Boolean = false,
+        systemThermalStatus: Int? = null,
+        config: ThermalGuardConfig = ThermalGuardConfig()
+    ): GuardDecision {
         val zone = classify(tempCelsius)
         return when {
-            zone == ThermalZone.CRITICAL && !riskOverrideConfirmed -> GuardDecision(
+            (config.batteryGuardEnabled && tempCelsius >= config.batteryCriticalCelsius ||
+                config.systemThermalGuardEnabled && systemThermalStatus != null &&
+                systemThermalStatus >= config.systemRollbackStatus ||
+                zone == ThermalZone.CRITICAL) && !riskOverrideConfirmed -> GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "Guarda térmica crítica (${String.format(Locale.US, "%.1f", tempCelsius)} °C ≥ 42 °C): escrituras y automatizaciones bloqueadas."
+                reason = "Guarda térmica: batería ${String.format(Locale.US, "%.1f", tempCelsius)} °C · Android=${systemThermalStatus ?: "N/D"}; escrituras bloqueadas."
             )
             else -> GuardDecision(
                 allowed = true,
@@ -98,13 +120,24 @@ object ThermalGuard {
         }
     }
 
-    fun checkFstrimAllowed(tempCelsius: Float, batteryPct: Int, charging: Boolean): GuardDecision {
+    fun checkFstrimAllowed(
+        tempCelsius: Float,
+        batteryPct: Int,
+        charging: Boolean,
+        config: ThermalGuardConfig = ThermalGuardConfig(),
+        systemThermalStatus: Int? = null
+    ): GuardDecision {
         val zone = classify(tempCelsius)
-        if (zone != ThermalZone.NORMAL) {
+        val resumeTemp = config.coolingResumeCelsius.coerceIn(30f, NORMAL_MAX_CELSIUS)
+        if (config.batteryGuardEnabled && tempCelsius > resumeTemp ||
+            config.systemThermalGuardEnabled && systemThermalStatus != null &&
+            systemThermalStatus >= config.systemWarnStatus ||
+            zone != ThermalZone.NORMAL
+        ) {
             return GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "fstrim bloqueado: temperatura ${String.format(Locale.US, "%.1f", tempCelsius)} °C (exige ≤38 °C)."
+                reason = "fstrim bloqueado: batería ${String.format(Locale.US, "%.1f", tempCelsius)} °C / estado Android ${systemThermalStatus ?: "N/D"} (enfriamiento ≤${resumeTemp.toInt()} °C)."
             )
         }
         if (batteryPct < FSTRIM_MIN_BATTERY_PCT && !charging) {

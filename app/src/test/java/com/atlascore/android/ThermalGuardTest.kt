@@ -1,6 +1,8 @@
 package com.atlascore.android
 
 import com.atlascore.android.core.model.ThermalZone
+import com.atlascore.android.core.model.ThermalGuardConfig
+import com.atlascore.android.core.security.ApexThermalAction
 import com.atlascore.android.core.security.ThermalGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,5 +31,31 @@ class ThermalGuardTest {
         assertTrue(ThermalGuard.checkFstrimAllowed(tempCelsius = 35f, batteryPct = 20, charging = true).allowed)
         assertFalse(ThermalGuard.checkFstrimAllowed(tempCelsius = 35f, batteryPct = 20, charging = false).allowed)
         assertFalse(ThermalGuard.checkFstrimAllowed(tempCelsius = 39.5f, batteryPct = 80, charging = true).allowed)
+    }
+
+    @Test
+    fun configuredSystemAndBatteryGuardsBlockAndRequestCooling() {
+        val config = ThermalGuardConfig(
+            systemThermalGuardEnabled = true,
+            systemWarnStatus = 2,
+            systemRollbackStatus = 4,
+            batteryGuardEnabled = true,
+            batteryCriticalCelsius = 40f,
+            coolingResumeCelsius = 36f
+        )
+
+        assertEquals(
+            ApexThermalAction.DEGRADE_TO_BALANCED,
+            ThermalGuard.evaluateApexSessionThermal(35f, systemThermalStatus = 2, config = config).action
+        )
+        assertFalse(
+            ThermalGuard.checkWriteAllowed(35f, systemThermalStatus = 4, config = config).allowed
+        )
+        assertFalse(
+            ThermalGuard.checkWriteAllowed(40f, systemThermalStatus = 0, config = config).allowed
+        )
+        assertFalse(
+            ThermalGuard.checkFstrimAllowed(37f, batteryPct = 80, charging = true, config = config).allowed
+        )
     }
 }

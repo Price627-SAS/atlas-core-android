@@ -54,9 +54,11 @@ class DeviceInspector(private val context: Context) {
         }.onFailure { warnings += "Batería: ${it.javaClass.simpleName}" }
 
         var thermalLabel = "No expuesto"
+        var thermalStatusLevel: Int? = null
         runCatching {
             val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            thermalLabel = when (powerManager?.currentThermalStatus) {
+            thermalStatusLevel = powerManager?.currentThermalStatus
+            thermalLabel = when (thermalStatusLevel) {
                 PowerManager.THERMAL_STATUS_NONE -> "Normal"
                 PowerManager.THERMAL_STATUS_LIGHT -> "Ligera"
                 PowerManager.THERMAL_STATUS_MODERATE -> "Moderada"
@@ -232,6 +234,7 @@ class DeviceInspector(private val context: Context) {
             charging = charging,
             tempCelsius = tempC,
             thermalStatusLabel = thermalLabel,
+            systemThermalStatus = thermalStatusLevel,
             ramUsedMb = ramUsedMb,
             ramTotalMb = ramTotalMb,
             storageUsedGb = storageUsedGb,
@@ -267,13 +270,32 @@ class DeviceInspector(private val context: Context) {
 
     fun captureSnapshot(): DeviceSnapshot = captureSnapshotSafe().snapshot
 
-    fun listHardwareSensors(limit: Int = 18): List<String> {
+    fun listHardwareSensors(limit: Int = 64): List<String> {
         return runCatching {
             val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return emptyList()
             sm.getSensorList(Sensor.TYPE_ALL)
                 .take(limit)
-                .map { "${it.name} (${it.vendor})" }
+                .map { "${sensorCategory(it.type)} · ${it.name} (${it.vendor})" }
+                .sorted()
         }.getOrDefault(emptyList())
+    }
+
+    private fun sensorCategory(type: Int): String = when (type) {
+        Sensor.TYPE_ACCELEROMETER,
+        Sensor.TYPE_GRAVITY,
+        Sensor.TYPE_GYROSCOPE,
+        Sensor.TYPE_LINEAR_ACCELERATION,
+        Sensor.TYPE_ROTATION_VECTOR,
+        Sensor.TYPE_STEP_COUNTER,
+        Sensor.TYPE_STEP_DETECTOR -> "Movimiento"
+        Sensor.TYPE_MAGNETIC_FIELD,
+        Sensor.TYPE_PROXIMITY -> "Posición"
+        Sensor.TYPE_LIGHT,
+        Sensor.TYPE_PRESSURE,
+        Sensor.TYPE_RELATIVE_HUMIDITY,
+        Sensor.TYPE_AMBIENT_TEMPERATURE -> "Ambiente"
+        Sensor.TYPE_HEART_RATE -> "Salud"
+        else -> "Otros"
     }
 
     fun auditInstalledApps(limit: Int = 35): List<AuditedAppInfo> {

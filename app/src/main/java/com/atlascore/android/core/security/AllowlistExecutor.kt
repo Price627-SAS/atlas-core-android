@@ -464,7 +464,7 @@ class AllowlistExecutor(
             "wl.fstrim" -> {
                 if (rest.isEmpty()) true to "" else false to "sm fstrim no acepta argumentos."
             }
-            else -> true to ""
+            else -> false to "Regla sin validador tipado: solo se ejecutan comandos de fábrica con parámetros validados."
         }
     }
 

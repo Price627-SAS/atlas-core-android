@@ -248,6 +248,36 @@ object EffectVerifier {
         }
     }
 
+    fun parseWmSizeOverride(raw: String): String? =
+        Regex("""Override size:\s*(\d+x\d+)""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)
+
+    fun parseWmDensityOverride(raw: String): Int? =
+        Regex("""Override density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(raw)
+            ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 160..640 }
+
+    fun parseWmPhysicalSize(raw: String): Pair<Int, Int>? =
+        Regex("""Physical size:\s*(\d+)x(\d+)""", RegexOption.IGNORE_CASE).find(raw)?.let { match ->
+            val width = match.groupValues[1].toIntOrNull()
+            val height = match.groupValues[2].toIntOrNull()
+            if (width != null && height != null && width in 480..4096 && height in 480..4096) {
+                width to height
+            } else null
+        }
+
+    fun parseWmPhysicalDensity(raw: String): Int? =
+        Regex("""Physical density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(raw)
+            ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 160..640 }
+
+    fun parseWmDensitySummary(raw: String): String {
+        val physical = parseWmPhysicalDensity(raw)
+        val override = parseWmDensityOverride(raw)
+        return when {
+            physical != null && override != null -> "Override: $override dpi (Física: $physical dpi)"
+            physical != null -> "Física: $physical dpi"
+            else -> "No expuesta"
+        }
+    }
+
     fun verifyCachedAppsFreezer(expected: String, readBackRaw: String): StepOutcome {
         val clean = readBackRaw.trim().lowercase()
         return if (clean == expected.lowercase()) {

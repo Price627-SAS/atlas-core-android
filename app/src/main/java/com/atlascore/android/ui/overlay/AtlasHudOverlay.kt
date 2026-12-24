@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,6 +86,9 @@ data class OverlayHudState(
     val thermalWarning: String? = null,
     val firewallActive: Boolean = false,
     val oledPixelShiftEnabled: Boolean = true,
+    val overlaySizePercent: Int = 100,
+    val overlayOpacityPercent: Int = 92,
+    val overlayColorHex: String = "#3DD6A4",
     val crosshair: CrosshairConfig = CrosshairConfig()
 )
 
@@ -123,10 +127,12 @@ fun AtlasHudOverlay(
         }
     }
 
-    val accent = Color(0xFF3DD6A4)
+    val accent = parseSafeColor(state.overlayColorHex)
     val warnAccent = Color(0xFFF5A524)
     val critAccent = Color(0xFFFF5A5F)
     val bg = Color(0xEE101418)
+    val scale = state.overlaySizePercent.coerceIn(75, 125) / 100f
+    val opacity = state.overlayOpacityPercent.coerceIn(35, 100) / 100f
     val borderColor = when {
         state.tempCelsius > 44f -> critAccent
         state.tempCelsius > 41f -> warnAccent
@@ -140,6 +146,11 @@ fun AtlasHudOverlay(
             border = BorderStroke(1.dp, borderColor),
             tonalElevation = 6.dp,
             modifier = Modifier
+                .graphicsLayer {
+                    alpha = opacity
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
@@ -180,6 +191,11 @@ fun AtlasHudOverlay(
             border = BorderStroke(1.dp, borderColor),
             tonalElevation = 10.dp,
             modifier = Modifier
+                .graphicsLayer {
+                    alpha = opacity
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .width(292.dp)
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->

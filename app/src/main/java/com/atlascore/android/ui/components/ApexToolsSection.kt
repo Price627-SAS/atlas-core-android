@@ -135,6 +135,7 @@ fun ApexOverlayAndCrosshairCard(
     onStopOverlay: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
     onUpdateCrosshair: (Boolean, CrosshairStyle, String, Int) -> Unit,
+    onUpdateOverlayStyle: (Int, String, Int) -> Unit,
     onToggleOledPixelShift: (Boolean) -> Unit = {}
 ) {
     val ac = LocalAtlasColors.current
@@ -176,6 +177,49 @@ fun ApexOverlayAndCrosshairCard(
                     onCheckedChange = onToggleOverlayDefault
                 )
             }
+
+            Text("Aspecto del HUD", fontWeight = FontWeight.Medium, color = ac.ink)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Color:", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
+                paletteColors.forEach { hex ->
+                    val color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(ac.accent)
+                    val selected = config.overlayColorHex.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .background(color, CircleShape)
+                            .border(if (selected) 2.5.dp else 1.dp, if (selected) ac.ink else ac.border, CircleShape)
+                            .clickable {
+                                onUpdateOverlayStyle(config.overlaySizePercent, hex, config.overlayOpacityPercent)
+                            }
+                    )
+                }
+            }
+            Column {
+                Text("Tamaño: ${config.overlaySizePercent}%", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
+                Slider(
+                    value = config.overlaySizePercent.toFloat(),
+                    onValueChange = { value ->
+                        onUpdateOverlayStyle(value.toInt(), config.overlayColorHex, config.overlayOpacityPercent)
+                    },
+                    valueRange = 75f..125f
+                )
+            }
+            Column {
+                Text("Opacidad: ${config.overlayOpacityPercent}%", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
+                Slider(
+                    value = config.overlayOpacityPercent.toFloat(),
+                    onValueChange = { value ->
+                        onUpdateOverlayStyle(config.overlaySizePercent, config.overlayColorHex, value.toInt())
+                    },
+                    valueRange = 35f..100f
+                )
+            }
+            Text("Arrastra la píldora para cambiar su posición; el ajuste se conserva en este dispositivo.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

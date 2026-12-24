@@ -154,7 +154,11 @@ class ApexSessionCoordinator(
         ioMutex.withLock {
             val state = repository.stateFlow.first()
             val snap = inspector.captureSnapshotSafe(shizukuBridge.queryStatus()).snapshot
-            val decision = ThermalGuard.evaluateApexSessionThermal(snap.tempCelsius)
+            val decision = ThermalGuard.evaluateApexSessionThermal(
+                snap.tempCelsius,
+                snap.systemThermalStatus,
+                state.thermalGuardConfig
+            )
             val session = state.activeGameSession
             when (decision.action) {
                 ApexThermalAction.FORCE_ROLLBACK -> {
@@ -271,7 +275,11 @@ class ApexSessionCoordinator(
     private suspend fun startSessionLocked(game: GameEntry, state: AtlasPersistedState): String {
         val sz = shizukuBridge.queryStatus()
         val snap = inspector.captureSnapshotSafe(sz).snapshot
-        val thermalDecision = ThermalGuard.evaluateApexSessionThermal(snap.tempCelsius)
+        val thermalDecision = ThermalGuard.evaluateApexSessionThermal(
+            snap.tempCelsius,
+            snap.systemThermalStatus,
+            state.thermalGuardConfig
+        )
         if (thermalDecision.action == ApexThermalAction.FORCE_ROLLBACK) {
             appendJournalRecord(
                 action = "Apex Session: ${game.name}",
@@ -312,12 +320,16 @@ class ApexSessionCoordinator(
         var prevPeakHz: String? = null
         var prevMinHz: String? = null
         var prevWmSize: String? = null
+        var prevWmDensity: Int? = null
         var usedGameOverlay = false
         val softHibernatedBuckets = mutableMapOf<String, String>()
 
         val hasUid2000 = snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000
         if (hasUid2000) {
             prevWmSize = shizukuBridge.executeViaUserServiceOrShell(listOf("wm", "size")).stdout.trim().ifBlank { null }
+            prevWmDensity = EffectVerifier.parseWmDensityOverride(
+                shizukuBridge.executeViaUserServiceOrShell(listOf("wm", "density")).stdout
+            )
             prevPeakHz = shizukuBridge.executeViaUserServiceOrShell(
                 listOf("settings", "get", "system", "peak_refresh_rate")
             ).stdout.trim().ifBlank { null }
@@ -465,7 +477,7 @@ class ApexSessionCoordinator(
             prevWmSizeOverride = prevWmSize,
             prevFixedPerformance = snap.fixedPerformanceMode == true,
             startedAtEpochMs = System.currentTimeMillis(),
-            prevWmDensity = physDpi,
+            prevWmDensity = prevWmDensity,
             prevMasterSync = prevMasterSync,
             prevPeakRefreshRate = prevPeakHz,
             prevMinRefreshRate = prevMinHz,
@@ -522,8 +534,7 @@ class ApexSessionCoordinator(
                 executeValidatedRawCommand(EffectVerifier.buildGameOverlayDeleteCommand(pkg), state)
                 executeValidatedRawCommand("cmd game set --mode 1 --fps 60 --downscale 1.0 $pkg", state)
             }
-            executeValidatedRawCommand("wm size reset", state)
-            executeValidatedRawCommand("wm density reset", state)
+            restoreDisplayOverrides(state, session)
             executeValidatedRawCommand("cmd power set-fixed-performance-mode-enabled false", state)
         }
         repository.update { current ->
@@ -565,8 +576,7 @@ class ApexSessionCoordinator(
                 executeValidatedRawCommand("am set-standby-bucket $bgPkg $targetBucket", state)
                 executeValidatedRawCommand("cmd appops set $bgPkg RUN_ANY_IN_BACKGROUND allow", state)
             }
-            executeValidatedRawCommand("wm size reset", state)
-            executeValidatedRawCommand("wm density reset", state)
+            restoreDisplayOverrides(state, session)
             executeValidatedRawCommand("cmd notification set_dnd off", state)
             executeValidatedRawCommand("cmd power set-fixed-performance-mode-enabled false", state)
 
@@ -617,17 +627,27 @@ class ApexSessionCoordinator(
         appendJournalRecord(
             action = "Rollback automático Apex Ultra",
             moduleId = "atlas.apex_rollback",
-            command = "device_config delete game_overlay | wm size reset | cmd game set --mode 1 | SurfaceFlinger -disable",
+            command = "device_config delete game_overlay | restaurar wm size/density previos | cmd game set --mode 1 | SurfaceFlinger -disable",
             risk = RiskLevel.SEGURO,
             status = JournalStatus.ROLLED_BACK,
             reversible = false,
             rolledBack = true,
             beforeValue = session?.gameName ?: "Sesión previa",
-            afterValue = "Valores de fábrica restaurados",
+            afterValue = "Valores previos de pantalla restaurados",
             detail = reason
         )
 
         return "Rollback completado ($reason)."
+    }
+
+    private suspend fun restoreDisplayOverrides(state: AtlasPersistedState, session: GameSessionSnapshot?) {
+        val sizeOverride = session?.prevWmSizeOverride?.let(EffectVerifier::parseWmSizeOverride)
+        val sizeCommand = sizeOverride?.let { "wm size $it" } ?: "wm size reset"
+        executeValidatedRawCommand(sizeCommand, state)
+
+        val densityOverride = session?.prevWmDensity?.takeIf { it in 160..640 }
+        val densityCommand = densityOverride?.let { "wm density $it" } ?: "wm density reset"
+        executeValidatedRawCommand(densityCommand, state)
     }
 
     private fun parseBucketLabel(rawOut: String): String? {

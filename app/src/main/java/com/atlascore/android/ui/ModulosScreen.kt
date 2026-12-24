@@ -50,13 +50,14 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
     val audio by vm.audioReport.collectAsState()
     var subTab by remember { mutableIntStateOf(0) } // 0=Catálogo, 1=Instalados, 2=Updates, 3=Revocados
     var newSourceUrl by remember { mutableStateOf("") }
+    var publisherKeyInput by remember { mutableStateOf("") }
 
     // Deduplicate strictly by id so zero duplicate modules ever render.
     val uniqueModules = remember { AtlasDefaults.declarativeModules.distinctBy { it.id } }
 
     val modules = uniqueModules.filter { mod ->
         val isRevoked = mod.revoked || mod.id in state.revokedModuleIds
-        when (subTab) {
+        (!state.safeModeEnabled || !mod.experimental) && when (subTab) {
             1 -> mod.installed && !isRevoked
             2 -> mod.updateAvailable && !isRevoked
             3 -> isRevoked
@@ -78,14 +79,28 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
             vm.addCommunitySource(newSourceUrl)
             newSourceUrl = ""
         },
+        onFetchCatalog = vm::fetchCommunityCatalog,
+        publisherKeyInput = publisherKeyInput,
+        onPublisherKeyChange = { publisherKeyInput = it },
+        trustedPublisherKeyCount = state.trustedModulePublisherKeys.size,
+        onTrustPublisherKey = {
+            vm.trustModulePublisherKey(publisherKeyInput)
+            publisherKeyInput = ""
+        },
         onToggleEnabled = { id, enabled -> vm.toggleModuleEnabled(id, enabled) },
         onToggleRevoke = { id, revoke -> vm.toggleModuleRevoked(id, revoke) },
         audioSummary = "NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}",
         audioOutputs = audio.activeOutputs.joinToString(", ").ifEmpty { "Sin salidas detectadas" },
         audioNote = audio.note,
-        storeModules = DefaultModuleCatalog.curatedModules,
+        storeModules = (DefaultModuleCatalog.curatedModules + state.downloadedStoreModules)
+            .distinctBy { it.id }
+            .filter { !state.safeModeEnabled || !it.experimental },
         installedStoreIds = state.installedStoreModuleIds,
-        onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) }
+        revokedStoreIds = state.revokedModuleIds,
+        onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) },
+        onRevokeStoreModule = { id, revoked ->
+            if (revoked) vm.revokeStoreModule(id) else vm.toggleModuleRevoked(id, false)
+        },
     )
 }
 
@@ -101,6 +116,11 @@ private fun LazyColumnModulos(
     newSourceUrl: String,
     onSourceChange: (String) -> Unit,
     onAddSource: () -> Unit,
+    onFetchCatalog: (String) -> Unit,
+    publisherKeyInput: String,
+    onPublisherKeyChange: (String) -> Unit,
+    trustedPublisherKeyCount: Int,
+    onTrustPublisherKey: () -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit,
     onToggleRevoke: (String, Boolean) -> Unit,
     audioSummary: String,
@@ -108,7 +128,9 @@ private fun LazyColumnModulos(
     audioNote: String,
     storeModules: List<StoreModuleSpec>,
     installedStoreIds: Set<String>,
-    onToggleStoreModule: (StoreModuleSpec, Boolean) -> Unit
+    revokedStoreIds: Set<String>,
+    onToggleStoreModule: (StoreModuleSpec, Boolean) -> Unit,
+    onRevokeStoreModule: (String, Boolean) -> Unit
 ) {
     val ac = LocalAtlasColors.current
 
@@ -179,7 +201,9 @@ private fun LazyColumnModulos(
             StoreModulesCatalogCard(
                 modules = storeModules,
                 installedIds = installedStoreIds,
-                onInstallToggle = onToggleStoreModule
+                revokedIds = revokedStoreIds,
+                onInstallToggle = onToggleStoreModule,
+                onRevoke = onRevokeStoreModule
             )
         }
 
@@ -293,8 +317,23 @@ private fun LazyColumnModulos(
                     fontWeight = FontWeight.SemiBold,
                     color = ac.ink
                 )
-                sources.forEach { src ->
-                    Text("• $src", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text(
+                    "Claves Ed25519 confiables: $trustedPublisherKeyCount · Los catálogos sin firma válida y módulos con SHA-256 incorrecto se rechazan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                sources.forEach { source ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(source, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { onFetchCatalog(source) },
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Descargar / verificar", color = ac.accent) }
+                    }
                 }
                 OutlinedTextField(
                     value = newSourceUrl,
@@ -310,6 +349,24 @@ private fun LazyColumnModulos(
                 ) {
                     Text("Añadir fuente HTTPS", fontWeight = FontWeight.SemiBold)
                 }
+                OutlinedTextField(
+                    value = publisherKeyInput,
+                    onValueChange = onPublisherKeyChange,
+                    label = { Text("Clave pública Ed25519 (Base64 X.509)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedButton(
+                    onClick = onTrustPublisherKey,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Confiar en esta clave", color = ac.warn)
+                }
+                Text(
+                    "Confía solo en claves cuyo origen hayas verificado por un canal independiente. Descargar verifica la firma y cada SHA-256; no ejecuta acciones del módulo.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.warn
+                )
             }
             Spacer(Modifier.height(20.dp))
         }

@@ -4,6 +4,7 @@ import com.atlascore.android.core.model.AiAutonomyLevel
 import com.atlascore.android.core.model.AiChatMessage
 import com.atlascore.android.core.model.AiNeuralWeights
 import com.atlascore.android.core.model.DeviceSnapshot
+import com.atlascore.android.core.model.DeviceBenchmarkRecord
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.SnapshotSample
 import com.atlascore.android.core.security.ThermalGuard
@@ -78,7 +79,8 @@ object LocalAiEngine {
     fun evaluate(
         snap: DeviceSnapshot,
         weights: AiNeuralWeights,
-        history: List<SnapshotSample> = emptyList()
+        history: List<SnapshotSample> = emptyList(),
+        benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList()
     ): AiInsight {
         val heavyGuard = ThermalGuard.checkHeavyAiAllowed(snap.tempCelsius)
         val trend = analyzeTrends(history)
@@ -87,12 +89,18 @@ object LocalAiEngine {
         val batteryNorm = (snap.batteryPct / 100f).coerceIn(0f, 1f)
         val ramNorm = if (snap.ramTotalMb > 0) (snap.ramUsedMb.toFloat() / snap.ramTotalMb.toFloat()).coerceIn(0f, 1f) else 0.5f
         val diskNorm = if (snap.storageTotalGb > 0) (snap.storageUsedGb.toFloat() / snap.storageTotalGb.toFloat()).coerceIn(0f, 1f) else 0.5f
+        val latestBenchmark = benchmarkHistory.firstOrNull()
+        val bestCpuScore = benchmarkHistory.maxOfOrNull { it.cpuScoreOpsPerSec }?.coerceAtLeast(1L) ?: 1L
+        val cpuPerformance = latestBenchmark?.cpuScoreOpsPerSec?.toFloat()?.div(bestCpuScore)?.coerceIn(0f, 1f) ?: 0.5f
+        val networkPressure = latestBenchmark?.networkTcpLatencyMs?.toFloat()?.div(500f)?.coerceIn(0f, 1f) ?: 0.5f
 
         val logit = weights.bias +
             weights.wThermal * thermalNorm +
             weights.wBattery * batteryNorm +
             weights.wRamPressure * ramNorm +
             weights.wStoragePressure * diskNorm +
+            weights.wCpuPerformance * cpuPerformance +
+            weights.wNetworkLatency * networkPressure +
             (if (weights.samplesSeen > 0) 0.1f * weights.wSuccessFeedback else 0f)
 
         val score = (sigmoid(logit.toDouble()) * 100.0).toInt().coerceIn(0, 100)
@@ -111,13 +119,18 @@ object LocalAiEngine {
             append(" · Bat ${snap.batteryPct}%")
             if (snap.ramTotalMb > 0) append(" · RAM ${(ramNorm * 100).toInt()}%")
             if (snap.storageTotalGb > 0) append(" · Disco ${(diskNorm * 100).toInt()}%")
+            latestBenchmark?.let { bench ->
+                append(" · CPU bench ${bench.cpuScoreOpsPerSec} op/s")
+                append(" · RTT ${bench.networkTcpLatencyMs?.let { "$it ms" } ?: "N/D"}")
+            }
+            append(" · GPU N/D")
             append(" (aprendizaje: ${weights.samplesSeen} ev. · 👍${weights.helpfulVotes} 👎${weights.unhelpfulVotes})")
         }
 
         val suggested = when {
             !heavyGuard.allowed -> heavyGuard.reason
             snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU -> "Autoriza Shizuku UID 2000 para habilitar cambios reales verificables."
-            kotlin.math.abs(snap.windowAnimationScale - 0.5f) > 0.05f -> "Ejecutar Todo listo (0.5x reversible)"
+            kotlin.math.abs(snap.windowAnimationScale - 0.5f) > 0.05f -> "Ejecutar Todo listo con tu selección (reversible y verificado)"
             else -> null
         }
 
@@ -171,10 +184,11 @@ object LocalAiEngine {
         snap: DeviceSnapshot,
         weights: AiNeuralWeights,
         autonomy: AiAutonomyLevel,
-        history: List<SnapshotSample> = emptyList()
+        history: List<SnapshotSample> = emptyList(),
+        benchmarkHistory: List<DeviceBenchmarkRecord> = emptyList()
     ): AiChatReply {
         val q = userText.trim().lowercase(Locale.ROOT)
-        val insight = evaluate(snap, weights, history)
+        val insight = evaluate(snap, weights, history, benchmarkHistory)
         val now = Instant.now().toString()
         val msgId = "ai_${UUID.randomUUID().toString().take(8)}"
 
@@ -189,9 +203,9 @@ object LocalAiEngine {
                         id = msgId,
                         role = "assistant",
                         text = if (canAct) {
-                            "Delegando Todo listo (0.5x seguro, reversible y verificado). ${insight.reason}."
+                            "Delegando Todo listo; respetará la escala seleccionada, con reversión y verificación. ${insight.reason}."
                         } else {
-                            "Diagnóstico: ${insight.reason}. Autonomía: ${autonomy.label}. Pulsa Todo listo para aplicar 0.5x."
+                            "Diagnóstico: ${insight.reason}. Autonomía: ${autonomy.label}. Pulsa Todo listo para aplicar tu selección."
                         },
                         timestampIso = now,
                         delegatedAction = if (canAct) "RUN_TODO_LISTO" else null

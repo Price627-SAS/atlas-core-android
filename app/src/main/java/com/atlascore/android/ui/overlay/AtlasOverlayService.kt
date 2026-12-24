@@ -103,6 +103,7 @@ class AtlasOverlayService :
 
     private var hudView: ComposeView? = null
     private var hudLayoutParams: WindowManager.LayoutParams? = null
+    private var positionPersistJob: Job? = null
 
     private var crosshairView: ComposeView? = null
     private var crosshairLayoutParams: WindowManager.LayoutParams? = null
@@ -182,7 +183,7 @@ class AtlasOverlayService :
         val headerClearancePx = (72 * density).toInt()
         val minTopY = statusBarPx + headerClearancePx
         val minX = (12 * density).toInt()
-        val maxX = (dm.widthPixels - (140 * density).toInt()).coerceAtLeast(minX)
+        val maxX = (dm.widthPixels - (300 * density).toInt()).coerceAtLeast(minX)
         val maxY = (dm.heightPixels - navBarPx - (88 * density).toInt()).coerceAtLeast(minTopY)
         return Quad(minX = minX, maxX = maxX, minY = minTopY, maxY = maxY)
     }
@@ -194,8 +195,15 @@ class AtlasOverlayService :
             hudState = hudState.copy(activeGameName = gameName ?: hudState.activeGameName)
             return
         }
+        serviceScope.launch {
+            attachHudWindow(gameName, repository.stateFlow.first().apexConfig)
+        }
+    }
 
+    private fun attachHudWindow(gameName: String?, config: com.atlascore.android.core.model.ApexEngineConfig) {
+        if (hudView != null) return
         val bounds = resolveSafeOverlayBounds()
+        val density = resources.displayMetrics.density
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -204,8 +212,8 @@ class AtlasOverlayService :
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (16 * resources.displayMetrics.density).toInt().coerceIn(bounds.minX, bounds.maxX)
-            y = bounds.minY
+            x = (config.overlayAnchorX * density).toInt().coerceIn(bounds.minX, bounds.maxX)
+            y = (config.overlayAnchorY * density).toInt().coerceIn(bounds.minY, bounds.maxY)
         }
         hudLayoutParams = lp
 
@@ -223,6 +231,21 @@ class AtlasOverlayService :
                             params.x = (params.x + dx).coerceIn(safe.minX, safe.maxX)
                             params.y = (params.y + dy).coerceIn(safe.minY, safe.maxY)
                             runCatching { windowManager.updateViewLayout(this, params) }
+                            positionPersistJob?.cancel()
+                            positionPersistJob = serviceScope.launch {
+                                delay(350L)
+                                val currentDensity = resources.displayMetrics.density
+                                val anchorX = (params.x / currentDensity).toInt()
+                                val anchorY = (params.y / currentDensity).toInt()
+                                repository.update { state ->
+                                    state.copy(
+                                        apexConfig = state.apexConfig.copy(
+                                            overlayAnchorX = anchorX,
+                                            overlayAnchorY = anchorY
+                                        )
+                                    )
+                                }
+                            }
                         }
                     },
                     onToggleExpand = {
@@ -306,7 +329,11 @@ class AtlasOverlayService :
                 val snap = inspector.captureSnapshotSafe(shizukuBridge.queryStatus()).snapshot
                 val persisted = repository.stateFlow.first()
                 val freeRam = (snap.ramTotalMb - snap.ramUsedMb).coerceAtLeast(0L)
-                val thermal = ThermalGuard.evaluateApexSessionThermal(snap.tempCelsius)
+                val thermal = ThermalGuard.evaluateApexSessionThermal(
+                    snap.tempCelsius,
+                    snap.systemThermalStatus,
+                    persisted.thermalGuardConfig
+                )
 
                 if (thermal.action == ApexThermalAction.FORCE_ROLLBACK && persisted.activeGameSession?.active == true) {
                     coordinator.rollbackActiveSession(thermal.reason)
@@ -333,6 +360,9 @@ class AtlasOverlayService :
                         thermalWarning = if (thermal.action == ApexThermalAction.OPTIMAL) null else thermal.reason,
                         firewallActive = GameFirewallVpnService.isRunning || persisted.activeGameSession?.firewallActive == true,
                         oledPixelShiftEnabled = oledShift,
+                        overlaySizePercent = persisted.apexConfig.overlaySizePercent,
+                        overlayOpacityPercent = persisted.apexConfig.overlayOpacityPercent,
+                        overlayColorHex = persisted.apexConfig.overlayColorHex,
                         crosshair = crosshairCfg
                     )
                     syncCrosshairWindow(crosshairCfg)

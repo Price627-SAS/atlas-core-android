@@ -1,6 +1,8 @@
 package com.atlascore.android
 
 import com.atlascore.android.core.model.AtlasDefaults
+import com.atlascore.android.core.model.AllowlistRule
+import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.security.AllowlistExecutor
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,5 +61,28 @@ class AllowlistExecutorTest {
             blacklist = AtlasDefaults.factoryBlacklist
         )
         assertFalse(result.allowed)
+    }
+
+    @Test
+    fun rejectsCustomRuleWithoutTypedParameterValidator() {
+        val customRule = AllowlistRule(
+            id = "wl.custom_uninstall",
+            prefix = "pm",
+            subcommand = "uninstall",
+            allowedValues = "*",
+            risk = RiskLevel.AVANZADO,
+            enabled = true,
+            description = "Regla personalizada",
+            isFactory = false
+        )
+
+        val result = executor.validate(
+            command = "pm uninstall com.example.app",
+            allowlist = listOf(customRule),
+            blacklist = emptyList()
+        )
+
+        assertFalse(result.allowed)
+        assertTrue(result.reason.contains("validador tipado"))
     }
 }

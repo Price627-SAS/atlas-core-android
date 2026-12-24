@@ -14,6 +14,7 @@ import com.atlascore.android.core.model.ThermalZone
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.ApexThermalAction
 import com.atlascore.android.core.security.ThermalGuard
+import com.atlascore.android.core.system.EffectVerifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +55,20 @@ class V30ApexEngineTest {
         assertEquals("wm density reset", resetPlan.wmDensityCommand)
         assertTrue(executor.validate(resetPlan.wmSizeCommand, AtlasDefaults.factoryAllowlist, AtlasDefaults.factoryBlacklist).allowed)
         assertTrue(executor.validate(resetPlan.wmDensityCommand, AtlasDefaults.factoryAllowlist, AtlasDefaults.factoryBlacklist).allowed)
+    }
+
+    @Test
+    fun displayOverrideParsingRestoresExistingCustomValuesInsteadOfResettingThem() {
+        assertEquals(
+            "900x2000",
+            EffectVerifier.parseWmSizeOverride("Physical size: 1080x2400\nOverride size: 900x2000")
+        )
+        assertEquals(null, EffectVerifier.parseWmSizeOverride("Physical size: 1080x2400"))
+        assertEquals(420, EffectVerifier.parseWmDensityOverride("Physical density: 440\nOverride density: 420"))
+        assertEquals(null, EffectVerifier.parseWmDensityOverride("Physical density: 440"))
+        assertEquals(null, EffectVerifier.parseWmDensityOverride("Override density: 90"))
+        assertEquals(1080 to 2400, EffectVerifier.parseWmPhysicalSize("Physical size: 1080x2400\nOverride size: 900x2000"))
+        assertEquals(440, EffectVerifier.parseWmPhysicalDensity("Physical density: 440\nOverride density: 420"))
     }
 
     @Test

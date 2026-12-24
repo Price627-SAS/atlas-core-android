@@ -4,10 +4,12 @@ import com.atlascore.android.core.model.AllowlistRule
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.JournalEntry
+import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.JournalStepTrace
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
+import com.atlascore.android.core.model.ThermalGuardConfig
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.security.ThermalGuard
@@ -24,6 +26,7 @@ data class PsevjRequest(
     val moduleId: String,
     val command: String,
     val risk: RiskLevel,
+    val actor: JournalActor = JournalActor.SYSTEM,
     val keyPath: String? = null,
     val beforeValue: String? = null,
     val afterValue: String? = null,
@@ -86,7 +89,9 @@ class PsevjEngine(
         previousEntry: JournalEntry?,
         execute: () -> StepOutcome,
         verify: () -> StepOutcome,
-        rollback: () -> Unit
+        rollback: () -> Unit,
+        thermalConfig: ThermalGuardConfig = ThermalGuardConfig(),
+        systemThermalStatus: Int? = null
     ): PsevjResult {
         val id = "tx_${UUID.randomUUID().toString().take(8)}"
         val seq = (previousEntry?.seq ?: 0L) + 1L
@@ -117,6 +122,7 @@ class PsevjEngine(
                 command = request.command,
                 risk = request.risk,
                 status = status,
+                actor = request.actor,
                 reversible = reversible,
                 rolledBack = rolledBack,
                 keyPath = request.keyPath,
@@ -138,9 +144,20 @@ class PsevjEngine(
         }
 
         val thermalDecision = if (request.requiresFstrimGuards) {
-            ThermalGuard.checkFstrimAllowed(tempCelsius, batteryPct, charging)
+            ThermalGuard.checkFstrimAllowed(
+                tempCelsius,
+                batteryPct,
+                charging,
+                config = thermalConfig,
+                systemThermalStatus = systemThermalStatus
+            )
         } else {
-            ThermalGuard.checkWriteAllowed(tempCelsius, request.riskOverrideConfirmed)
+            ThermalGuard.checkWriteAllowed(
+                tempCelsius,
+                request.riskOverrideConfirmed,
+                systemThermalStatus,
+                thermalConfig
+            )
         }
         if (!thermalDecision.allowed) {
             steps += JournalStepTrace("Pre-check", "blocked", thermalDecision.reason, nowProvider())

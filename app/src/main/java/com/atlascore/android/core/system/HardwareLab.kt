@@ -2,6 +2,7 @@ package com.atlascore.android.core.system
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.sqrt
 
@@ -26,17 +27,27 @@ object HardwareLab {
         val cpuElapsedMs = ((System.nanoTime() - cpuStart) / 1_000_000L).coerceAtLeast(1L)
         val opsPerSec = (250_000L * 1000L) / cpuElapsedMs
 
+        val tempFile = File.createTempFile("atlas_io_bench_", ".tmp", context.cacheDir)
+        var ioFailure: Exception? = null
+        val payload = ByteArray(1024 * 512) { (it % 127).toByte() }
         val ioStart = System.nanoTime()
-        val tempFile = File(context.cacheDir, "atlas_io_bench.tmp")
-        runCatching {
-            val payload = ByteArray(1024 * 512) { (it % 127).toByte() } // 512 KB
-            tempFile.writeBytes(payload)
-            tempFile.readBytes()
-            tempFile.delete()
+        val ioElapsedMs: Long
+        try {
+            tempFile.outputStream().use { it.write(payload) }
+            val readBack = tempFile.inputStream().use { it.readBytes() }
+            check(payload.contentEquals(readBack)) { "La verificación de lectura/escritura no coincide." }
+            ioElapsedMs = ((System.nanoTime() - ioStart) / 1_000_000L).coerceAtLeast(1L)
+        } catch (error: Exception) {
+            ioFailure = error
+            throw error
+        } finally {
+            if (tempFile.exists() && !tempFile.delete()) {
+                val cleanupError = IOException("No se pudo eliminar el archivo temporal del benchmark.")
+                if (ioFailure != null) ioFailure.addSuppressed(cleanupError) else throw cleanupError
+            }
         }
-        val ioElapsedMs = ((System.nanoTime() - ioStart) / 1_000_000L).coerceAtLeast(1L)
 
-        val summary = "CPU: ${cpuElapsedMs} ms (${opsPerSec} op/s) · IO 512 KB: ${ioElapsedMs} ms · checksum=${String.format(Locale.US, "%.0f", acc % 10000)}"
+        val summary = "CPU JVM: ${cpuElapsedMs} ms ($opsPerSec op/s) · I/O privado 512 KiB verificado: ${ioElapsedMs} ms · checksum=${String.format(Locale.US, "%.0f", acc % 10000)}"
         return BenchmarkReport(cpuElapsedMs, opsPerSec, ioElapsedMs, summary)
     }
 }

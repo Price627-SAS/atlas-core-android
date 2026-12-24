@@ -1,15 +1,28 @@
 package com.atlascore.android.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.provider.Settings
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +91,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,13 +103,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,6 +125,7 @@ import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.DiagnosticCheckResult
 import com.atlascore.android.core.model.DiagnosticCheckStatus
 import com.atlascore.android.core.model.GameMode
+import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.ThemePreset
@@ -137,6 +156,13 @@ import com.atlascore.android.ui.components.ThemeSelectorCard
 import com.atlascore.android.ui.components.ZeroTouchMasterCard
 import com.atlascore.android.ui.components.isZeroTouchAccessibilityEnabled
 import com.atlascore.android.ui.theme.LocalAtlasColors
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 private enum class AtlasTab(val label: String, val icon: ImageVector) {
@@ -224,6 +250,9 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
     }
 
     val isMoreTabActive = currentTab !in PRIMARY_BOTTOM_TABS
+    BackHandler(enabled = currentTab != AtlasTab.INICIO) {
+        currentTab = AtlasTab.INICIO
+    }
 
     Scaffold(
         containerColor = ac.bg,
@@ -369,6 +398,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     }
                 }
             }
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (currentTab) {
                 AtlasTab.INICIO -> InicioScreen(
@@ -1020,6 +1050,11 @@ private fun InicioScreen(
                         color = ac.inkMuted
                     )
                 }
+                Text(
+                    "Compatibilidad de privilegios: Shizuku y AxManager; Dhizuku aún no está integrado. ADB inalámbrico se usa para iniciar Shizuku, no para ejecutar comandos desde Atlas.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.warn
+                )
             }
         }
 
@@ -1667,6 +1702,9 @@ private fun HerramientasScreen(
                 onUpdateCrosshair = { enabled, style, colorHex, sizeDp ->
                     vm.updateCrosshairConfig(enabled, style, colorHex, sizeDp)
                 },
+                onUpdateOverlayStyle = { size, colorHex, opacity ->
+                    vm.updateOverlayStyle(size, colorHex, opacity)
+                },
                 onToggleOledPixelShift = { vm.updateApexUltraFlags(oledPixelShiftEnabled = it) }
             )
         }
@@ -1680,6 +1718,45 @@ private fun HerramientasScreen(
                 onTogglePreferGameOverlay = { vm.updateApexUltraFlags(preferNativeGameOverlay = it) },
                 onOpenDndPolicySettings = { vm.openNotificationPolicySettings() }
             )
+        }
+
+        item {
+            val thermal = state.thermalGuardConfig
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Guardas térmicas configurables", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text(
+                    "Protege con sensores reales: batería en °C y estado térmico agregado de Android (CPU/GPU no se exponen por separado en muchos equipos).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Estado térmico Android: ${thermal.systemWarnStatus} aviso / ${thermal.systemRollbackStatus} rollback · lectura actual ${snap.systemThermalStatus ?: "N/D"}", style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    Switch(checked = thermal.systemThermalGuardEnabled, onCheckedChange = {
+                        vm.updateThermalGuardConfig(thermal.copy(systemThermalGuardEnabled = it))
+                    })
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Guarda batería: límite ${thermal.batteryCriticalCelsius.toInt()} °C · lectura ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C", style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    Switch(checked = thermal.batteryGuardEnabled, onCheckedChange = {
+                        vm.updateThermalGuardConfig(thermal.copy(batteryGuardEnabled = it))
+                    })
+                }
+                Text("Reintentar fstrim al enfriar: ≤${thermal.coolingResumeCelsius.toInt()} °C", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Slider(
+                    value = thermal.coolingResumeCelsius,
+                    onValueChange = { vm.updateThermalGuardConfig(thermal.copy(coolingResumeCelsius = it)) },
+                    valueRange = 34f..38f,
+                    steps = 3
+                )
+                Text("Aviso batería: ${thermal.batteryCriticalCelsius.toInt()} °C", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Slider(
+                    value = thermal.batteryCriticalCelsius,
+                    onValueChange = { vm.updateThermalGuardConfig(thermal.copy(batteryCriticalCelsius = it)) },
+                    valueRange = 39f..45f,
+                    steps = 5
+                )
+                Text("Los umbrales de escritura conservan el límite crítico fijo de seguridad aunque ajustes tus avisos.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
+            }
         }
 
         item {
@@ -1916,7 +1993,11 @@ private fun HerramientasScreen(
             }
 
             val wmSize by vm.wmSizeSummary.collectAsState()
+            val wmDensity by vm.wmDensitySummary.collectAsState()
             val antiConflict by vm.antiConflictWarning.collectAsState()
+            var targetDpi by remember(snap.densityDpi) {
+                mutableIntStateOf(snap.densityDpi.coerceIn(160, 640))
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
@@ -1952,11 +2033,47 @@ private fun HerramientasScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = ac.inkMuted
                     )
+                    Text("Resolución (independiente del DPI) · ${wmSize ?: "no expuesta"}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("720x1600") }) { Text("wm 720p", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
-                        OutlinedButton(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), onClick = { vm.applyWmSize("reset") }) { Text("wm Reset", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
-                        Button(enabled = canWrite, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1.2f), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp), colors = ButtonDefaults.buttonColors(containerColor = ac.warnSoft, contentColor = ac.warn), onClick = { vm.activateEmergencyBankMode() }) { Text("Modo Banco", fontSize = 11.sp, maxLines = 1) }
+                        listOf(75, 85, 100).forEach { percent ->
+                            OutlinedButton(
+                                enabled = canWrite,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                onClick = { vm.applyWmResolutionScale(percent) }
+                            ) { Text(if (percent == 100) "Nativa" else "$percent%", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        }
                     }
+                    Text("Densidad DPI (independiente) · ${wmDensity ?: "${snap.densityDpi} dpi"}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    Slider(
+                        value = targetDpi.toFloat(),
+                        onValueChange = { targetDpi = it.toInt() },
+                        valueRange = 160f..640f
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            onClick = { vm.applyWmDensity(targetDpi.toString()) }
+                        ) { Text("Aplicar ${targetDpi} dpi", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                        OutlinedButton(
+                            enabled = canWrite,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            onClick = { vm.applyWmDensity("reset") }
+                        ) { Text("DPI nativo", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1) }
+                    }
+                    Button(
+                        enabled = canWrite,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.warnSoft, contentColor = ac.warn),
+                        onClick = { vm.activateEmergencyBankMode() }
+                    ) { Text("Modo Banco / Emergencia", fontSize = 11.sp, maxLines = 1) }
                 }
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -2138,11 +2255,16 @@ private fun HerramientasScreen(
                         Text("Gobernadores CPU / GPU / zRAM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
                         AtlasPillLabel("Requiere root", color = ac.warn, bgColor = ac.warnSoft)
                     }
-                    Text("CPU governor: ${lowLevel.cpuGovernor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
-                    Text("Frecuencias CPU: ${lowLevel.cpuFreqRangeMhz}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    Text("CPU0 governor: ${lowLevel.cpuGovernor}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    Text("Frecuencias CPU0: ${lowLevel.cpuFreqRangeMhz}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     Text("zRAM / Swap: ${lowLevel.zramStatus}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("Renderer GPU: ${lowLevel.gpuRenderer} · MemDisponible: ${lowLevel.memAvailableMb} MB", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("Escritura bloqueada por kernel/SELinux en UID 2000 (solo lectura honesta). Usa perfiles, GameManager, Hz y animaciones.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
+                    Text(
+                        "GPU: driver no expuesto por API estándar · ${lowLevel.hwuiBackend} · MemDisponible: ${lowLevel.memAvailableMb.takeIf { it > 0L }?.let { "$it MB" } ?: "no expuesta"}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Text("Gobernadores y frecuencias son lecturas CPU0; no se fuerza un modo de kernel. Escritura bloqueada por kernel/SELinux en UID 2000.", style = MaterialTheme.typography.labelSmall, color = ac.warn)
                 }
             }
 
@@ -2221,11 +2343,16 @@ private fun HerramientasScreen(
 
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Laboratorio CPU / IO (medición real)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Benchmark del dispositivo (medición real)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                 Text(
                     bench?.summary ?: "Pulsa Ejecutar para medir rendimiento real en JVM y caché privada.",
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+                Text(
+                    "Interpretación: menos ms indica menor latencia en esta prueba local; compara solo en el mismo dispositivo y condiciones. No mide GPU ni representa una puntuación universal.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = ac.inkMuted
                 )
                 Button(
@@ -2233,6 +2360,26 @@ private fun HerramientasScreen(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
                 ) { Text("Ejecutar benchmark") }
+                state.deviceBenchmarkHistory.firstOrNull()?.let { record ->
+                    HorizontalDivider(color = ac.border)
+                    Text(
+                        "CPU ${record.cpuDurationMs} ms (${record.cpuScoreOpsPerSec} op/s) · I/O ${record.ioWriteReadMs} ms · red ${record.networkTcpLatencyMs?.let { "$it ms TCP" } ?: "No disponible"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ink
+                    )
+                    Text(
+                        "Antes → después: batería ${record.before.batteryPct}% → ${record.after.batteryPct}% · " +
+                            "temp ${String.format(Locale.US, "%.1f", record.before.tempCelsius)} → ${String.format(Locale.US, "%.1f", record.after.tempCelsius)} °C · " +
+                            "RAM ${record.before.ramUsedMb} → ${record.after.ramUsedMb} MB · disco ${record.before.storageUsedGb} → ${record.after.storageUsedGb} GB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                    Text(
+                        "GPU: ${record.gpuStatus}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                }
             }
         }
 
@@ -2242,8 +2389,16 @@ private fun HerramientasScreen(
                 if (sensors.isEmpty()) {
                     Text("No expuestos por el dispositivo.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 } else {
-                    sensors.forEach { s ->
-                        Text("• $s", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
+                    sensors.groupBy { it.substringBefore(" · ") }.forEach { (category, categorySensors) ->
+                        Text(category, style = MaterialTheme.typography.labelMedium, color = ac.ink)
+                        categorySensors.forEach { sensor ->
+                            Text(
+                                "• ${sensor.substringAfter(" · ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = ac.inkMuted
+                            )
+                        }
                     }
                 }
             }
@@ -2271,9 +2426,34 @@ private fun HerramientasScreen(
 @Composable
 private fun IaScreen(vm: AtlasViewModel) {
     val ac = LocalAtlasColors.current
+    val context = LocalContext.current
     val state by vm.persistedState.collectAsState()
     val insight by vm.aiInsight.collectAsState()
     var input by remember { mutableStateOf("") }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var pendingOnlinePrompt by remember { mutableStateOf<String?>(null) }
+    var voiceReady by remember { mutableStateOf(false) }
+    var voiceMessage by remember { mutableStateOf("Preparando voz del dispositivo…") }
+    val speechOutput = remember(context) {
+        AtlasSpeechOutput(context) { ready, message ->
+            voiceReady = ready
+            voiceMessage = message
+        }
+    }
+    DisposableEffect(speechOutput) {
+        onDispose { speechOutput.shutdown() }
+    }
+    val speechInput = remember(context) {
+        AtlasSpeechInput(context, { input = it }, { voiceMessage = it })
+    }
+    DisposableEffect(speechInput) {
+        onDispose { speechInput.shutdown() }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) speechInput.start() else voiceMessage = "Permiso de micrófono denegado; el chat escrito sigue disponible."
+    }
 
     LazyColumn(
         Modifier
@@ -2360,6 +2540,35 @@ private fun IaScreen(vm: AtlasViewModel) {
                         }
                     ) { Text("Enviar") }
                 }
+                OutlinedButton(
+                    enabled = isOnDeviceSpeechAvailable(context),
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            speechInput.start()
+                        } else {
+                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                ) { Text("Dictar sin conexión", color = ac.ink) }
+                if (!isOnDeviceSpeechAvailable(context)) {
+                    Text("El dispositivo no ofrece reconocimiento de voz local; escribe tu mensaje.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                }
+                val latestAssistantMessage = state.aiChatHistory.lastOrNull { it.role == "assistant" }?.text
+                OutlinedButton(
+                    enabled = voiceReady && !latestAssistantMessage.isNullOrBlank(),
+                    onClick = {
+                        latestAssistantMessage?.let { speechOutput.speak(it) }
+                    }
+                ) {
+                    Text("Leer respuesta en voz alta", color = ac.ink)
+                }
+                Text(
+                    "$voiceMessage La síntesis usa el motor TTS configurado en Android; revisa su política de privacidad.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.inkMuted
+                )
             }
         }
 
@@ -2375,14 +2584,164 @@ private fun IaScreen(vm: AtlasViewModel) {
         }
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("IA online opcional (3 pasos)", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                Text("1. Elegir proveedor: Gemini / Groq / OpenAI / compatible.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                Text("2. Guardar clave cifrada en Android Keystore (nunca en texto plano ni enviada sin confirmar).", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                Text("3. Confirmación explícita antes de cada envío, sin datos personales.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                Text("Actual: ${state.onlineAiConfig.provider} · Confirmar siempre: ${if (state.onlineAiConfig.confirmBeforeEverySend) "Sí" else "No"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.accent)
+                Text("Gemini online opcional · HTTPS", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("La clave se cifra en Android Keystore. Solo se envía el texto que confirmes; no se adjuntan métricas ni identificadores del teléfono. No incluyas información personal.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text("Clave API Gemini") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = apiKeyInput.isNotBlank(),
+                        onClick = {
+                            vm.saveOnlineAiApiKey(apiKeyInput)
+                            apiKeyInput = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
+                    ) { Text("Guardar cifrada") }
+                    TextButton(
+                        enabled = state.onlineAiConfig.apiKeyEnvelope != null,
+                        onClick = { vm.clearOnlineAiApiKey() }
+                    ) { Text("Eliminar clave", color = ac.inkMuted) }
+                }
+                Text(
+                    if (state.onlineAiConfig.apiKeyEnvelope != null) "Clave guardada en Keystore." else "IA online desactivada: falta clave.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.inkMuted
+                )
+                OutlinedButton(
+                    enabled = state.onlineAiConfig.apiKeyEnvelope != null && input.isNotBlank(),
+                    onClick = { pendingOnlinePrompt = input.trim() }
+                ) { Text("Enviar este texto a Gemini…", color = ac.ink) }
+                Text("Se pedirá confirmación para cada envío. La IA local sigue disponible sin Internet.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
             Spacer(Modifier.height(20.dp))
         }
+    }
+    pendingOnlinePrompt?.let { prompt ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingOnlinePrompt = null },
+            title = { Text("Confirmar envío a Gemini") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Este texto saldrá del dispositivo por HTTPS. No se enviarán lecturas del teléfono.")
+                    Text("Texto exacto:", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text(prompt, color = ac.ink)
+                    Text("No envíes nombres, contraseñas, datos personales ni información sensible.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.sendOnlineAiChat(prompt)
+                        input = ""
+                        pendingOnlinePrompt = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
+                ) { Text("Enviar texto") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOnlinePrompt = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+}
+
+private fun isOnDeviceSpeechAvailable(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+private class AtlasSpeechInput(
+    context: Context,
+    private val onRecognized: (String) -> Unit,
+    private val onStatus: (String) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private var recognizer: SpeechRecognizer? = null
+
+    fun start() {
+        if (!isOnDeviceSpeechAvailable(appContext)) {
+            onStatus("El reconocimiento local no está disponible en este dispositivo.")
+            return
+        }
+        val activeRecognizer = recognizer ?: SpeechRecognizer
+            .createOnDeviceSpeechRecognizer(appContext)
+            .also { recognizer = it }
+        activeRecognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                onStatus("Escuchando con reconocimiento local…")
+            }
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                onStatus("Procesando voz localmente…")
+            }
+            override fun onError(error: Int) {
+                onStatus("No se reconoció la voz local (código $error).")
+            }
+            override fun onResults(results: Bundle?) {
+                val recognized = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                if (recognized.isBlank()) onStatus("No se obtuvo texto; puedes escribirlo.")
+                else {
+                    onRecognized(recognized)
+                    onStatus("Dictado local listo; revísalo antes de enviarlo.")
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
+        activeRecognizer.startListening(intent)
+    }
+
+    fun shutdown() {
+        recognizer?.destroy()
+        recognizer = null
+    }
+}
+
+private class AtlasSpeechOutput(
+    context: Context,
+    private val onReady: (Boolean, String) -> Unit
+) {
+    private lateinit var engine: TextToSpeech
+
+    init {
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status != TextToSpeech.SUCCESS) {
+                onReady(false, "Voz no disponible.")
+            } else {
+                val language = engine.setLanguage(Locale("es", "MX"))
+                val ready = language != TextToSpeech.LANG_MISSING_DATA &&
+                    language != TextToSpeech.LANG_NOT_SUPPORTED
+                onReady(ready, if (ready) "Voz lista." else "El motor no tiene voz es-MX instalada.")
+            }
+        }
+    }
+
+    fun speak(text: String) {
+        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-lilith-response")
+        if (result == TextToSpeech.ERROR) onReady(false, "El motor de voz rechazó la lectura.")
+    }
+
+    fun shutdown() {
+        engine.stop()
+        engine.shutdown()
     }
 }
 
@@ -2390,9 +2749,8 @@ private fun IaScreen(vm: AtlasViewModel) {
 private fun ModulosListasScreen(vm: AtlasViewModel) {
     val ac = LocalAtlasColors.current
     val state by vm.persistedState.collectAsState()
+    val advancedMode = state.uxMode == UxMode.AVANZADO
     var subTab by remember { mutableIntStateOf(0) }
-    var newPrefix by remember { mutableStateOf("settings put global") }
-    var newSub by remember { mutableStateOf("") }
     var pendingUnlock by remember { mutableStateOf<BlacklistEntry?>(null) }
     var confirmChecked by remember { mutableStateOf(false) }
 
@@ -2421,20 +2779,17 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
             ) {
                 item {
                     AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(value = newPrefix, onValueChange = { newPrefix = it }, label = { Text("Prefijo exacto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(value = newSub, onValueChange = { newSub = it }, label = { Text("Subcomando") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
-                                onClick = {
-                                    if (newSub.isNotBlank()) {
-                                        vm.addAllowlistRule(newPrefix, newSub, "validado")
-                                        newSub = ""
-                                    }
-                                }
-                            ) { Text("Añadir regla") }
-                            OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.restoreFactoryAllowlist() }) { Text("Fábrica", color = ac.ink) }
+                        Text("Lista blanca: solo permite comandos conocidos con parámetros validados; no se ejecutan comandos personalizados.", color = ac.ink)
+                        Text(
+                            if (advancedMode) "En modo Avanzado puedes consultar los comandos y activar o desactivar reglas."
+                            else "Cambia a modo Avanzado para consultar o cambiar reglas de comandos.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted
+                        )
+                        if (advancedMode) {
+                            OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.restoreFactoryAllowlist() }) {
+                                Text("Restaurar reglas de fábrica", color = ac.ink)
+                            }
                         }
                     }
                 }
@@ -2443,9 +2798,17 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(rule.description, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                                Text("${rule.risk.label} · ${rule.prefix} ${rule.subcommand}".trim(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                Text(
+                                    if (advancedMode) "${rule.risk.label} · ${rule.prefix} ${rule.subcommand}".trim()
+                                    else "${rule.risk.label} · ${if (rule.enabled) "Activa" else "Inactiva"}",
+                                    fontFamily = if (advancedMode) FontFamily.Monospace else FontFamily.Default,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted
+                                )
                             }
-                            Switch(checked = rule.enabled, colors = atlasSwitchColors(), onCheckedChange = { vm.toggleAllowlistRule(rule.id, it) })
+                            if (advancedMode) {
+                                Switch(checked = rule.enabled, colors = atlasSwitchColors(), onCheckedChange = { vm.toggleAllowlistRule(rule.id, it) })
+                            }
                         }
                     }
                 }
@@ -2522,11 +2885,17 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
     val snap by vm.snapshot.collectAsState()
     val dozeWl by vm.dozeWhitelist.collectAsState()
     var filter by remember { mutableStateOf("") }
+    var appSourceFilter by remember { mutableStateOf("Todas") }
+    var sensitivePermissionsOnly by remember { mutableStateOf(false) }
+    var startupOnly by remember { mutableStateOf(false) }
     var visibleCount by remember { mutableIntStateOf(18) }
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
-    val filtered = remember(apps, filter) {
+    val filtered = remember(apps, filter, appSourceFilter, sensitivePermissionsOnly, startupOnly) {
         apps.filter {
-            filter.isBlank() || it.label.contains(filter, ignoreCase = true) || it.packageName.contains(filter, ignoreCase = true)
+            (filter.isBlank() || it.label.contains(filter, ignoreCase = true) || it.packageName.contains(filter, ignoreCase = true)) &&
+                (appSourceFilter == "Todas" || (appSourceFilter == "Sistema") == it.isSystem) &&
+                (!sensitivePermissionsOnly || it.requestedDangerousCount > 0) &&
+                (!startupOnly || it.hasBootCompleted)
         }
     }
     val pageItems = remember(filtered, visibleCount) { filtered.take(visibleCount) }
@@ -2548,6 +2917,28 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Todas", "Usuario", "Sistema").forEach { source ->
+                    FilterChip(
+                        selected = appSourceFilter == source,
+                        onClick = { appSourceFilter = source; visibleCount = 18 },
+                        label = { Text(source) }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = sensitivePermissionsOnly,
+                    onClick = { sensitivePermissionsOnly = !sensitivePermissionsOnly; visibleCount = 18 },
+                    label = { Text("Permisos sensibles") }
+                )
+                FilterChip(
+                    selected = startupOnly,
+                    onClick = { startupOnly = !startupOnly; visibleCount = 18 },
+                    label = { Text("Permiso de inicio") }
+                )
+            }
+            Text("El permiso RECEIVE_BOOT_COMPLETED es declarativo; no prueba un inicio automático efectivo.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
         }
         items(pageItems, key = { it.packageName }) { app ->
             val canAct = canWrite && !app.criticalExcluded
@@ -2565,11 +2956,18 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 }
                 Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 Text(
-                    "Permisos sensibles: ${app.requestedDangerousCount} · BOOT_COMPLETED: ${if (app.hasBootCompleted) "Sí" else "No"}" +
+                    "Permisos sensibles: ${app.requestedDangerousCount} · Declara RECEIVE_BOOT_COMPLETED: ${if (app.hasBootCompleted) "Sí" else "No"}" +
                         if (app.criticalExcluded) " · Excluida por seguridad" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
+                if (app.hasBootCompleted) {
+                    Text(
+                        "El permiso declarado no confirma que Android u otro servicio vaya a iniciar la app.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                }
                 if (!app.criticalExcluded) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
@@ -2629,6 +3027,20 @@ private fun DiarioScreen(
     val entries by vm.journal.collectAsState()
     var decryptedPreview by remember { mutableStateOf<String?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var journalQuery by remember { mutableStateOf("") }
+    var actorFilter by remember { mutableStateOf<JournalActor?>(null) }
+    var statusFilter by remember { mutableStateOf("Todos") }
+    val filteredEntries = remember(entries, journalQuery, actorFilter, statusFilter) {
+        entries.filter { entry ->
+            (journalQuery.isBlank() ||
+                entry.action.contains(journalQuery, ignoreCase = true) ||
+                entry.moduleId.contains(journalQuery, ignoreCase = true) ||
+                entry.command.contains(journalQuery, ignoreCase = true)) &&
+                (actorFilter == null || entry.actor == actorFilter) &&
+                (statusFilter == "Todos" ||
+                    (statusFilter == "Correctos") == entry.status.name.contains("OK"))
+        }
+    }
 
     LazyColumn(
         Modifier
@@ -2668,6 +3080,24 @@ private fun DiarioScreen(
                     modifier = Modifier.weight(1f)
                 ) { Text("Limpiar diario", color = if (entries.isNotEmpty()) ac.danger else ac.inkMuted, maxLines = 1, fontSize = 12.sp) }
             }
+            OutlinedTextField(
+                value = journalQuery,
+                onValueChange = { journalQuery = it },
+                label = { Text("Buscar acción, módulo o comando") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = actorFilter == null, onClick = { actorFilter = null }, label = { Text("Todos") })
+                FilterChip(selected = actorFilter == JournalActor.USER, onClick = { actorFilter = JournalActor.USER }, label = { Text("Usuario") })
+                FilterChip(selected = actorFilter == JournalActor.SYSTEM, onClick = { actorFilter = JournalActor.SYSTEM }, label = { Text("Sistema") })
+                FilterChip(selected = actorFilter == JournalActor.UNKNOWN, onClick = { actorFilter = JournalActor.UNKNOWN }, label = { Text("Sin origen") })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Todos", "Correctos", "Fallidos").forEach { status ->
+                    FilterChip(selected = statusFilter == status, onClick = { statusFilter = status }, label = { Text(status) })
+                }
+            }
             decryptedPreview?.let {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.accent)
@@ -2685,32 +3115,44 @@ private fun DiarioScreen(
                     )
                 }
             }
+        } else if (filteredEntries.isEmpty()) {
+            item {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("No hay entradas que coincidan con los filtros.", color = ac.inkMuted)
+                }
+            }
         } else {
-            items(entries, key = { it.id }) { entry ->
+            items(filteredEntries, key = { it.id }) { entry ->
+                var expanded by remember(entry.id) { mutableStateOf(false) }
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("#${entry.seq} · ${entry.risk.label}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        Text("#${entry.seq} · ${entry.risk.label} · ${entry.actor.label}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                         val isOk = entry.status.name.contains("OK")
                         AtlasPillLabel(entry.status.name, color = if (isOk) ac.ok else ac.danger, bgColor = if (isOk) ac.okSoft else ac.dangerSoft)
                     }
                     Text(entry.action, fontWeight = FontWeight.SemiBold, color = ac.ink)
                     Text("Antes: ${entry.beforeValue ?: "-"} · Después: ${entry.afterValue ?: "-"}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-                    if (entry.diagnosticDetail.isNotBlank()) {
-                        Text(
-                            "Resultado / causa: ${entry.diagnosticDetail}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (entry.status.name.contains("OK")) ac.accent else ac.danger
-                        )
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Ocultar detalles" else "Ver detalles", color = ac.accent)
                     }
-                    entry.steps.forEach { st ->
-                        Text("• [${st.phase}:${st.status}] ${st.detail}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    if (expanded) {
+                        Text(entry.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        if (entry.diagnosticDetail.isNotBlank()) {
+                            Text(
+                                "Resultado / causa: ${entry.diagnosticDetail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.status.name.contains("OK")) ac.accent else ac.danger
+                            )
+                        }
+                        entry.steps.forEach { st ->
+                            Text("• [${st.phase}:${st.status}] ${st.detail}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        }
+                        Text("SHA-256: ${entry.hash.take(24)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                     }
-                    Text("SHA-256: ${entry.hash.take(24)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { decryptedPreview = vm.decryptJournalPayload(entry) }) { Text("Descifrar", color = ac.accent) }
                         if (entry.reversible && !entry.rolledBack) {
@@ -2879,6 +3321,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
     val context = LocalContext.current
     val uiPrefs = remember(context) { context.getSharedPreferences("atlas_ui_prefs", Context.MODE_PRIVATE) }
     var parityExpanded by remember { mutableStateOf(uiPrefs.getBoolean("parity_expanded", false)) }
+    var privacyExpanded by remember { mutableStateOf(uiPrefs.getBoolean("privacy_expanded", false)) }
     val allParity = remember { vm.allParityRows() }
     var themeName by remember { mutableStateOf("") }
 
@@ -2934,6 +3377,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 ) { Text("Guardar") }
             }
         }
+
         items(ThemePreset.entries) { preset ->
             val selected = state.themePreset == preset
             AtlasCard(
@@ -2973,7 +3417,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Modo seguro (desactiva módulos experimentales)", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
+                Text("Modo seguro (oculta y bloquea módulos experimentales)", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
                 Switch(checked = state.safeModeEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setSafeMode(it) })
             }
             var backupPwd by remember { mutableStateOf("") }
@@ -2981,15 +3425,20 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             var previewSummary by remember { mutableStateOf<String?>(null) }
             var verifiedRestoreJson by remember { mutableStateOf<String?>(null) }
             var qrPayloadText by remember { mutableStateOf("") }
+            var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+            var qrShareMessage by remember { mutableStateOf<String?>(null) }
+            val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+                result.contents?.let { contents ->
+                    qrPayloadText = contents
+                    if (vm.importThemeQrPayload(contents)) qrPayloadText = ""
+                }
+            }
 
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text("Presupuesto de rendimiento en vivo", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
                 Text(vm.getMemoryBudgetSummary(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Respaldo automático programado", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
-                Switch(checked = state.autoBackupEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setAutoBackup(it) })
-            }
+            Text("No se crean copias automáticas: exporta el respaldo manualmente y guárdalo en un lugar seguro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             OutlinedTextField(value = backupPwd, onValueChange = { backupPwd = it }, label = { Text("Contraseña respaldo AES-GCM (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedButton(
                 shape = RoundedCornerShape(10.dp),
@@ -3025,16 +3474,72 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             previewSummary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ac.accent) }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = ac.border)
-            Text("Tema propio por código QR (payload)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Tema propio por código QR", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             OutlinedTextField(value = qrPayloadText, onValueChange = { qrPayloadText = it }, label = { Text("atlascore-theme://v1/…") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { qrPayloadText = vm.exportActiveThemeQrPayload() }) { Text("Generar QR", color = ac.ink) }
+                OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
+                    onClick = {
+                        qrPayloadText = vm.exportActiveThemeQrPayload()
+                        qrBitmap = createThemeQrBitmap(qrPayloadText)
+                        qrShareMessage = null
+                    }
+                ) { Text("Generar QR", color = ac.ink) }
+                OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
+                    onClick = {
+                        qrScannerLauncher.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Escanea un tema Atlas Core")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(true)
+                        )
+                    }
+                ) { Text("Escanear cámara", color = ac.ink) }
                 Button(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                     onClick = { if (vm.importThemeQrPayload(qrPayloadText)) qrPayloadText = "" }
                 ) { Text("Importar QR") }
             }
+            qrBitmap?.let { bitmap ->
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Código QR del tema para compartir",
+                    modifier = Modifier.size(220.dp)
+                )
+                OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        try {
+                            val directory = File(context.cacheDir, "atlas_qr")
+                            if (!directory.exists() && !directory.mkdirs()) {
+                                throw java.io.IOException("No se pudo crear el directorio QR temporal.")
+                            }
+                            val file = File(directory, "theme-${System.currentTimeMillis()}.png")
+                            FileOutputStream(file).use { output ->
+                                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                                    throw java.io.IOException("No se pudo codificar la imagen QR.")
+                                }
+                            }
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/png"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = ClipData.newUri(context.contentResolver, "Atlas Core theme QR", uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(share, "Compartir tema QR"))
+                            qrShareMessage = "Imagen QR preparada para compartir."
+                        } catch (error: Exception) {
+                            qrShareMessage = "No se pudo compartir el QR: ${error.message ?: error.javaClass.simpleName}"
+                        }
+                    }
+                ) { Text("Compartir imagen QR", color = ac.accent) }
+            }
+            qrShareMessage?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted) }
         }
 
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
@@ -3199,27 +3704,39 @@ private fun SistemaScreen(vm: AtlasViewModel) {
 
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Privacidad y Riesgos (UID 2000)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                Text(
-                    "Política de privacidad (PRIVACY.md): cero telemetría, cero analítica y cero publicidad. Datos cifrados localmente con AndroidKeyStore (AES-256-GCM). Accesibilidad usa canRetrieveWindowContent=false y el Firewall VPN (10.0.0.2/32) opera localmente sin servidores externos.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ac.inkMuted
-                )
-                Text(
-                    "Avisos de riesgo: Shizuku/ADB (UID 2000) modifica ajustes reales del sistema. Todas las acciones pasan por Allowlist, P-S-E-V-J (snapshot + verificación + rollback) y guardas térmicas. Las acciones Avanzadas/Experto requieren confirmación explícita. Software provisto «tal cual».",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ac.inkMuted
-                )
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Price627-SAS/atlas-core-android/blob/main/PRIVACY.md"))
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Ver PRIVACY.md en GitHub", color = ac.ink, maxLines = 1) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Privacidad y Riesgos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    TextButton(onClick = {
+                        privacyExpanded = !privacyExpanded
+                        uiPrefs.edit().putBoolean("privacy_expanded", privacyExpanded).apply()
+                    }) { Text(if (privacyExpanded) "Ocultar" else "Detalles", color = ac.accent) }
+                }
+                if (privacyExpanded) {
+                    Text(
+                        "Política de privacidad (PRIVACY.md): cero telemetría, cero analítica y cero publicidad. Datos cifrados localmente con AndroidKeyStore (AES-256-GCM). Accesibilidad usa canRetrieveWindowContent=false y el Firewall VPN (10.0.0.2/32) opera localmente sin servidores externos.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Text(
+                        "Shizuku/ADB (UID 2000) modifica ajustes reales del sistema. Las acciones pasan por Allowlist, P-S-E-V-J y guardas térmicas; acciones avanzadas requieren confirmación. Software provisto «tal cual».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Price627-SAS/atlas-core-android/blob/main/PRIVACY.md"))
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Ver PRIVACY.md en GitHub", color = ac.ink, maxLines = 1) }
+                }
             }
         }
 
@@ -3293,6 +3810,23 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 Text("Licencia OSS: Kotlin, Jetpack Compose, Material 3, DataStore, Shizuku API (Apache-2.0).", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+private fun createThemeQrBitmap(payload: String): Bitmap {
+    val matrix = QRCodeWriter().encode(
+        payload,
+        BarcodeFormat.QR_CODE,
+        720,
+        720,
+        mapOf(EncodeHintType.MARGIN to 2)
+    )
+    return Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
+        for (x in 0 until matrix.width) {
+            for (y in 0 until matrix.height) {
+                setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
+            }
         }
     }
 }

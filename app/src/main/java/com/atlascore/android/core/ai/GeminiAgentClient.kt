@@ -14,19 +14,24 @@ import java.net.URL
  */
 object GeminiAgentClient {
 
-    fun buildSystemInstruction(snapshot: DeviceSnapshot): String =
-        "Eres Atlas Core Apex AI Agent v4.0. Responde en español conciso y técnico. " +
-            "Estado real: temp=${snapshot.tempCelsius}C, bat=${snapshot.batteryPct}%, " +
-            "ram=${snapshot.ramUsedMb}/${snapshot.ramTotalMb}MB, hz=${snapshot.refreshRateHz}. " +
-            "Solo puedes proponer herramientas válidas del registro: " +
-            AgentToolRegistry.allTools.joinToString(", ") { it.name } + "."
+    fun buildSystemInstruction(snapshot: DeviceSnapshot?): String =
+        buildString {
+            append("Eres Atlas Core v4.2.0, asistente opcional. Responde en español conciso. ")
+            if (snapshot != null) {
+                append("Estado del dispositivo: temp=${snapshot.tempCelsius}C, bat=${snapshot.batteryPct}%, ")
+                append("ram=${snapshot.ramUsedMb}/${snapshot.ramTotalMb}MB, hz=${snapshot.refreshRateHz}. ")
+            } else {
+                append("No recibes telemetría ni identificadores del dispositivo. ")
+            }
+            append("No ejecutes acciones; ofrece solo orientación.")
+        }
 
     suspend fun requestPlanOrReply(
         endpointUrl: String,
         apiKey: String?,
         modelName: String,
         userPrompt: String,
-        snapshot: DeviceSnapshot
+        snapshot: DeviceSnapshot? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         if (apiKey.isNullOrBlank()) {
             return@withContext Result.failure(IllegalStateException("Clave API no configurada en Keystore. Usando motor offline."))
@@ -37,6 +42,9 @@ object GeminiAgentClient {
         }
         runCatching {
             val isGemini = "generativelanguage.googleapis.com" in cleanUrl
+            require(Regex("""https://generativelanguage\.googleapis\.com/v1beta/models/[A-Za-z0-9._-]+:generateContent""").matches(cleanUrl)) {
+                "Endpoint Gemini no permitido."
+            }
             val finalUrl = if (isGemini && "key=" !in cleanUrl) {
                 val sep = if ("?" in cleanUrl) "&" else "?"
                 "$cleanUrl${sep}key=$apiKey"

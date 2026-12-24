@@ -1,5 +1,6 @@
 package com.atlascore.android.core.system
 
+import com.atlascore.android.core.model.UpdateChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -45,7 +46,7 @@ sealed class UpdateCheckResult {
 object UpdateChecker {
 
     const val REPO_RELEASES_API =
-        "https://api.github.com/repos/Price627-SAS/atlas-core-android/releases/latest"
+        "https://api.github.com/repos/Price627-SAS/atlas-core-android/releases?per_page=30"
     const val REPO_RELEASES_PAGE =
         "https://github.com/Price627-SAS/atlas-core-android/releases"
 
@@ -66,7 +67,21 @@ object UpdateChecker {
         return false
     }
 
-    suspend fun checkLatestRelease(currentVersion: String): UpdateCheckResult = withContext(Dispatchers.IO) {
+    fun isEligibleForChannel(tagName: String, name: String, prerelease: Boolean, channel: UpdateChannel): Boolean {
+        val label = "$tagName $name".lowercase()
+        val isPreview = prerelease || Regex("""(canary|alpha|alfa|beta|rc)""").containsMatchIn(label)
+        return when (channel) {
+            UpdateChannel.CANARY -> true
+            UpdateChannel.ALFA -> Regex("""(alpha|alfa)""").containsMatchIn(label) || !isPreview
+            UpdateChannel.BETA -> Regex("""beta""").containsMatchIn(label) || !isPreview
+            UpdateChannel.ESTABLE -> !isPreview
+        }
+    }
+
+    suspend fun checkLatestRelease(
+        currentVersion: String,
+        channel: UpdateChannel = UpdateChannel.ESTABLE
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
             val url = URL(REPO_RELEASES_API)
@@ -79,6 +94,7 @@ object UpdateChecker {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
+                instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "AtlasCore-Android/$currentVersion")
             }
@@ -86,7 +102,11 @@ object UpdateChecker {
             when (code) {
                 200 -> {
                     val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
-                    val dto = json.decodeFromString<GitHubReleaseDto>(bodyText)
+                    val releases = json.decodeFromString<List<GitHubReleaseDto>>(bodyText)
+                    val dto = releases.firstOrNull {
+                        isEligibleForChannel(it.tagName, it.name, it.prerelease, channel)
+                    }
+                        ?: return@withContext UpdateCheckResult.NoReleasesPublished(REPO_RELEASES_PAGE)
                     val latest = normalizeVersion(dto.tagName.ifBlank { dto.name })
                     if (latest.isBlank()) {
                         return@withContext UpdateCheckResult.NoReleasesPublished(REPO_RELEASES_PAGE)

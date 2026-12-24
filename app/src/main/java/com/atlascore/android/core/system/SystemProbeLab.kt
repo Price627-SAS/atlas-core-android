@@ -8,7 +8,7 @@ data class SystemLowLevelReport(
     val zramStatus: String = "Solo lectura / no expuesto",
     val memAvailableMb: Long = 0L,
     val swapTotalMb: Long = 0L,
-    val gpuRenderer: String = "HWUI / OpenGL ES (lectura OEM)"
+    val hwuiBackend: String = "configuración HWUI no expuesta"
 )
 
 /**
@@ -45,16 +45,23 @@ object SystemProbeLab {
         }
 
         val zramComp = readFirstLineSafe("/sys/block/zram0/comp_algorithm")
+        val zramSwapActive = runCatching {
+            File("/proc/swaps").takeIf { it.canRead() }
+                ?.useLines { lines -> lines.drop(1).any { it.substringBefore(' ').contains("zram", ignoreCase = true) } }
+        }.getOrNull()
         val zramLabel = when {
-            !zramComp.isNullOrBlank() -> "Algoritmo: $zramComp · Swap: ${swapTotalMb} MB"
-            swapTotalMb > 0L -> "zRAM/Swap activo: ${swapTotalMb} MB (algoritmo protegido)"
-            else -> "Solo lectura / no expuesto"
+            zramSwapActive == true && !zramComp.isNullOrBlank() ->
+                "zRAM activa · algoritmo visible: $zramComp · swap total: ${swapTotalMb} MB"
+            zramSwapActive == true -> "zRAM activa · algoritmo no expuesto · swap total: ${swapTotalMb} MB"
+            swapTotalMb > 0L -> "Swap total: ${swapTotalMb} MB · zRAM no confirmada"
+            !zramComp.isNullOrBlank() -> "Algoritmo zRAM visible ($zramComp), actividad no confirmada"
+            else -> "Swap/zRAM no expuestos"
         }
 
-        val renderer = readSystemPropViaReflex("debug.hwui.renderer")
+        val backend = readSystemPropViaReflex("debug.hwui.renderer")
             ?.takeIf { it.isNotBlank() }
-            ?.let { "HWUI backend: $it" }
-            ?: "HWUI / Skia estándar del sistema"
+            ?.let { "backend HWUI configurado: $it" }
+            ?: "backend HWUI no expuesto"
 
         return SystemLowLevelReport(
             cpuGovernor = gov,
@@ -62,7 +69,7 @@ object SystemProbeLab {
             zramStatus = zramLabel,
             memAvailableMb = memAvailMb,
             swapTotalMb = swapTotalMb,
-            gpuRenderer = renderer
+            hwuiBackend = backend
         )
     }
 

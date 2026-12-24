@@ -1,5 +1,6 @@
 package com.atlascore.android.core.data
 
+import com.atlascore.android.core.model.DeviceBenchmarkRecord
 import com.atlascore.android.core.model.SessionBenchmark
 import java.time.Instant
 import java.util.UUID
@@ -13,6 +14,12 @@ import kotlin.math.roundToInt
 object SessionBenchmarkStore {
 
     const val MAX_STORED_BENCHMARKS = 40
+
+    fun appendDeviceBenchmark(
+        existing: List<DeviceBenchmarkRecord>,
+        next: DeviceBenchmarkRecord,
+        limit: Int = MAX_STORED_BENCHMARKS
+    ): List<DeviceBenchmarkRecord> = (listOf(next) + existing).take(limit.coerceAtLeast(1))
 
     fun computeAverageFps(samples: List<Float>): Float {
         val valid = samples.filter { it.isFinite() && it > 0f }
