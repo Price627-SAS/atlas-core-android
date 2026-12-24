@@ -2061,7 +2061,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportFullBackupJson(): String = runCatching { json.encodeToString(persistedState.value) }.getOrDefault("{}")
+    fun exportFullBackupJson(): String = json.encodeToString(persistedState.value)
 
     fun exportEncryptedBackup(password: String): String {
         val plain = exportFullBackupJson()

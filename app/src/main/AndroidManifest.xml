@@ -2,10 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Android 11+ package visibility: Shizuku, AxManager, installed games and launcher apps -->
+    <!-- Android 11+ package visibility: privilege providers, installed games and launcher apps -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="frb.axeron.manager" />
+        <package android:name="com.rosan.dhizuku" />
         <package android:name="com.activision.callofduty.shooter" />
         <package android:name="com.garena.game.codm" />
         <package android:name="com.tencent.ig" />

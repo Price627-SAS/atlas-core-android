@@ -668,6 +668,7 @@ private fun InicioScreen(
     val warnings by vm.startupWarnings.collectAsState()
     val journal by vm.journal.collectAsState()
     val context = LocalContext.current
+    val dhizukuInstalled = remember(context) { isDhizukuInstalled(context) }
     var revealDns by remember { mutableStateOf(false) }
     var showAdbGuide by remember { mutableStateOf(false) }
 
@@ -1051,7 +1052,7 @@ private fun InicioScreen(
                     )
                 }
                 Text(
-                    "Compatibilidad de privilegios: Shizuku y AxManager; Dhizuku aún no está integrado. ADB inalámbrico se usa para iniciar Shizuku, no para ejecutar comandos desde Atlas.",
+                    "Dhizuku: ${if (dhizukuInstalled) "detectado" else "no detectado"}; integración pendiente, no se usa para ejecutar comandos. Atlas usa Shizuku/AxManager y ofrece una guía para iniciar Shizuku por ADB inalámbrico.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ac.warn
                 )
@@ -3424,6 +3425,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             var importRaw by remember { mutableStateOf("") }
             var previewSummary by remember { mutableStateOf<String?>(null) }
             var verifiedRestoreJson by remember { mutableStateOf<String?>(null) }
+            var backupShareMessage by remember { mutableStateOf<String?>(null) }
             var qrPayloadText by remember { mutableStateOf("") }
             var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
             var qrShareMessage by remember { mutableStateOf<String?>(null) }
@@ -3439,22 +3441,49 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 Text(vm.getMemoryBudgetSummary(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
             }
             Text("No se crean copias automáticas: exporta el respaldo manualmente y guárdalo en un lugar seguro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-            OutlinedTextField(value = backupPwd, onValueChange = { backupPwd = it }, label = { Text("Contraseña respaldo AES-GCM (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(
+                value = backupPwd,
+                onValueChange = {
+                    backupPwd = it
+                    verifiedRestoreJson = null
+                    previewSummary = null
+                },
+                label = { Text("Contraseña respaldo AES-GCM (opcional)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
             OutlinedButton(
                 shape = RoundedCornerShape(10.dp),
                 onClick = {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo v${BuildConfig.VERSION_NAME}")
-                        putExtra(Intent.EXTRA_TEXT, vm.exportEncryptedBackup(backupPwd))
+                    try {
+                        val backup = vm.exportEncryptedBackup(backupPwd)
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Respaldo v${BuildConfig.VERSION_NAME}")
+                            putExtra(Intent.EXTRA_TEXT, backup)
+                        }
+                        context.startActivity(Intent.createChooser(share, "Exportar respaldo"))
+                        backupShareMessage = "Respaldo preparado para compartir."
+                    } catch (error: Exception) {
+                        backupShareMessage = "No se pudo crear el respaldo: ${error.message ?: error.javaClass.simpleName}"
                     }
-                    runCatching { context.startActivity(Intent.createChooser(share, "Exportar respaldo")) }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (backupPwd.isBlank()) "Exportar respaldo JSON" else "Exportar respaldo cifrado AES-256-GCM", color = ac.accent)
             }
-            OutlinedTextField(value = importRaw, onValueChange = { importRaw = it }, label = { Text("Pegar respaldo para vista previa") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
+            backupShareMessage?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted) }
+            OutlinedTextField(
+                value = importRaw,
+                onValueChange = {
+                    importRaw = it
+                    verifiedRestoreJson = null
+                    previewSummary = null
+                },
+                label = { Text("Pegar respaldo para vista previa") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 3
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = {
                     val p = vm.previewBackup(importRaw, backupPwd)
@@ -3518,7 +3547,18 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                             if (!directory.exists() && !directory.mkdirs()) {
                                 throw java.io.IOException("No se pudo crear el directorio QR temporal.")
                             }
-                            val file = File(directory, "theme-${System.currentTimeMillis()}.png")
+                            if (!directory.isDirectory) {
+                                throw java.io.IOException("La ruta temporal del QR no es un directorio.")
+                            }
+                            val legacyFiles = directory.listFiles()
+                                ?: throw java.io.IOException("No se pudo inspeccionar la caché temporal de QR.")
+                            legacyFiles.filter { it.isFile && Regex("""theme-\d+\.png""").matches(it.name) }
+                                .forEach { oldFile ->
+                                    if (!oldFile.delete()) {
+                                        throw java.io.IOException("No se pudo retirar un QR temporal anterior.")
+                                    }
+                                }
+                            val file = File(directory, "theme.png")
                             FileOutputStream(file).use { output ->
                                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
                                     throw java.io.IOException("No se pudo codificar la imagen QR.")
@@ -3811,6 +3851,23 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             }
             Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+private fun isDhizukuInstalled(context: Context): Boolean {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                "com.rosan.dhizuku",
+                android.content.pm.PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo("com.rosan.dhizuku", 0)
+        }
+        true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+        false
     }
 }
 
