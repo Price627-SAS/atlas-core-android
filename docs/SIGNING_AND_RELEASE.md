@@ -1,14 +1,14 @@
 # Firma de Release y Publicación — Atlas Core
 
-A partir de **v4.0.2** y endurecido en **v4.0.4**, Atlas Core **nunca** firma un build `release` con `debug.keystore` y el pipeline de GitHub Actions **exige firma de producción verificada**.
+A partir de **v4.0.2** y endurecido en **v4.1.0**, Atlas Core **nunca** firma un build `release` con `debug.keystore` y el pipeline de GitHub Actions **exige firma de producción verificada**.
 
 ## Estado actual en GitHub Actions
 
 - Los 4 secretos **ya están cargados** en **Settings → Secrets and variables → Actions** del repositorio `Price627-SAS/atlas-core-android` bajo los nombres exactos `RELEASE_*`.
 - El workflow `.github/workflows/android.yml` **falla de inmediato** si cualquiera de los 4 secretos falta o está vacío, comprobando únicamente su presencia (nunca imprime ni registra sus valores).
 - El workflow mapea los secretos de GitHub a las variables internas de compilación que consume Gradle (`ATLAS_RELEASE_*`).
-- Un run verde de CI **garantiza** que el artefacto generado está firmado con la clave de producción, pasó `apksigner verify --verbose --print-certs` y coincide en metadatos (`com.atlascore.android`, `versionCode = 4004`, `versionName = 4.0.4`).
-- Al hacer push a un tag que comience por `v*` (p. ej. `v4.0.4`), el workflow publica automáticamente la release en GitHub con `dist/atlas-core-v4.0.4.apk` y `dist/atlas-core-v4.0.4.apk.sha256`.
+- Un run verde de CI **garantiza** que el artefacto generado está firmado con la clave de producción, pasó `apksigner verify --verbose --print-certs` y coincide en metadatos (`com.atlascore.android`, `versionCode = 4100`, `versionName = 4.1.0`).
+- Al hacer push a un tag que comience por `v*` (p. ej. `v4.1.0`), el workflow publica automáticamente la release en GitHub con `dist/atlas-core-v4.1.0.apk` y `dist/atlas-core-v4.1.0.apk.sha256`.
 
 ## Secretos configurados en GitHub Actions (Settings → Secrets and variables → Actions)
 
@@ -28,8 +28,8 @@ Nunca subas el archivo `.jks` ni sus contraseñas al repositorio (protegidos por
 3. **Compilación y tests**: ejecuta `testDebugUnitTest`, `assembleDebug` y `assembleRelease` pasando las variables `ATLAS_RELEASE_*` a Gradle.
 4. **Rechazo de APK sin firmar**: exige `app/build/outputs/apk/release/app-release.apk` y falla si existe `app-release-unsigned.apk`.
 5. **Firma verificada**: ejecuta `apksigner verify --verbose --print-certs` desde `$ANDROID_HOME/build-tools/*/apksigner`.
-6. **Metadatos exactos**: usa `aapt2`/`aapt dump badging` para validar `package='com.atlascore.android'`, `versionCode='4004'` y `versionName='4.0.4'`.
-7. **Integridad y artefacto**: genera `dist/atlas-core-v4.0.4.apk` y `dist/atlas-core-v4.0.4.apk.sha256` y los sube como `atlas-core-v4.0.4-release-apk` (`if-no-files-found: error`).
+6. **Metadatos exactos**: usa `aapt2`/`aapt dump badging` para validar `package='com.atlascore.android'`, `versionCode='4100'` y `versionName='4.1.0'`.
+7. **Integridad y artefacto**: genera `dist/atlas-core-v4.1.0.apk` y `dist/atlas-core-v4.1.0.apk.sha256` y los sube como `atlas-core-v4.1.0-release-apk` (`if-no-files-found: error`).
 8. **Publicación automática en tags**: en pushes con tag `v*`, publica la release con `softprops/action-gh-release@v2`.
 
 ## Compilación local firmada (opcional)
@@ -49,6 +49,6 @@ Si las variables locales no están definidas, Gradle **no** usa `debug.keystore`
 ## Verificación manual de firma y hash
 
 ```bash
-sha256sum -c dist/atlas-core-v4.0.4.apk.sha256
-apksigner verify --verbose --print-certs dist/atlas-core-v4.0.4.apk
+sha256sum -c dist/atlas-core-v4.1.0.apk.sha256
+apksigner verify --verbose --print-certs dist/atlas-core-v4.1.0.apk
 ```

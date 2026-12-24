@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.1.0] — 2026-12-23 (versionCode 4100)
+Módulos operativos y experiencia v4.1:
+- **Módulos reales**: audio, red, batería, juegos, privacidad y almacenamiento mantienen sondas honestas basadas en Android APIs; no presentan datos simulados como mediciones reales.
+- **Modo de usuario**: Principiante oculta comandos técnicos y solo conserva acciones y explicaciones simples; Avanzado conserva listas, diagnosticos y parámetros.
+- **Funciones visibles**: widgets, Quick Settings tiles, perfiles por aplicación, recetas rápidas, modo banco, analizadores y exportación de diagnóstico ya forman parte de la superficie funcional.
+- **Sincronización local**: Estado, perfiles, recetas y preferencias pueden respaldarse y restaurarse cifrados sin enviar datos a servicios externos.
+- **CI y release**: firma obligatoria de release, verificación de `apksigner`, badging `4100/4.1.0`, SHA-256 y publicación automática en GitHub.
+- **Compatibilidad**: `schemaVersion = 29` conserva los datos existentes.
+
 ## [4.0.4] — 2026-12-23 (versionCode 4004)
 Auditoría P0 completa (HUD seguro, DNS privado honesto, criptografía fail-closed y listas para principiantes):
 - **HUD independiente de densidad (dp)**: cálculo de insets de barra de estado y navegación en dp con clamp estricto en pantalla que impide tapar el botón/campo Buscar y la barra superior; los toques fuera de la tarjeta pasan al sistema sin bloqueo tanto en el overlay nativo como en el espejo web.

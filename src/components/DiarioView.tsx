@@ -65,7 +65,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.0.4',
+        app: 'Atlas Core v4.1.0',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -207,15 +207,15 @@ export function DiarioView() {
       return;
     }
     if (format === 'md') {
-      const header = `# Atlas Core v4.0.4 — Informe de Diagnóstico y Paridad\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n- DNS privado: ${state.settings.privateDnsHost ? '[DNS_PRIVADO_REDACTADO]' : 'Automático'}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
-      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.0.4')}`, state.settings.privateDnsHost);
+      const header = `# Atlas Core v4.1.0 — Informe de Diagnóstico y Paridad\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n- DNS privado: ${state.settings.privateDnsHost ? '[DNS_PRIVADO_REDACTADO]' : 'Automático'}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.1.0')}`, state.settings.privateDnsHost);
       downloadTextFile(`atlas-core-diagnostico-paridad-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
       pushToast('Informe de diagnóstico + paridad exportado en Markdown (redactado).', 'ok');
       return;
     }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.0.4',
+        app: 'Atlas Core v4.1.0',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,

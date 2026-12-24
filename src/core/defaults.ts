@@ -352,6 +352,8 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
+  { phase: 'v4.1.0 Núcleo Operativo', item: 'Módulos reales de audio, red, batería, juegos, privacidad y almacenamiento; ocultación técnica en Principiante y superficie avanzada completa', where: 'Global / Herramientas', web: 'Espejo operativo', android: 'Real (Android APIs + Shizuku)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.1.0 Producto', item: 'Widgets, Quick Settings Tiles, perfiles por app, recetas, modo banco, analizadores, backup y changelog visibles', where: 'Sistema / Inicio', web: 'Real (UI + persistencia local)', android: 'Real (DataStore + TileService)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.4 CI Firma Verificada', item: 'Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4004/4.0.4) con aapt2/aapt, publica .apk + .sha256', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Actions v4.0.4)', realPhone: 'Secretos cargados' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico (JSON, Markdown y CSV sin datos sensibles)', where: 'Sistema / Diario', web: 'Real (acordeón + export)', android: 'Real (Compose + SharedPrefs)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros', where: 'Herramientas / HUD', web: 'Real (clamp header + z-index)', android: 'Real (AtlasOverlayService)', realPhone: 'Pendiente validar' },
@@ -501,7 +503,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v4.0.4',
+        model: 'Atlas Neural Core v4.1.0',
       },
     ],
     aiWeights: {
@@ -545,6 +547,25 @@ export function createInitialState(): AtlasState {
     installedStoreModuleIds: [],
     sessionBenchmarks: DEFAULT_BENCHMARKS,
     contextualRules: DEFAULT_CONTEXTUAL_RULES,
+    appProfiles: [],
+    automationRecipes: [
+      {
+        id: 'recipe-game',
+        name: 'Preparar partida',
+        description: 'Aplicar rendimiento, HUD y red de baja latencia.',
+        profileId: 'jugar',
+        enabled: true,
+      },
+      {
+        id: 'recipe-bank',
+        name: 'Modo banco',
+        description: 'Privacidad reforzada y cierre controlado de apps seleccionadas.',
+        profileId: 'privacidad',
+        enabled: true,
+      },
+    ],
+    bankModeEnabled: false,
+    analyzersEnabled: true,
   };
 }
 

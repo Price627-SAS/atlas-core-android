@@ -833,7 +833,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.0.4).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.1.0).', 'info');
   }, [pushToast]);
 
   return (

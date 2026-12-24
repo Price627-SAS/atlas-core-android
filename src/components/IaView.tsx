@@ -152,7 +152,7 @@ export function IaView() {
     } else {
       const tempTxt = state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C` : 'N/D';
       const ramTxt = state.telemetry.ramTotalGb !== null ? `~${state.telemetry.ramTotalGb} GB total` : 'N/D';
-      reply = `Resumen local v4.0.4 (sin nube): Temp ${tempTxt}, RAM ${ramTxt} y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
+      reply = `Resumen local v4.1.0 (sin nube): Temp ${tempTxt}, RAM ${ramTxt} y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
     }
 
     const now = new Date().toISOString();
@@ -161,14 +161,14 @@ export function IaView() {
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.0.4' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.1.0' },
       ],
     }));
     setChatInput('');
   };
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v4.0.4 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.1.0 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 WriteSecureSettings: ${state.hasWriteSecureSettings}
 ThermalC: ${state.telemetry.tempC ?? 'No disponible'} (${thermal})

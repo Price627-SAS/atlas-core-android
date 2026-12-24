@@ -386,6 +386,25 @@ export interface AtlasState {
   installedStoreModuleIds?: string[];
   sessionBenchmarks?: SessionBenchmark[];
   contextualRules?: ContextualRule[];
+  appProfiles?: AppProfile[];
+  automationRecipes?: AutomationRecipe[];
+  bankModeEnabled?: boolean;
+  analyzersEnabled?: boolean;
+}
+
+export interface AppProfile {
+  packageName: string;
+  appName: string;
+  profileId: string;
+  updatedAt: string;
+}
+
+export interface AutomationRecipe {
+  id: string;
+  name: string;
+  description: string;
+  profileId: string;
+  enabled: boolean;
 }
 
 export type V4ThemePalette = 'apex_cyber' | 'emerald_pulse' | 'solar_flare' | 'monochrome_pro';
