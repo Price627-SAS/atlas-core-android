@@ -3,7 +3,7 @@
 > **Suite universal de optimización Android sin root con IA local, Shizuku, perfiles situacionales, optimización de juegos y herramientas reversibles bajo arquitectura P-S-E-V-J.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
-[![Versión](https://img.shields.io/badge/version-4.2.0-blue.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/version-4.2.1-blue.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
 
@@ -27,8 +27,8 @@ Atlas Core v4.2.0 en un dispositivo real:
 
 | Parámetro | Valor |
 |---|---|
-| **Versión actual** | `4.2.0` (Panel Expressive) |
-| **Código de versión (`versionCode`)** | `4200` |
+| **Versión actual** | `4.2.1` (Corrección tras prueba real) |
+| **Código de versión (`versionCode`)** | `4201` |
 | **Versión del esquema de datos (`schemaVersion`)** | `29` (retrocompatible con versiones 4.0.x y 3.x) |
 | **Identificador de paquete Android** | `com.atlascore.android` |
 | **Compatibilidad Android** | Android 10 o superior (`minSdk = 29`, `targetSdk = 35`, `compileSdk = 35`) |
@@ -39,13 +39,13 @@ Atlas Core v4.2.0 en un dispositivo real:
 
 ## 2. Funciones principales
 
-- **Tienda de módulos verificados por SHA-256:**  
+- **Catálogo local de módulos verificados:**  
   Catálogo curado disponible en [`docs/modules.json`](docs/modules.json) con 6 paquetes oficiales (*MagicOS Gaming Unleashed*, *Competitive 120Hz Low-Latency*, *Thermal Shield Pro*, *AOT Shader Pre-Compiler*, *Zero-Ping Firewall Pack* y *OLED Safe Pro HUD*). Cada módulo valida su suma de comprobación SHA-256 antes de permitir la aplicación.
 - **Motor de temas Material 3 Expressive (v4.0):**  
   4 paletas curadas de alto contraste (*Apex Cyber*, *Emerald Pulse*, *Solar Flare*, *Monochrome Pro*), soporte para negro puro OLED (`#000000`) y modo claro con contraste estricto certificado **WCAG AA (≥ 4.5:1)** en todas las superficies, más 9 presets clásicos y soporte de importación/exportación de temas por código QR.
 - **HUD flotante y Mira Táctica:**  
   Overlay flotante sobre pantalla que respeta márgenes de seguridad (`safe-area-inset-top` y `status_bar_height`) para no obstruir la barra de estado ni los encabezados, protección anti-quemado OLED (*Pixel Shift* dinámico de ±2 px cada 45 segundos) y mira táctica con bandera `FLAG_NOT_TOUCHABLE`.
-- **Agente IA local y autónomo sin nube:**  
+- **Lilith, IA local y autónoma sin nube:**  
   Motor de diagnóstico y recomendaciones que opera al 100% en el dispositivo, sin consumo de datos, sin enviar información a servidores externos y sin telemetría. Ofrece 3 modos de autonomía (*Asistente pasivo*, *Piloto inteligente*, *Agente autónomo*); las acciones de riesgo y las modificaciones de la lista negra requieren doble confirmación explícita.
 - **Diario cifrado de auditoría (AES-256-GCM):**  
   Registro atómico respaldado con `Mutex` de cada comando aplicado, con hash encadenado SHA-256. Permite limpiar registros de auditoría sin perder las instantáneas (*snapshots*) de configuración previa ni las claves criptográficas locales.

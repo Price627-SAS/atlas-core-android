@@ -67,6 +67,7 @@ fun isZeroTouchAccessibilityEnabled(context: Context): Boolean {
 @Composable
 fun ZeroTouchMasterCard(
     config: ApexEngineConfig,
+    advancedMode: Boolean = false,
     userServiceBound: Boolean,
     onToggleZeroTouch: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit
@@ -95,7 +96,7 @@ fun ZeroTouchMasterCard(
                         color = ac.ink
                     )
                     Text(
-                        "Detecta entrada y salida de juegos vía TYPE_WINDOW_STATE_CHANGED (canRetrieveWindowContent=false).",
+                        if (advancedMode) "Detecta entrada y salida de juegos vía TYPE_WINDOW_STATE_CHANGED (canRetrieveWindowContent=false)." else "Detecta cuando entras y sales de un juego para optimizar solo, sin leer tu pantalla.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
@@ -111,7 +112,7 @@ fun ZeroTouchMasterCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Servicio: ${if (serviceActive) "Activo" else "Inactivo"} · Shizuku UserService: ${if (userServiceBound) "AIDL conectado" else "Modo shell"}",
+                    text = if (advancedMode) "Servicio: ${if (serviceActive) "Activo" else "Inactivo"} · Shizuku UserService: ${if (userServiceBound) "AIDL conectado" else "Modo shell"}" else "Automatización: ${if (serviceActive) "activa" else "inactiva"} · Conexión: ${if (userServiceBound) "lista" else "básica"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (serviceActive) ac.ok else ac.warn,
                     modifier = Modifier.weight(1f)
@@ -130,6 +131,7 @@ fun ZeroTouchMasterCard(
 @Composable
 fun ApexOverlayAndCrosshairCard(
     config: ApexEngineConfig,
+    advancedMode: Boolean = false,
     onToggleOverlayDefault: (Boolean) -> Unit,
     onLaunchTestOverlay: () -> Unit,
     onStopOverlay: () -> Unit,
@@ -161,13 +163,13 @@ fun ApexOverlayAndCrosshairCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "HUD Flotante Compose + Mira Táctica",
+                        "HUD flotante + Mira táctica",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ac.ink
                     )
                     Text(
-                        "FPS reales SurfaceFlinger + píldora arrastrable + retícula central FLAG_NOT_TOUCHABLE.",
+                        if (advancedMode) "FPS reales SurfaceFlinger + píldora arrastrable + retícula central FLAG_NOT_TOUCHABLE." else "Muestra FPS reales en una píldora que puedes mover; la mira central no bloquea tus toques.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )

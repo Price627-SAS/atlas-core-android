@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.0: diseño Material 3 Expressive, panel real, Lilith IA local, HUD adaptativo, resolución DPI independiente, herramientas, módulos firmados y auditoría reversible.",
+  "description": "Atlas Core v4.2.1: diseño Material 3 Expressive, panel real, Lilith IA local, HUD adaptativo, resolución DPI independiente, herramientas, módulos firmados y auditoría reversible.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

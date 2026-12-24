@@ -19,8 +19,8 @@ import org.junit.Test
 class V420ExpressiveReleaseTest {
     @Test
     fun releaseMetadataMatchesV420() {
-        assertTrue(BuildConfig.VERSION_NAME.startsWith("4.2.0"))
-        assertEquals(4200, BuildConfig.VERSION_CODE)
+        assertTrue(BuildConfig.VERSION_NAME.startsWith("4.2.1"))
+        assertEquals(4201, BuildConfig.VERSION_CODE)
     }
 
     @Test

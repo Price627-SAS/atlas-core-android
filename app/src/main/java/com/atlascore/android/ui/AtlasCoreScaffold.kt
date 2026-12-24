@@ -222,7 +222,7 @@ private val GLOBAL_SEARCH_CATALOG = listOf(
     SearchableFeatureItem("GameManager / Juegos", "Modo rendimiento, estándar o ahorro por paquete", RiskLevel.NORMAL, AtlasTab.JUEGOS),
     SearchableFeatureItem("Compilación ART speed-profile", "cmd package compile -m speed-profile", RiskLevel.AVANZADO, AtlasTab.JUEGOS),
     SearchableFeatureItem("Benchmark CPU/IO real", "Medición local sin simulación", RiskLevel.SEGURO, AtlasTab.HERRAMIENTAS),
-    SearchableFeatureItem("IA neuronal local", "Tendencias, votos y chat local", RiskLevel.SEGURO, AtlasTab.IA),
+    SearchableFeatureItem("Lilith", "Tu IA local: decide, explica y aprende en tu equipo", RiskLevel.SEGURO, AtlasTab.IA),
     SearchableFeatureItem("Automatización y reglas", "Disparadores con histéresis 120 s", RiskLevel.NORMAL, AtlasTab.OPTIMIZAR),
     SearchableFeatureItem("Lista blanca / negra", "Anti-inyección y doble confirmación", RiskLevel.RIESGO, AtlasTab.LISTAS),
     SearchableFeatureItem("Auditoría de permisos", "PackageManager + BOOT_COMPLETED", RiskLevel.SEGURO, AtlasTab.AUDITORIA),
@@ -382,7 +382,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        AtlasTab.IA to "Agente IA",
+                        AtlasTab.IA to "Lilith",
                         AtlasTab.MODULOS to "Módulos",
                         AtlasTab.SISTEMA to "Sistema",
                         AtlasTab.DIARIO to "Diario",
@@ -1423,6 +1423,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
             val szStatus by vm.shizukuStatus.collectAsState()
             ZeroTouchMasterCard(
                 config = state.apexConfig,
+                advancedMode = state.uxMode == UxMode.AVANZADO,
                 userServiceBound = szStatus.userServiceBound,
                 onToggleZeroTouch = { vm.toggleZeroTouchAutomation(it) },
                 onOpenAccessibilitySettings = { vm.openAccessibilitySettings() }
@@ -1696,6 +1697,7 @@ private fun HerramientasScreen(
         item {
             ApexOverlayAndCrosshairCard(
                 config = state.apexConfig,
+                advancedMode = state.uxMode == UxMode.AVANZADO,
                 onToggleOverlayDefault = { vm.setOverlayDefaultEnabled(it) },
                 onLaunchTestOverlay = { vm.launchTestOverlay() },
                 onStopOverlay = { vm.stopOverlayService() },
@@ -2471,7 +2473,7 @@ private fun IaScreen(vm: AtlasViewModel) {
         }
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("IA neuronal local (sin API key)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Lilith · núcleo local neuronal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                 insight?.let {
                     Text("Índice local: ${it.score}/100 · Perfil sugerido: «${it.recommendedProfileId}»", fontWeight = FontWeight.Medium, color = ac.accent)
                     Text(it.reason, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
@@ -2486,9 +2488,9 @@ private fun IaScreen(vm: AtlasViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(true) }) { Text("Esto ayudó", color = ac.ink) }
                     OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(false) }) { Text("No ayudó", color = ac.ink) }
-                    TextButton(onClick = { vm.resetAiWeights() }) { Text("Borrar pesos", color = ac.inkMuted) }
+                    TextButton(onClick = { vm.resetAiWeights() }) { Text("Reiniciar aprendizaje", color = ac.inkMuted) }
                 }
-                Text("Pesos locales: ${state.aiWeights.samplesSeen} muestras · +${state.aiWeights.helpfulVotes} / -${state.aiWeights.unhelpfulVotes}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
+                Text(if (state.uxMode == UxMode.AVANZADO) "Pesos locales: ${state.aiWeights.samplesSeen} muestras · +${state.aiWeights.helpfulVotes} / -${state.aiWeights.unhelpfulVotes}" else "Lilith ha aprendido de ${state.aiWeights.samplesSeen} situaciones en tu equipo.", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
             }
         }
 
@@ -2512,13 +2514,13 @@ private fun IaScreen(vm: AtlasViewModel) {
 
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Chat persistente local", fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Habla con Lilith", fontWeight = FontWeight.SemiBold, color = ac.ink)
                 if (state.aiChatHistory.isEmpty()) {
                     Text("Prueba escribir: «optimiza», «perfil jugar», «ahorro batería», «temperatura» o «shizuku».", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 } else {
                     state.aiChatHistory.takeLast(8).forEach { msg ->
                         Text(
-                            "${if (msg.role == "user") "Tú" else "Atlas IA"}: ${msg.text}",
+                            "${if (msg.role == "user") "Tú" else "Lilith"}: ${msg.text}",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (msg.role == "user") ac.ink else ac.accent
                         )

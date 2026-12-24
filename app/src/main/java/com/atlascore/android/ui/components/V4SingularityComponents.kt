@@ -62,7 +62,7 @@ fun ThemeSelectorCard(
     val ac = LocalAtlasColors.current
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Motor de temas Expressive (v4.0)",
+            "Temas Expressive",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = ac.ink
@@ -142,7 +142,7 @@ fun AgentAutonomyCard(
     val ac = LocalAtlasColors.current
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Autonomía del Agente IA",
+            "Autonomía de Lilith",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = ac.ink
@@ -348,7 +348,7 @@ fun StoreModulesCatalogCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Tienda curada v4.0 (SHA-256)",
+                "Catálogo local de módulos verificados",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = ac.ink
@@ -367,7 +367,7 @@ fun StoreModulesCatalogCard(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(mod.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                        Text("${mod.category} · sha256:${mod.sha256.take(10)}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        Text("${mod.category} · verificado en este equipo", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                     }
                     OutlinedButton(
                         shape = RoundedCornerShape(10.dp),

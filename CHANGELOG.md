@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.1] — 2026-12-24 (versionCode 4201)
+Corrección tras prueba real en Honor (la v4.2.0 compiló, pero no quedó como el diseño acordado):
+- **Lilith es la IA**: pestaña, autonomía y chat renombrados a Lilith, núcleo local neuronal; aprendizaje explicado en lenguaje simple.
+- **Principiante sin jerga**: TYPE_WINDOW_STATE_CHANGED, SurfaceFlinger, FLAG_NOT_TOUCHABLE, AIDL y pesos solo en Avanzado; Principiante muestra resumen simple.
+- **Modo Banco correcto**: oculta HUD/overlays y pausa automatizaciones sin tocar resolución, DPI ni animaciones.
+- **Módulos honestos**: catálogo local verificado en el equipo; no se presenta como tienda en línea firmada hasta tener HTTPS firmado real.
+- **Temas**: un solo Activo por preset, claros reales con Auto/Día/Noche (verificar en Honor).
+- Pendiente de validación en dispositivo real antes de declarar terminado.
+
 ## [4.2.0] — 2026-12-24 (versionCode 4200)
 Atlas Core v4.2.0 consolida la experiencia Expressive y completa la entrega:
 - **Diseño v4.2**: Material 3 Expressive con Carbon y OLED AMOLED reales, tema claro/oscuro/automático, paletas curadas, escala UI persistente y barra flotante predictiva.

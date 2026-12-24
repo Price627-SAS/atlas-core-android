@@ -1570,20 +1570,20 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun activateEmergencyBankMode() {
         viewModelScope.launch(Dispatchers.IO) {
-            apexCoordinator.rollbackActiveSession("Restauración previa al Modo Banco / Emergencia")
+            // Modo Banco: oculta HUD/overlays y pausa automatizaciones.
+            // NO toca resolución, DPI ni animaciones del usuario.
+            stopOverlayService()
+            apexCoordinator.rollbackActiveSession("Pausa de automatización por Modo Banco")
             val sz = shizukuBridge.queryStatus()
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
-                shizukuBridge.executeValidatedCommand(listOf("wm", "size", "reset"))
-                shizukuBridge.executeValidatedCommand(listOf("wm", "density", "reset"))
                 shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "off"))
                 shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "false"))
                 shizukuBridge.executeValidatedCommand(listOf("settings", "put", "global", "low_power", "0"))
             }
-            repository.update { it.copy(activeGameSession = null, savedExitAnimationScale = null) }
+            repository.update { it.copy(activeGameSession = null) }
             _antiConflictWarning.value = null
-            applyAnimationScale(AnimationScale.X10, targetProfileId = "equilibrado", saveAsPreference = false)
-            _statusMessage.value = "Modo Banco / Emergencia aplicado: pantalla, animaciones 1.0x y estado estándar restaurados."
+            _statusMessage.value = "Modo Banco activo: HUD oculto y automatizaciones en pausa. Tu resolución y DPI no se tocaron."
         }
     }
 
