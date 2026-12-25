@@ -3401,7 +3401,7 @@ private fun HerramientasScreen(
                         Text("Protocolos de red y CPU/zRAM (solo lectura)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                         Text("Transporte: ${netProto.transport} · VPN: ${if (netProto.vpnActive) "Activa" else "No"} · DoT: ${netProto.privateDnsMode}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                         Text("CPU governor: ${lowLevel.cpuGovernor} · ${lowLevel.cpuFreqRangeMhz}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                        Text("zRAM: ${lowLevel.zramStatus} · GPU: ${lowLevel.gpuRenderer}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text("zRAM: ${lowLevel.zramStatus} · HWUI: ${lowLevel.hwuiBackend}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
 
                     AtlasCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenModules) {
