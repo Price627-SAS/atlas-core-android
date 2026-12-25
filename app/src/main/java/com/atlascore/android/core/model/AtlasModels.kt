@@ -125,6 +125,20 @@ data class DeviceBenchmarkRecord(
 )
 
 @Serializable
+data class RealBenchmarkHistoryEntry(
+    val id: String,
+    val measuredAtMs: Long,
+    val measuredAtIso: String,
+    val cpuMs: Double,
+    val memoryMbPerSec: Double? = null,
+    val storageWriteMbPerSec: Double? = null,
+    val freeStorageGb: Double? = null,
+    val refreshHz: Float = 60f,
+    val tempCelsius: Float = 0f,
+    val batteryPct: Int = 0
+)
+
+@Serializable
 data class ThermalGuardConfig(
     val systemThermalGuardEnabled: Boolean = true,
     val systemWarnStatus: Int = 2,
@@ -183,10 +197,15 @@ data class StoreModuleSpec(
     val experimental: Boolean = false,
     val preconditions: List<String> = emptyList(),
     val snapshotKeys: List<String> = emptyList(),
-    val rollbackStrategy: String = "Restaurar snapshot previo vía P-S-E-V-J",
+    val rollbackStrategy: String = "Restaurar copia previa",
     val commands: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
-    val sha256: String = ""
+    val sha256: String = "",
+    val actionKey: String = "",
+    val riskLevel: String = "Normal",
+    val requiredBridge: String = "Asistente de permisos",
+    val beginnerSummary: String = "",
+    val advancedDetail: String = ""
 )
 
 @Serializable
@@ -399,6 +418,16 @@ data class AtlasModuleSpec(
 )
 
 @Serializable
+data class FrozenAppRecord(
+    val packageName: String,
+    val label: String,
+    val bridge: String,
+    val frozenAtIso: String,
+    val snapshotEnabledSetting: Int = 0,
+    val wasSuspended: Boolean = false
+)
+
+@Serializable
 data class AuditedAppInfo(
     val label: String,
     val packageName: String,
@@ -406,7 +435,12 @@ data class AuditedAppInfo(
     val hasBootCompleted: Boolean,
     val requestedDangerousCount: Int,
     val criticalExcluded: Boolean,
-    val isLikelyGame: Boolean = false
+    val isLikelyGame: Boolean = false,
+    val isFrozen: Boolean = false,
+    val isSuspended: Boolean = false,
+    val enabledStateCode: Int = 0,
+    val freezeBridge: String = "",
+    val criticalReason: String = ""
 )
 
 @Serializable
@@ -579,12 +613,35 @@ data class AiNeuralWeights(
 )
 
 @Serializable
+enum class AiProviderKind(
+    val displayName: String,
+    val defaultModel: String,
+    val defaultBaseUrl: String
+) {
+    GEMINI("Gemini (Google AI)", "gemini-2.5-flash", "https://generativelanguage.googleapis.com"),
+    GROQ("Groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1"),
+    OPENAI_COMPATIBLE("Compatible OpenAI", "gpt-4o-mini", "https://api.openai.com/v1")
+}
+
+@Serializable
 data class AiChatMessage(
     val id: String,
     val role: String, // "user" | "assistant" | "action"
     val text: String,
     val timestampIso: String,
-    val delegatedAction: String? = null
+    val delegatedAction: String? = null,
+    val providerLabel: String? = null,
+    val modelLabel: String? = null,
+    val errorMessage: String? = null,
+    val attachmentName: String? = null
+)
+
+@Serializable
+data class AiConversationThread(
+    val id: String,
+    val title: String,
+    val updatedAtIso: String,
+    val messages: List<AiChatMessage> = emptyList()
 )
 
 @Serializable
@@ -601,10 +658,14 @@ data class AiRuntimeSpec(
 @Serializable
 data class OnlineAiConfig(
     val provider: String = "Gemini",
+    val providerKind: AiProviderKind = AiProviderKind.GEMINI,
     val modelName: String = "gemini-2.5-flash",
     val endpointHint: String = "https://generativelanguage.googleapis.com",
+    val customBaseUrl: String = "https://api.openai.com/v1",
     val keyConfiguredInKeystore: Boolean = false,
-    val confirmBeforeEverySend: Boolean = true
+    val confirmBeforeEverySend: Boolean = true,
+    val doNotAskSendAgain: Boolean = false,
+    val sendDeviceSummary: Boolean = true
 )
 
 @Serializable
@@ -699,6 +760,8 @@ data class AtlasPersistedState(
     val aiWeights: AiNeuralWeights = AiNeuralWeights(),
     val aiAutonomy: AiAutonomyLevel = AiAutonomyLevel.SOLO_AVISAR,
     val aiChatHistory: List<AiChatMessage> = emptyList(),
+    val aiConversations: List<AiConversationThread> = emptyList(),
+    val activeAiConversationId: String? = null,
     val onlineAiConfig: OnlineAiConfig = OnlineAiConfig(),
     val updateChannel: UpdateChannel = UpdateChannel.BETA,
     val languageCode: String = "es",
@@ -723,7 +786,13 @@ data class AtlasPersistedState(
     val contextualRules: List<ContextualRule> = AtlasDefaults.defaultContextualRules,
     val heavyTasksPausedByThermal: Boolean = false,
     val sensitiveSettingsHidden: Boolean = false,
-    val thermalGuardConfig: ThermalGuardConfig = ThermalGuardConfig()
+    val thermalGuardConfig: ThermalGuardConfig = ThermalGuardConfig(),
+    val cleanerSafTreeUris: List<String> = emptyList(),
+    val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
+    val lastCatalogSyncIso: String = "",
+    val lastCatalogVersion: String = "4.2.3",
+    val storeModuleSnapshots: Map<String, String> = emptyMap(),
+    val realBenchmarkHistory: List<RealBenchmarkHistoryEntry> = emptyList()
 )
 
 data class HealthDeduction(
@@ -944,6 +1013,8 @@ object AtlasDefaults {
         AllowlistRule("wl.netpolicy_restrict", "cmd netpolicy", "", "(list restrict-background-blacklist | add/remove ... <uid>)", RiskLevel.AVANZADO, true, "Política de datos en segundo plano por UID."),
         AllowlistRule("wl.freeze_pkg", "pm", "disable-user --user 0", "<paquete no crítico>", RiskLevel.AVANZADO, true, "Congelación / debloat reversible usuario 0."),
         AllowlistRule("wl.unfreeze_pkg", "pm", "enable", "<paquete>", RiskLevel.NORMAL, true, "Reactivar paquete congelado."),
+        AllowlistRule("wl.suspend_pkg", "cmd package", "suspend", "<paquete no crítico>", RiskLevel.AVANZADO, true, "Suspender paquete de usuario de forma reversible."),
+        AllowlistRule("wl.unsuspend_pkg", "cmd package", "unsuspend", "<paquete>", RiskLevel.NORMAL, true, "Quitar suspensión de paquete."),
         AllowlistRule("wl.appops_bg", "cmd appops", "set", "<paquete> (RUN_IN_BACKGROUND|RUN_ANY_IN_BACKGROUND) (allow|ignore)", RiskLevel.AVANZADO, true, "Contención reversible por App Ops."),
         AllowlistRule("wl.fstrim", "sm", "fstrim", "(sin parámetros; temp ≤38 °C y batería ≥30% o carga)", RiskLevel.AVANZADO, true, "Mantenimiento TRIM de almacenamiento flash."),
         AllowlistRule("wl.device_config_lmkd", "device_config", "put", "lmkd_native", RiskLevel.EXPERTO, false, "Requiere root en la mayoría de OEMs (solo lectura UID 2000).")
@@ -955,6 +1026,7 @@ object AtlasDefaults {
         BlacklistEntry("bl.settings", "com.android.settings", true, "Ajustes del sistema necesarios para recuperación."),
         BlacklistEntry("bl.talkback", "com.google.android.marvin.talkback", true, "Servicio de accesibilidad excluido por defecto."),
         BlacklistEntry("bl.shizuku", "moe.shizuku.privileged.api", true, "Puente de privilegios requerido para rollback."),
+        BlacklistEntry("bl.atlas", "com.atlascore.android", true, "La propia aplicación Atlas Core está protegida contra congelado."),
         BlacklistEntry("bl.rm_rf", "rm -rf", false, "Eliminación recursiva sin snapshot prohibida por diseño.")
     )
 

@@ -298,16 +298,14 @@ class DeviceInspector(private val context: Context) {
         else -> "Otros"
     }
 
-    fun auditInstalledApps(limit: Int = 35): List<AuditedAppInfo> {
+    fun auditInstalledApps(
+        limit: Int = 220,
+        trackedFrozen: List<com.atlascore.android.core.model.FrozenAppRecord> = emptyList(),
+        shizukuDisabledPackages: Set<String> = emptySet()
+    ): List<AuditedAppInfo> {
         return runCatching {
             val pm = context.packageManager
-            val criticalPackages = setOf(
-                "com.android.systemui",
-                "com.android.server.telecom",
-                "com.android.settings",
-                "com.google.android.marvin.talkback",
-                "moe.shizuku.privileged.api"
-            )
+            val trackedByPkg = trackedFrozen.associateBy { it.packageName }
             val dangerousPerms = setOf(
                 Manifest.permission.CAMERA,
                 Manifest.permission.RECORD_AUDIO,
@@ -316,7 +314,7 @@ class DeviceInspector(private val context: Context) {
                 Manifest.permission.READ_CONTACTS
             )
 
-            val flags = PackageManager.GET_PERMISSIONS
+            val flags = PackageManager.GET_PERMISSIONS or PackageManager.MATCH_DISABLED_COMPONENTS
             val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
@@ -324,9 +322,10 @@ class DeviceInspector(private val context: Context) {
                 pm.getInstalledPackages(flags)
             }
 
-            packages
+            val allMapped = packages
                 .mapNotNull { info ->
                     val appInfo = info.applicationInfo ?: return@mapNotNull null
+                    val pkg = info.packageName
                     val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                     @Suppress("DEPRECATION")
                     val legacyGame = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
@@ -335,20 +334,164 @@ class DeviceInspector(private val context: Context) {
                     val dangerousCount = requested.count { it in dangerousPerms }
                     val hasBoot = Manifest.permission.RECEIVE_BOOT_COMPLETED in requested
                     val label = runCatching { pm.getApplicationLabel(appInfo).toString() }
-                        .getOrDefault(info.packageName)
+                        .getOrDefault(pkg)
+
+                    val enabledSetting = runCatching { pm.getApplicationEnabledSetting(pkg) }
+                        .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                    val disabledByState = enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                        enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+                        enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED ||
+                        !appInfo.enabled ||
+                        pkg in shizukuDisabledPackages
+                    val suspended = ((appInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0) ||
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching { pm.isPackageSuspended(pkg) }.getOrDefault(false)
+                        } else {
+                            false
+                        }
+                    val tracked = trackedByPkg[pkg]
+                    val bridgeLabel = when {
+                        tracked != null && (disabledByState || suspended) -> tracked.bridge
+                        pkg in shizukuDisabledPackages -> "Shizuku"
+                        suspended -> "Dhizuku / Sistema"
+                        disabledByState -> "Sistema / Usuario"
+                        else -> ""
+                    }
+                    val protReason = com.atlascore.android.core.security.AllowlistExecutor.criticalProtectionReason(pkg, label)
+
                     AuditedAppInfo(
                         label = label,
-                        packageName = info.packageName,
+                        packageName = pkg,
                         isSystem = isSystem,
                         hasBootCompleted = hasBoot,
                         requestedDangerousCount = dangerousCount,
-                        criticalExcluded = info.packageName in criticalPackages,
-                        isLikelyGame = isGame
+                        criticalExcluded = protReason != null,
+                        isLikelyGame = isGame,
+                        isFrozen = disabledByState,
+                        isSuspended = suspended,
+                        enabledStateCode = enabledSetting,
+                        freezeBridge = bridgeLabel,
+                        criticalReason = protReason.orEmpty()
                     )
                 }
-                .sortedWith(compareByDescending<AuditedAppInfo> { it.isLikelyGame }.thenByDescending { it.requestedDangerousCount }.thenBy { it.label })
-                .take(limit)
+
+            val mappedByPkg = allMapped.associateBy { it.packageName }.toMutableMap()
+            // Never lose tracked frozen apps even if OEM PackageManager hides disabled entries from getInstalledPackages
+            trackedFrozen.forEach { rec ->
+                if (rec.packageName !in mappedByPkg) {
+                    val protReason = com.atlascore.android.core.security.AllowlistExecutor.criticalProtectionReason(rec.packageName, rec.label)
+                    mappedByPkg[rec.packageName] = AuditedAppInfo(
+                        label = rec.label.ifBlank { rec.packageName },
+                        packageName = rec.packageName,
+                        isSystem = false,
+                        hasBootCompleted = false,
+                        requestedDangerousCount = 0,
+                        criticalExcluded = protReason != null,
+                        isLikelyGame = false,
+                        isFrozen = true,
+                        isSuspended = rec.wasSuspended,
+                        enabledStateCode = PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+                        freezeBridge = rec.bridge,
+                        criticalReason = protReason.orEmpty()
+                    )
+                }
+            }
+
+            val sorted = mappedByPkg.values.sortedWith(
+                compareByDescending<AuditedAppInfo> { it.isFrozen || it.isSuspended }
+                    .thenByDescending { it.isLikelyGame }
+                    .thenByDescending { !it.isSystem }
+                    .thenByDescending { it.requestedDangerousCount }
+                    .thenBy { it.label.lowercase() }
+            )
+            // Always retain EVERY frozen/suspended app even if list exceeds limit
+            val pinnedFrozen = sorted.filter { it.isFrozen || it.isSuspended }
+            val rest = sorted.filterNot { it.isFrozen || it.isSuspended }.take((limit - pinnedFrozen.size).coerceAtLeast(60))
+            (pinnedFrozen + rest).distinctBy { it.packageName }
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun auditInstalledAppsWithBridges(
+        shizukuBridge: ShizukuBridge,
+        shizukuStatus: ShizukuStatus,
+        trackedFrozen: List<com.atlascore.android.core.model.FrozenAppRecord>,
+        limit: Int = 220
+    ): List<AuditedAppInfo> {
+        val shizukuDisabled = linkedSetOf<String>()
+        if (shizukuStatus.binderAlive && shizukuStatus.permissionGranted) {
+            runCatching {
+                val r = shizukuBridge.executeValidatedCommand(listOf("pm", "list", "packages", "-d"))
+                if (r.exitCode == 0) {
+                    r.stdout.lineSequence()
+                        .map { it.trim() }
+                        .filter { it.startsWith("package:") }
+                        .map { it.removePrefix("package:").trim() }
+                        .filter { it.isNotEmpty() }
+                        .forEach { shizukuDisabled += it }
+                }
+            }
+        }
+        return auditInstalledApps(
+            limit = limit,
+            trackedFrozen = trackedFrozen,
+            shizukuDisabledPackages = shizukuDisabled
+        )
+    }
+
+    data class PackageFreezeProbe(
+        val packageName: String,
+        val isFrozen: Boolean,
+        val isSuspended: Boolean,
+        val enabledStateCode: Int,
+        val probeDetail: String
+    )
+
+    suspend fun probePackageFreezeState(
+        packageName: String,
+        shizukuBridge: ShizukuBridge? = null,
+        shizukuStatus: ShizukuStatus? = null
+    ): PackageFreezeProbe {
+        val pm = context.packageManager
+        val enabledSetting = runCatching { pm.getApplicationEnabledSetting(packageName) }
+            .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        val appFlags = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, PackageManager.MATCH_DISABLED_COMPONENTS)
+            }
+        }.getOrNull()
+
+        var disabledByPm = enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+            enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+            enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED ||
+            (appFlags != null && !appFlags.enabled)
+
+        var shizukuListedDisabled = false
+        if (shizukuBridge != null && shizukuStatus?.binderAlive == true && shizukuStatus.permissionGranted) {
+            runCatching {
+                val res = shizukuBridge.executeValidatedCommand(listOf("pm", "list", "packages", "-d"))
+                if (res.exitCode == 0) {
+                    shizukuListedDisabled = res.stdout.lineSequence().any { it.trim() == "package:$packageName" }
+                }
+            }
+        }
+        val suspended = (appFlags != null && (appFlags.flags and ApplicationInfo.FLAG_SUSPENDED) != 0) ||
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { pm.isPackageSuspended(packageName) }.getOrDefault(false)
+            } else {
+                false
+            }
+        val finalFrozen = disabledByPm || shizukuListedDisabled
+        val detail = "PM enabledState=$enabledSetting, disabled=${appFlags?.enabled == false}, shizukuDisabled=$shizukuListedDisabled, suspended=$suspended"
+        return PackageFreezeProbe(
+            packageName = packageName,
+            isFrozen = finalFrozen,
+            isSuspended = suspended,
+            enabledStateCode = enabledSetting,
+            probeDetail = detail
+        )
     }
 
     private fun safeReadGlobalFloat(resolver: android.content.ContentResolver, key: String, fallback: Float): Float {

@@ -1,8 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderSearch, RotateCcw, Shield, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  FolderOpen,
+  FolderSearch,
+  Lock,
+  RotateCcw,
+  Search,
+  Shield,
+  Sparkles,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import {
   classifyFileCategory,
+  classifyFileSafety,
   CleanerTrashBatch,
   detectRemovedAppLeftovers,
   emptyTrashForever,
@@ -10,22 +22,43 @@ import {
   findLargeFiles,
   formatBytesHuman,
   groupDuplicateFiles,
+  redactCleanerPath,
+  restoreSingleTrashItem,
   restoreTrashBatch,
   ScannedFileItem,
 } from '../core/storageCleaner';
+import { StorageSafetyClass } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
 type CleanerSubTab = 'limpiar' | 'restos' | 'grandes' | 'repetidos' | 'via';
+type SortMode = 'size_desc' | 'name_asc' | 'date_desc';
 
 interface StorageCleanerPanelProps {
   initialSubTab?: CleanerSubTab;
   onOpenPermissions?: () => void;
 }
 
+const SAFETY_LABELS: Record<StorageSafetyClass, { label: string; badgeClass: string }> = {
+  SAFE_CLEAN: {
+    label: 'Seguro para limpiar',
+    badgeClass: 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]',
+  },
+  MANUAL_REVIEW: {
+    label: 'Revisar antes',
+    badgeClass: 'bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]',
+  },
+  PERSONAL_PROTECTED: {
+    label: 'Protegido (personal)',
+    badgeClass: 'bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]',
+  },
+};
+
 export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissions }: StorageCleanerPanelProps = {}) {
   const { state, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dirInputRef = useRef<HTMLInputElement | null>(null);
+  const cancelScanRef = useRef(false);
 
   const [subTab, setSubTab] = useState<CleanerSubTab>(initialSubTab);
   useEffect(() => {
@@ -34,45 +67,158 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
 
   const [files, setFiles] = useState<ScannedFileItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('size_desc');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [trashBatches, setTrashBatches] = useState<CleanerTrashBatch[]>([]);
   const [lastProbeNote, setLastProbeNote] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [permissionState, setPermissionState] = useState<'idle' | 'partial' | 'denied' | 'scanned'>('idle');
+  const [scanProgress, setScanProgress] = useState<{
+    active: boolean;
+    processed: number;
+    total: number;
+    sourceLabel: string;
+  } | null>(null);
 
-  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(e.target.files ?? []);
-    if (picked.length === 0) return;
+  const processPickedFiles = async (rawList: { file: File; path: string; originLabel: string }[], sourceLabel: string) => {
+    cancelScanRef.current = false;
+    setScanError(null);
+    setScanProgress({ active: true, processed: 0, total: rawList.length, sourceLabel });
+
     const scanned: ScannedFileItem[] = [];
-    for (let i = 0; i < picked.length; i++) {
-      const f = picked[i];
-      const relPath = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
-      let hashHex: string | undefined;
-      if (f.size > 0 && f.size <= 8 * 1024 * 1024 && globalThis.crypto?.subtle) {
-        try {
-          const buf = await f.arrayBuffer();
-          const digest = await globalThis.crypto.subtle.digest('SHA-256', buf);
-          hashHex = Array.from(new Uint8Array(digest))
-            .map((b) => b.toString(16).padStart(2, '0'))
-            .join('');
-        } catch {
-          hashHex = undefined;
+    try {
+      for (let i = 0; i < rawList.length; i++) {
+        if (cancelScanRef.current) {
+          setScanProgress(null);
+          setPermissionState(scanned.length > 0 ? 'partial' : 'idle');
+          if (scanned.length > 0) {
+            setFiles(scanned);
+            setSelectedIds([]);
+          }
+          pushToast(`Escaneo cancelado tras revisar ${scanned.length} archivo(s).`, 'warn');
+          return;
+        }
+        const { file: f, path: relPath, originLabel } = rawList[i];
+        let hashHex: string | undefined;
+        if (f.size > 0 && f.size <= 8 * 1024 * 1024 && globalThis.crypto?.subtle) {
+          try {
+            const buf = await f.arrayBuffer();
+            const digest = await globalThis.crypto.subtle.digest('SHA-256', buf);
+            hashHex = Array.from(new Uint8Array(digest))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+          } catch {
+            hashHex = undefined;
+          }
+        }
+        scanned.push({
+          id: `f_${Date.now()}_${i}`,
+          name: f.name,
+          path: relPath,
+          sizeBytes: f.size,
+          lastModifiedMs: f.lastModified,
+          category: classifyFileCategory(f.name, f.size, undefined, relPath),
+          safetyClass: classifyFileSafety(f.name, relPath),
+          originLabel,
+          hashHex,
+        });
+        if (i % 10 === 0 || i === rawList.length - 1) {
+          setScanProgress({ active: true, processed: i + 1, total: rawList.length, sourceLabel });
         }
       }
-      scanned.push({
-        id: `f_${Date.now()}_${i}`,
-        name: f.name,
-        path: relPath,
-        sizeBytes: f.size,
-        lastModifiedMs: f.lastModified,
-        category: classifyFileCategory(f.name, f.size, undefined, relPath),
-        hashHex,
-      });
+      setFiles(scanned);
+      setSelectedIds([]);
+      setLastProbeNote(null);
+      setScanProgress(null);
+      setPermissionState('scanned');
+      if (scanned.length === 0) {
+        pushToast('La carpeta seleccionada no contiene archivos para analizar.', 'info');
+      } else {
+        pushToast(`Se analizaron ${scanned.length} archivo(s) reales localmente (no subidos a ningún servidor).`, 'ok');
+      }
+    } catch (err) {
+      setScanProgress(null);
+      const msg = err instanceof Error ? err.message : 'No se pudo completar la lectura local.';
+      setScanError(`Error real al leer archivos: ${msg}`);
+      pushToast(msg, 'danger');
     }
-    setFiles(scanned);
-    setSelectedIds([]);
-    setLastProbeNote(null);
-    pushToast(`Se analizaron ${scanned.length} archivo(s) reales localmente (no subidos a ningún servidor).`, 'ok');
+  };
+
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>, originLabel: string) => {
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
+    if (picked.length === 0) return;
+    const mapped = picked.map((f) => ({
+      file: f,
+      path: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+      originLabel,
+    }));
+    await processPickedFiles(mapped, originLabel);
+  };
+
+  const handleDirectoryPicker = async () => {
+    setScanError(null);
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: (opts?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandle>;
+      }
+    ).showDirectoryPicker;
+
+    if (typeof picker !== 'function') {
+      dirInputRef.current?.click();
+      return;
+    }
+
+    try {
+      const rootHandle = await picker({ mode: 'read' });
+      const collected: { file: File; path: string; originLabel: string }[] = [];
+      cancelScanRef.current = false;
+      setScanProgress({ active: true, processed: 0, total: 0, sourceLabel: rootHandle.name });
+
+      const walk = async (dir: FileSystemDirectoryHandle, prefix: string, depth: number) => {
+        if (cancelScanRef.current || depth > 6 || collected.length >= 1500) return;
+        const iter = (dir as unknown as { values: () => AsyncIterable<FileSystemHandle> }).values();
+        for await (const entry of iter) {
+          if (cancelScanRef.current || collected.length >= 1500) break;
+          if (entry.kind === 'file') {
+            try {
+              const fh = entry as FileSystemFileHandle;
+              const f = await fh.getFile();
+              collected.push({ file: f, path: `${prefix}/${f.name}`, originLabel: `Carpeta: ${rootHandle.name}` });
+              if (collected.length % 15 === 0) {
+                setScanProgress({
+                  active: true,
+                  processed: collected.length,
+                  total: collected.length,
+                  sourceLabel: rootHandle.name,
+                });
+              }
+            } catch {
+              // Skip unreadable single file cleanly
+            }
+          } else if (entry.kind === 'directory') {
+            await walk(entry as FileSystemDirectoryHandle, `${prefix}/${entry.name}`, depth + 1);
+          }
+        }
+      };
+
+      await walk(rootHandle, rootHandle.name, 0);
+      await processPickedFiles(collected, rootHandle.name);
+    } catch (err) {
+      setScanProgress(null);
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'AbortError') {
+        setPermissionState((prev) => (prev === 'idle' ? 'partial' : prev));
+        pushToast('Selección de carpeta cancelada. No se accedió a ninguna carpeta.', 'info');
+      } else {
+        setPermissionState('denied');
+        const msg = err instanceof Error ? err.message : 'El navegador restringió el acceso a esa carpeta.';
+        setScanError(`Acceso bloqueado o restringido: ${msg}`);
+        pushToast('No se pudo abrir la carpeta seleccionada.', 'warn');
+      }
+    }
   };
 
   const largeFiles = useMemo(() => findLargeFiles(files, 1024 * 1024), [files]);
@@ -81,22 +227,54 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     () => detectRemovedAppLeftovers(files, state.packages.map((p) => p.packageName)),
     [files, state.packages],
   );
-  const cleanupCandidates = useMemo(
-    () => files.filter((f) => f.category === 'cache' || f.category === 'temp' || f.category === 'leftover'),
+  const safeCleanCandidates = useMemo(
+    () => files.filter((f) => (f.safetyClass ?? classifyFileSafety(f.name, f.path)) === 'SAFE_CLEAN'),
     [files],
   );
+
+  const visibleFiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? files.filter(
+          (f) =>
+            f.name.toLowerCase().includes(q) ||
+            redactCleanerPath(f.path, isBeginner).toLowerCase().includes(q) ||
+            f.category.toLowerCase().includes(q),
+        )
+      : files;
+    return [...filtered].sort((a, b) => {
+      if (sortMode === 'name_asc') return a.name.localeCompare(b.name);
+      if (sortMode === 'date_desc') return b.lastModifiedMs - a.lastModifiedMs;
+      return b.sizeBytes - a.sizeBytes;
+    });
+  }, [files, searchQuery, sortMode, isBeginner]);
 
   const selectedBytes = useMemo(
     () => files.filter((f) => selectedIds.includes(f.id)).reduce((acc, f) => acc + f.sizeBytes, 0),
     [files, selectedIds],
   );
 
-  const activeTrashBatches = trashBatches.filter((b) => !b.restored);
+  const activeTrashBatches = trashBatches.filter((b) => !b.restored && b.items.length > 0);
   const totalTrashItems = activeTrashBatches.reduce((acc, b) => acc + b.items.length, 0);
   const totalTrashBytes = activeTrashBatches.reduce((acc, b) => acc + b.totalBytes, 0);
 
-  const toggleSelected = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelected = (item: ScannedFileItem) => {
+    const safety = item.safetyClass ?? classifyFileSafety(item.name, item.path);
+    if (safety === 'PERSONAL_PROTECTED') {
+      pushToast('Este archivo está protegido por seguridad (foto, documento, banco o mensajería).', 'warn');
+      return;
+    }
+    setSelectedIds((prev) => (prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id]));
+  };
+
+  const selectAllSafe = () => {
+    const safeIds = safeCleanCandidates.map((f) => f.id);
+    if (safeIds.length === 0) {
+      pushToast('No hay elementos clasificados como seguros para limpiar automáticamente.', 'info');
+      return;
+    }
+    setSelectedIds(safeIds);
+    pushToast(`Seleccionados ${safeIds.length} archivo(s) seguros para apartar.`, 'ok');
   };
 
   const handleConfirmCleanup = async () => {
@@ -110,8 +288,8 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     setSelectedIds([]);
     setTrashBatches((prev) => [res.trashBatch!, ...prev]);
     const note = isBeginner
-      ? `Se apartaron ${res.deleted.length} elemento(s) (${formatBytesHuman(res.trashBatch.totalBytes)}) en la papelera reversible. Sin sonda en navegador (solo en Android se comprueba el espacio real).`
-      : `Limpieza lógica aplicada (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}). En web solo se retiran de la vista previa (en Android mueve a papelera y mide StatFs).`;
+      ? `Se apartaron ${res.deleted.length} elemento(s) (${formatBytesHuman(res.trashBatch.totalBytes)}) en la papelera reversible. Sin sonda en navegador (solo en Android se comprueba el espacio real liberado).`
+      : `Limpieza lógica aplicada (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}). En web los mueve a papelera reversible; en Android ejecuta StorageStats/StatFs y borra con sonda.`;
     setLastProbeNote(note);
 
     await executePsevj({
@@ -132,7 +310,16 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     const { restoredFiles, updatedBatch } = restoreTrashBatch(files, batch);
     setFiles(restoredFiles);
     setTrashBatches((prev) => prev.map((b) => (b.id === batchId ? updatedBatch : b)));
-    pushToast('Elementos restaurados desde la papelera.', 'ok');
+    pushToast('Lote restaurado desde la papelera reversible.', 'ok');
+  };
+
+  const handleRestoreItem = (batchId: string, itemId: string) => {
+    const batch = trashBatches.find((b) => b.id === batchId);
+    if (!batch || batch.restored) return;
+    const { restoredFiles, updatedBatch } = restoreSingleTrashItem(files, batch, itemId);
+    setFiles(restoredFiles);
+    setTrashBatches((prev) => prev.map((b) => (b.id === batchId ? updatedBatch : b)));
+    pushToast('Archivo restaurado desde la papelera.', 'ok');
   };
 
   const handleEmptyTrashForever = async () => {
@@ -157,44 +344,128 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
   };
 
   return (
-    <div className="ac-surface p-5 space-y-4">
+    <div className="ac-card-expressive p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-semibold">
-            {isBeginner ? 'Liberar espacio, restos y archivos' : 'Limpieza segura, restos de apps, grandes, duplicados y puente'}
+            {isBeginner ? 'Liberar espacio, restos y archivos' : 'Limpieza segura por ruta, restos, grandes, duplicados y puente'}
           </h2>
-          <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+          <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5 leading-relaxed">
             {isBeginner
-              ? 'Nada se borra sin tu confirmación. Todo pasa primero a una papelera reversible antes de eliminarse definitivamente.'
-              : 'Equivalente propio de Atlas Core (Scoped Storage en APK; análisis local File API en web). Cero marcas externas y confirmación explícita.'}
+              ? 'Tus fotos, documentos, chats y apps de banco están bloqueados para que nunca se borren por error. Todo va primero a una papelera reversible.'
+              : 'Clasificación segura por ruta/extensión (SAFE_CLEAN / MANUAL_REVIEW / PERSONAL_PROTECTED). En web analiza archivos reales con File System Access / File API y SHA-256.'}
           </p>
         </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          onChange={handleFilesSelected}
-          className="hidden"
-          aria-label="Seleccionar archivos para analizar"
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
-        >
-          <FolderSearch className="w-3.5 h-3.5" />
-          {isBeginner ? 'Elegir archivos para revisar' : 'Analizar archivos reales'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            onChange={(e) => handleFilesSelected(e, 'Archivos elegidos')}
+            className="hidden"
+            aria-label="Seleccionar archivos para analizar"
+          />
+          <input
+            ref={dirInputRef}
+            type="file"
+            multiple
+            {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+            onChange={(e) => handleFilesSelected(e, 'Carpeta elegida')}
+            className="hidden"
+            aria-label="Seleccionar carpeta para analizar"
+          />
+          <button
+            type="button"
+            disabled={Boolean(scanProgress?.active)}
+            onClick={handleDirectoryPicker}
+            className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            {isBeginner ? 'Analizar carpeta' : 'Elegir carpeta (SAF Web)'}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(scanProgress?.active)}
+            onClick={() => fileInputRef.current?.click()}
+            className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
+          >
+            <FolderSearch className="w-3.5 h-3.5" />
+            {isBeginner ? 'Elegir archivos' : 'Archivos sueltos'}
+          </button>
+        </div>
       </div>
+
+      {/* Explicit permission / scope state pill bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-[11px]">
+        <span className="text-[var(--ac-ink-muted)]">
+          Estado del permiso:{' '}
+          <strong className="text-[var(--ac-ink)]">
+            {permissionState === 'idle'
+              ? isBeginner
+                ? 'Aún no elegiste archivos o carpeta'
+                : 'Sin carpeta autorizada todavía'
+              : permissionState === 'partial'
+                ? 'Permiso parcial o interrumpido'
+                : permissionState === 'denied'
+                  ? 'Acceso denegado por el sistema'
+                  : `Acceso concedido · ${files.length} archivo(s) analizado(s)`}
+          </strong>
+        </span>
+        {!isBeginner && (
+          <span className="text-[var(--ac-ink-muted)]">
+            Android: App-specific sin permiso · Android/data y obb según SAF/UID 2000
+          </span>
+        )}
+      </div>
+
+      {/* Real scan progress + Cancel */}
+      {scanProgress?.active && (
+        <div className="p-3.5 rounded-[14px] border border-[var(--ac-accent)]/40 bg-[var(--ac-accent-soft)] space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--ac-ink)]">
+              Analizando «{scanProgress.sourceLabel}»… ({scanProgress.processed}
+              {scanProgress.total > 0 ? ` / ${scanProgress.total}` : ''})
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                cancelScanRef.current = true;
+              }}
+              className="ac-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Cancelar
+            </button>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--ac-surface)] overflow-hidden">
+            <div
+              className="h-full bg-[var(--ac-accent)] transition-all"
+              style={{
+                width:
+                  scanProgress.total > 0
+                    ? `${Math.min(100, Math.round((scanProgress.processed / scanProgress.total) * 100))}%`
+                    : '45%',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {scanError && (
+        <div className="p-3 rounded-[14px] border border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-xs text-[var(--ac-danger)] flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{scanError}</span>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
         {([
-          { id: 'limpiar', label: isBeginner ? 'Cachés y temporales' : 'Basura y cachés' },
+          { id: 'limpiar', label: isBeginner ? 'Cachés y temporales' : 'Basura y seguridad' },
           { id: 'restos', label: 'Restos de apps quitadas' },
           { id: 'grandes', label: 'Archivos grandes' },
           { id: 'repetidos', label: isBeginner ? 'Archivos repetidos' : 'Duplicados SHA-256' },
-          { id: 'via', label: isBeginner ? 'Vía de permisos' : 'Puente unificado' },
+          { id: 'via', label: isBeginner ? 'Permisos de limpieza' : 'Puente unificado' },
         ] as const).map((t) => (
           <button
             key={t.id}
@@ -217,13 +488,17 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
 
       {subTab !== 'via' && files.length === 0 && (
         <div className="p-6 rounded-[var(--ac-radius-sm)] border border-dashed border-[var(--ac-border-strong)] bg-[var(--ac-surface-2)] text-center space-y-2">
-          <p className="text-sm font-medium">No inventamos archivos ni restos falsos</p>
+          <p className="text-sm font-medium">
+            {permissionState === 'scanned'
+              ? 'No se encontraron archivos en esa selección (0 resultados reales)'
+              : 'No inventamos archivos ni restos falsos'}
+          </p>
           <p className="text-xs text-[var(--ac-ink-muted)]">
             {subTab === 'restos'
-              ? 'En la app Android analizamos carpetas huérfanas de aplicaciones desinstaladas antes de proponer limpieza. Aquí puedes elegir archivos locales para probar el filtro.'
+              ? 'En la app Android analizamos carpetas huérfanas de apps desinstaladas antes de proponer limpieza (explicando si el fabricante bloquea Android/data). Aquí puedes elegir una carpeta real para probar el detector.'
               : isBeginner
-                ? 'Pulsa «Elegir archivos para revisar» para buscar archivos repetidos, pesados o temporales en tu dispositivo de forma privada. En la app Android también revisa la caché real del equipo.'
-                : 'En navegador usa File API local con SHA-256 real. En APK Android analiza cacheDir/externalCacheDir/filesDir y restos con StatFs y sonda posterior.'}
+                ? 'Pulsa «Analizar carpeta» o «Elegir archivos» para revisar archivos repetidos, pesados o temporales sin subir nada a internet.'
+                : 'En navegador analiza carpetas reales mediante File System Access / webkitdirectory y hash SHA-256 local. En Android explora StorageStatsManager, SAF y cachés app-specific reales.'}
           </p>
         </div>
       )}
@@ -232,35 +507,92 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[var(--ac-ink-muted)]">
-              Candidatos detectados: <strong className="text-[var(--ac-ink)]">{cleanupCandidates.length}</strong> · Seleccionados: <strong className="text-[var(--ac-accent)]">{selectedIds.length} ({formatBytesHuman(selectedBytes)})</strong>
+              Seguros: <strong className="text-[var(--ac-ok)]">{safeCleanCandidates.length}</strong> · Seleccionados:{' '}
+              <strong className="text-[var(--ac-accent)]">
+                {selectedIds.length} ({formatBytesHuman(selectedBytes)})
+              </strong>
             </span>
-            <button
-              type="button"
-              disabled={selectedIds.length === 0}
-              onClick={() => setConfirmOpen(true)}
-              className="ac-btn-primary px-3 py-1.5 text-xs font-semibold min-h-[34px] inline-flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Apartar seleccionados en papelera
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllSafe}
+                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--ac-ok)]" />
+                Seleccionar solo seguros
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.length === 0}
+                onClick={() => setConfirmOpen(true)}
+                className="ac-btn-primary px-3 py-1.5 text-xs font-semibold min-h-[34px] inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Apartar en papelera
+              </button>
+            </div>
           </div>
-          <ul className="divide-y divide-[var(--ac-border)] rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] max-h-60 overflow-y-auto">
-            {files.map((f) => (
-              <li key={f.id} className="px-3 py-2 flex items-center justify-between gap-3 text-xs">
-                <label className="inline-flex items-center gap-2.5 min-w-0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(f.id)}
-                    onChange={() => toggleSelected(f.id)}
-                    className="h-4 w-4 accent-[var(--ac-accent)]"
-                  />
-                  <span className="truncate font-medium">{f.name}</span>
-                </label>
-                <span className="font-mono-tabular text-[var(--ac-ink-muted)] shrink-0">
-                  {f.category} · {formatBytesHuman(f.sizeBytes)}
-                </span>
-              </li>
-            ))}
+
+          <div className="flex flex-wrap gap-2 items-center">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filtrar por nombre, ruta o tipo…"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[12px] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+              />
+            </div>
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              aria-label="Ordenar archivos"
+              className="px-2.5 py-1.5 text-xs rounded-[12px] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+            >
+              <option value="size_desc">Más pesados primero</option>
+              <option value="date_desc">Más recientes</option>
+              <option value="name_asc">Nombre (A–Z)</option>
+            </select>
+          </div>
+
+          <ul className="divide-y divide-[var(--ac-border)] rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] max-h-72 overflow-y-auto">
+            {visibleFiles.map((f) => {
+              const safety = f.safetyClass ?? classifyFileSafety(f.name, f.path);
+              const safetyMeta = SAFETY_LABELS[safety];
+              const isProtected = safety === 'PERSONAL_PROTECTED';
+              const shownPath = redactCleanerPath(f.path, isBeginner);
+              return (
+                <li key={f.id} className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs">
+                  <label className={`inline-flex items-start gap-2.5 min-w-0 ${isProtected ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}>
+                    {isProtected ? (
+                      <Lock className="w-4 h-4 text-[var(--ac-danger)] shrink-0 mt-0.5" aria-label="Archivo personal protegido" />
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(f.id)}
+                        onChange={() => toggleSelected(f)}
+                        className="h-4 w-4 accent-[var(--ac-accent)] mt-0.5"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-[var(--ac-ink)]">{f.name}</p>
+                      <p className="text-[10px] text-[var(--ac-ink-muted)] truncate">
+                        {shownPath} · {f.originLabel ?? 'Local'} · {new Date(f.lastModifiedMs).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </label>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${safetyMeta.badgeClass}`}>
+                      {safetyMeta.label}
+                    </span>
+                    <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
+                      {f.category} · {formatBytesHuman(f.sizeBytes)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -280,7 +612,10 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedIds(leftovers.map((l) => l.id));
+                    const safeLeftovers = leftovers
+                      .filter((l) => (l.safetyClass ?? classifyFileSafety(l.name, l.path)) !== 'PERSONAL_PROTECTED')
+                      .map((l) => l.id);
+                    setSelectedIds(safeLeftovers);
                     setConfirmOpen(true);
                   }}
                   className="ac-btn-primary px-3 py-1.5 text-xs font-semibold min-h-[34px] inline-flex items-center gap-1.5"
@@ -292,7 +627,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
               <ul className="divide-y divide-[var(--ac-border)] rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]">
                 {leftovers.map((f) => (
                   <li key={f.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-medium">{f.path || f.name}</span>
+                    <span className="truncate font-medium">{redactCleanerPath(f.path || f.name, isBeginner)}</span>
                     <span className="font-mono-tabular text-[var(--ac-warn)] shrink-0">{formatBytesHuman(f.sizeBytes)}</span>
                   </li>
                 ))}
@@ -343,12 +678,12 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         <div className="p-4 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2.5 text-xs">
           <div className="flex items-center gap-2 font-semibold">
             <Shield className="w-4 h-4 text-[var(--ac-accent)]" />
-            <span>{isBeginner ? 'Vía de permisos segura (solo Android)' : 'Puente avanzado propio apoyado en Shizuku / Dhizuku'}</span>
+            <span>{isBeginner ? 'Cómo pide permiso en Android (en lenguaje claro)' : 'Puente unificado: StorageManager / SAF / MediaStore / Shizuku'}</span>
           </div>
           <p className="text-[var(--ac-ink-muted)] leading-relaxed">
             {isBeginner
-              ? 'En la app Android puedes usar el asistente principal o el secundario para tareas de limpieza y control de apps en segundo plano, siempre pidiéndote permiso antes.'
-              : 'No se copian marcas ni binarios externos. La vía avanzada de Atlas Core reutiliza los enlaces reales Shizuku (UID 2000) y Dhizuku (DeviceOwner IPC) ya integrados en Mi teléfono → Permisos.'}
+              ? 'En el teléfono Android analiza primero tus carpetas permitidas sin pedir acceso completo. Para revisar restos dentro de Android/data te pedirá elegir la carpeta directamente cuando sea necesario.'
+              : 'No se copian marcas ni binarios externos. En Android lee StorageStatsManager, MediaStore, cacheDir/externalCacheDir y usa SAF (ACTION_OPEN_DOCUMENT_TREE) o Shizuku/Dhizuku según restricción OEM (Honor/MagicOS).'}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[var(--ac-warn)]">Solo en Android</span>
@@ -380,18 +715,34 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
             </button>
           </div>
           {activeTrashBatches.map((b) => (
-            <div key={b.id} className="flex items-center justify-between gap-2 text-xs p-2.5 rounded-[var(--ac-radius-sm)] bg-[var(--ac-surface-2)]">
-              <span>
-                {b.items.length} elemento(s) · {formatBytesHuman(b.totalBytes)}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleRestoreBatch(b.id)}
-                className="text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1 hover:underline"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Restaurar
-              </button>
+            <div key={b.id} className="p-2.5 rounded-[var(--ac-radius-sm)] bg-[var(--ac-surface-2)] space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Lote · {b.items.length} elemento(s) · {formatBytesHuman(b.totalBytes)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleRestoreBatch(b.id)}
+                  className="text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1 hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restaurar lote
+                </button>
+              </div>
+              <ul className="space-y-1 pl-1">
+                {b.items.slice(0, 6).map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
+                    <span className="truncate">{item.name} ({formatBytesHuman(item.sizeBytes)})</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreItem(b.id, item.id)}
+                      className="text-[var(--ac-accent)] hover:underline shrink-0"
+                    >
+                      Restaurar uno
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           ))}
         </div>
@@ -401,7 +752,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         open={confirmOpen}
         title="Confirmar limpieza segura"
         description={`Se apartarán ${selectedIds.length} archivo(s) (${formatBytesHuman(selectedBytes)}) en la papelera reversible.`}
-        warning="Podrás restaurarlos desde la papelera en cualquier momento."
+        warning="Las fotos, documentos y apps críticas quedan protegidos. Podrás restaurarlos desde la papelera en cualquier momento."
         confirmLabel="Apartar en papelera"
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmCleanup}

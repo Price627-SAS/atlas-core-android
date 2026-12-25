@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -27,8 +28,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,12 +42,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.model.AgentAutonomyMode
 import com.atlascore.android.core.model.ContextualRule
 import com.atlascore.android.core.model.OemSettingEntry
 import com.atlascore.android.core.model.SessionBenchmark
 import com.atlascore.android.core.model.StoreModuleSpec
 import com.atlascore.android.core.model.V4ThemePalette
+import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.ui.theme.LocalAtlasColors
 import com.atlascore.android.ui.theme.ThemeEngine
 
@@ -340,51 +346,315 @@ fun ContextualAutomationCard(
 fun StoreModulesCatalogCard(
     modules: List<StoreModuleSpec>,
     installedIds: Set<String>,
+    revokedIds: Set<String> = emptySet(),
+    revocationVerified: Boolean = false,
+    catalogChecking: Boolean = false,
+    onCheckUpdates: () -> Unit = {},
     onInstallToggle: (StoreModuleSpec, Boolean) -> Unit,
     isBeginner: Boolean = false
 ) {
     val ac = LocalAtlasColors.current
+    var query by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("Todos") }
+    var visibleLimit by remember { mutableIntStateOf(14) }
+    var detailModule by remember { mutableStateOf<StoreModuleSpec?>(null) }
+    var showTechInDetail by remember { mutableStateOf(false) }
+    var pendingRiskEnable by remember { mutableStateOf<StoreModuleSpec?>(null) }
+
+    val categories = remember { listOf("Todos") + DefaultModuleCatalog.STORE_CATEGORIES }
+    val filtered = remember(modules, query, selectedCategory) {
+        modules.filter { mod ->
+            val catOk = selectedCategory == "Todos" || mod.category.equals(selectedCategory, ignoreCase = true)
+            val textOk = query.isBlank() ||
+                mod.title.contains(query, ignoreCase = true) ||
+                mod.beginnerSummary.contains(query, ignoreCase = true) ||
+                mod.description.contains(query, ignoreCase = true) ||
+                mod.category.contains(query, ignoreCase = true) ||
+                mod.tags.any { it.contains(query, ignoreCase = true) }
+            catOk && textOk
+        }
+    }
+    val visibleModules = remember(filtered, visibleLimit) { filtered.take(visibleLimit) }
+
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                if (isBeginner) "Complementos comprobados" else "Tienda curada v4.0 (SHA-256)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ac.ink
-            )
-            AtlasPillLabel(text = "${modules.size} opciones", color = ac.accent, bgColor = ac.accentSoft)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (isBeginner) "Catálogo de complementos" else "Tienda firmada ECDSA P-256 + SHA-256",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ac.ink
+                )
+                Text(
+                    if (revocationVerified) "Lista de revocados verificada · ${modules.size} packs reales"
+                    else "${modules.size} packs reales en 11 categorías",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (revocationVerified) ac.ok else ac.inkMuted
+                )
+            }
+            OutlinedButton(
+                enabled = !catalogChecking,
+                shape = RoundedCornerShape(10.dp),
+                onClick = onCheckUpdates
+            ) {
+                Text(if (catalogChecking) "Validando…" else "Validar", fontSize = 11.sp, color = ac.accent, maxLines = 1)
+            }
         }
-        modules.forEach { mod ->
-            val installed = mod.id in installedIds
-            HorizontalDivider(color = ac.border)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                visibleLimit = 18
+            },
+            label = { Text(if (isBeginner) "Buscar mejora (ej. batería, juegos, limpiar, brillo)" else "Buscar módulo o etiqueta…") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            categories.forEach { cat ->
+                val countForCat = if (cat == "Todos") modules.size else modules.count { it.category.equals(cat, ignoreCase = true) }
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = {
+                        selectedCategory = cat
+                        visibleLimit = 18
+                    },
+                    label = { Text("$cat ($countForCat)", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ac.accentSoft,
+                        selectedLabelColor = ac.accent,
+                        containerColor = ac.surface2,
+                        labelColor = ac.inkMuted
+                    )
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Text(
+                "No hay complementos que coincidan con esa búsqueda.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ac.inkMuted
+            )
+        } else {
+            visibleModules.forEach { mod ->
+                val installed = mod.id in installedIds
+                val revoked = mod.id in revokedIds
+                val summaryText = if (isBeginner) {
+                    AntiJargon.humanizeForBeginners(mod.beginnerSummary.ifBlank { mod.description }, true)
+                } else {
+                    mod.description
+                }
+                HorizontalDivider(color = ac.border)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showTechInDetail = !isBeginner
+                            detailModule = mod
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(mod.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "${mod.title} · v${mod.version}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink
+                            )
+                            Text(
+                                if (isBeginner) "${mod.category} · Riesgo: ${mod.riskLevel} · Toca para ver detalle"
+                                else "${mod.category} · ${mod.requiredBridge} · sha256:${mod.sha256.take(10)}…",
+                                fontFamily = if (isBeginner) FontFamily.Default else FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (revoked) ac.danger else ac.inkMuted
+                            )
+                        }
+                        if (revoked) {
+                            AtlasPillLabel("Revocado", color = ac.danger, bgColor = ac.dangerSoft)
+                        } else {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    if (!installed && !mod.riskLevel.equals("Seguro", ignoreCase = true)) {
+                                        pendingRiskEnable = mod
+                                    } else {
+                                        onInstallToggle(mod, !installed)
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    if (installed) "Activo" else "Activar",
+                                    color = if (installed) ac.ok else ac.accent,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        summaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (filtered.size > visibleModules.size) {
+                OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { visibleLimit += 20 }
+                ) {
+                    Text("Ver más (${filtered.size - visibleModules.size} restantes)", color = ac.accent)
+                }
+            }
+        }
+    }
+
+    detailModule?.let { mod ->
+        val installed = mod.id in installedIds
+        val revoked = mod.id in revokedIds
+        val integrity = remember(mod) { DefaultModuleCatalog.verifyModuleIntegrity(mod) }
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { detailModule = null },
+            title = { Text("${mod.title} (v${mod.version})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AtlasPillLabel(mod.category, color = ac.accent, bgColor = ac.accentSoft)
+                        AtlasPillLabel("Riesgo: ${mod.riskLevel}", color = if (mod.riskLevel.equals("Seguro", true)) ac.ok else ac.warn, bgColor = ac.surface2)
+                        if (revoked) AtlasPillLabel("Revocado", color = ac.danger, bgColor = ac.dangerSoft)
+                    }
+                    Text(
+                        AntiJargon.humanizeForBeginners(mod.beginnerSummary.ifBlank { mod.description }, true),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ac.ink
+                    )
+                    Text(
+                        "Reversible: ${if (mod.reversible) "Sí (guarda copia previa y puedes restaurar)" else "No"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ok
+                    )
+                    Text(
+                        "Permiso o vía requerida: ${AntiJargon.humanizeForBeginners(mod.requiredBridge, isBeginner)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    if (mod.preconditions.isNotEmpty()) {
                         Text(
-                            if (isBeginner) "${mod.category} · Comprobado antes de instalar" else "${mod.category} · sha256:${mod.sha256.take(10)}…",
-                            fontFamily = if (isBeginner) FontFamily.Default else FontFamily.Monospace,
+                            "Requisitos: ${AntiJargon.humanizeForBeginners(mod.preconditions.joinToString("; "), isBeginner)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted
+                        )
+                    }
+                    TextButton(onClick = { showTechInDetail = !showTechInDetail }) {
+                        Text(if (showTechInDetail) "Ocultar detalle técnico" else "Ver detalle técnico", color = ac.accent)
+                    }
+                    if (showTechInDetail) {
+                        HorizontalDivider(color = ac.border)
+                        if (mod.advancedDetail.isNotBlank()) {
+                            Text(mod.advancedDetail, style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                        }
+                        Text(
+                            "Integridad SHA-256: ${if (integrity.valid) "Verificada (${mod.sha256.take(16)}…)" else integrity.reason}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (integrity.valid) ac.ok else ac.danger
+                        )
+                        if (mod.commands.isNotEmpty()) {
+                            Text(
+                                "Allowlist: ${mod.commands.joinToString(" | ")}",
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted
+                            )
+                        }
+                        Text(
+                            "Rollback: ${mod.rollbackStrategy}",
                             style = MaterialTheme.typography.labelSmall,
                             color = ac.inkMuted
                         )
                     }
-                    OutlinedButton(
-                        shape = RoundedCornerShape(10.dp),
-                        onClick = { onInstallToggle(mod, !installed) }
+                }
+            },
+            confirmButton = {
+                if (!revoked) {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = if (installed) ac.warn else ac.accent, contentColor = ac.accentInk),
+                        onClick = {
+                            detailModule = null
+                            if (!installed && !mod.riskLevel.equals("Seguro", ignoreCase = true)) {
+                                pendingRiskEnable = mod
+                            } else {
+                                onInstallToggle(mod, !installed)
+                            }
+                        }
                     ) {
-                        Text(if (installed) "Activo" else "Activar", color = if (installed) ac.ok else ac.accent)
+                        Text(if (installed) "Desactivar y restaurar" else "Activar ahora")
                     }
                 }
-                Text(mod.description, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+            },
+            dismissButton = {
+                TextButton(onClick = { detailModule = null }) { Text("Cerrar", color = ac.inkMuted) }
             }
-        }
+        )
+    }
+
+    pendingRiskEnable?.let { mod ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingRiskEnable = null },
+            title = { Text("Confirmar activación (${mod.riskLevel})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(mod.title, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Text(
+                        AntiJargon.humanizeForBeginners(mod.beginnerSummary.ifBlank { mod.description }, true),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Text(
+                        "Antes de aplicar se guardará tu valor anterior para poder restaurarlo en cualquier momento.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.ok
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        pendingRiskEnable = null
+                        onInstallToggle(mod, true)
+                    }
+                ) { Text("Confirmar y activar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRiskEnable = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
     }
 }

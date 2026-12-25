@@ -115,14 +115,14 @@ export function ModulosView() {
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Módulos y seguridad</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
             {isBeginner
-              ? 'Complementos comprobados antes de instalarse, listas editables y fuentes seguras.'
-              : '10 contratos declarativos AtlasModuleSpec (sin duplicados), Lista Blanca/Negra editables y fuentes HTTPS.'}
+              ? '48 complementos comprobados por categoría, más tus ajustes base y listas de protección.'
+              : '10 contratos declarativos base + 48 módulos firmados (ECDSA P-256), Lista Blanca/Negra editables y fuentes HTTPS.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'declarativos', label: '10 Módulos' },
+            { id: 'declarativos', label: 'Catálogo (48 + 10)' },
             { id: 'whitelist', label: 'Lista blanca' },
             { id: 'blacklist', label: 'Lista negra' },
             { id: 'fuentes', label: 'Fuentes HTTPS' },

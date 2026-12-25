@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Gamepad2,
   Gauge,
+  HelpCircle,
   MemoryStick,
   MessageSquare,
   Mic,
@@ -21,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Sun,
   Thermometer,
   Trash2,
@@ -30,68 +32,21 @@ import { computeHealthScore } from '../core/allowlist';
 import { OEM_COMPAT_MATRIX, THEME_PRESETS, V4_PALETTES, resolveTodoListoTarget } from '../core/defaults';
 import { humanizeForBeginners, humanizeProfile } from '../core/antiJargon';
 import {
+  compareBenchmarkRuns,
   evaluateThermalGuard,
   getCheckStatusMeta,
   RealBenchmarkRun,
   runRealSystemChecks,
   runRepeatableBenchmark,
+  summarizePanelChecks,
   SystemCheckItem,
 } from '../core/diagnosticsAndBench';
 import { AtlasProfile, AtlasRoute, DarkModePreference, NavSection, PrivilegeMode, V4ThemePalette } from '../types/atlas';
+import { LilithAvatar } from './LilithAvatar';
+import { ConfirmModal } from './ConfirmModal';
 
 interface InicioViewProps {
   onNavigate: (target: NavSection | AtlasRoute) => void;
-}
-
-function LilithAvatar() {
-  return (
-    <div
-      className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-[24px] flex items-center justify-center overflow-hidden border border-[var(--ac-border-strong)]"
-      style={{
-        background:
-          'radial-gradient(circle at 30% 25%, rgba(0, 229, 255, 0.28), rgba(16, 23, 34, 0.96) 62%, rgba(52, 211, 153, 0.22) 100%)',
-      }}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 96 96" className="w-full h-full" fill="none">
-        <defs>
-          <linearGradient id="lilithGrad" x1="14" y1="12" x2="84" y2="86" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#00E5FF" />
-            <stop offset="1" stopColor="#34D399" />
-          </linearGradient>
-          <linearGradient id="lilithCore" x1="30" y1="30" x2="66" y2="70" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#0B2230" />
-            <stop offset="1" stopColor="#081620" />
-          </linearGradient>
-        </defs>
-        <circle cx="48" cy="48" r="40" stroke="url(#lilithGrad)" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="6 4" />
-        <circle cx="48" cy="48" r="32" stroke="url(#lilithGrad)" strokeOpacity="0.45" strokeWidth="1.5" />
-        <path
-          d="M22 80C24 66 34 59 48 59C62 59 72 66 74 80"
-          stroke="url(#lilithGrad)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          fill="rgba(0, 229, 255, 0.08)"
-        />
-        <path
-          d="M48 22C36.5 22 29 30.5 29 42C29 52.5 36.2 60 48 60C59.8 60 67 52.5 67 42C67 30.5 59.5 22 48 22Z"
-          fill="url(#lilithCore)"
-          stroke="url(#lilithGrad)"
-          strokeWidth="2.2"
-        />
-        <path
-          d="M31 35C35 28 42 25 48 25C56 25 62 29 65 36"
-          stroke="url(#lilithGrad)"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <path d="M37 43C38.5 40.5 41.5 40.5 43 43" stroke="#00E5FF" strokeWidth="2.6" strokeLinecap="round" />
-        <path d="M53 43C54.5 40.5 57.5 40.5 59 43" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
-        <path d="M43 51C45.2 53.2 50.8 53.2 53 51" stroke="url(#lilithGrad)" strokeWidth="2" strokeLinecap="round" />
-        <path d="M48 13L51.5 18L48 23L44.5 18L48 13Z" fill="url(#lilithGrad)" />
-      </svg>
-    </div>
-  );
 }
 
 const BENCH_STORAGE_KEY = 'atlas_core_real_bench_v1';
@@ -101,7 +56,7 @@ function loadBenchHistory(): RealBenchmarkRun[] {
     const raw = window.localStorage.getItem(BENCH_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
   } catch {
     return [];
   }
@@ -114,6 +69,8 @@ export function InicioView({ onNavigate }: InicioViewProps) {
   const [checkProgress, setCheckProgress] = useState<{ done: number; total: number; current: string } | null>(null);
   const [checkItems, setCheckItems] = useState<SystemCheckItem[]>([]);
   const [showCheckTech, setShowCheckTech] = useState(false);
+  const [voiceHeroStatus, setVoiceHeroStatus] = useState<{ kind: 'idle' | 'listening' | 'error'; text: string } | null>(null);
+  const [showCode12Modal, setShowCode12Modal] = useState(false);
 
   const [runningBench, setRunningBench] = useState(false);
   const [benchHistory, setBenchHistory] = useState<RealBenchmarkRun[]>(() =>
@@ -169,7 +126,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             role: 'local',
             text: alertText,
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.2',
+            model: 'Lilith IA v4.2.3',
           },
         ],
       }));
@@ -196,7 +153,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
             : 'Tareas pesadas reanudadas. Seguiré vigilando la temperatura.',
           at: new Date().toISOString(),
-          model: 'Lilith IA v4.2.2',
+          model: 'Lilith IA v4.2.3',
         },
       ],
     }));
@@ -218,33 +175,26 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     setRunningTodo(true);
     setCheckItems([]);
     setShowCheckTech(false);
-    setCheckProgress({ done: 0, total: 6, current: 'Iniciando…' });
+    setCheckProgress({ done: 0, total: 12, current: 'Iniciando comprobaciones…' });
 
     const items = await runRealSystemChecks(state, (doneItems, currentLabel, done, total) => {
       setCheckItems(doneItems);
       setCheckProgress({ done, total, current: currentLabel });
     });
 
-    const verifiedCount = items.filter((i) => i.status === 'VERIFIED_WITH_PROBE').length;
-    const unavailableCount = items.filter((i) => i.status === 'UNAVAILABLE').length;
-    const failedCount = items.filter((i) => i.status === 'FAILED').length;
-    const summary =
-      failedCount > 0
-        ? `Comprobación lista: ${failedCount} punto(s) requieren atención, ${verifiedCount} verificado(s), ${unavailableCount} no disponible(s) aquí.`
-        : `Comprobación lista: ${verifiedCount} verificado(s), ${items.length - verifiedCount - unavailableCount} revisado(s) sin sonda, ${unavailableCount} no disponible(s) en web.`;
-
-    setTodoMsg(summary);
+    const summary = summarizePanelChecks(items);
+    setTodoMsg(summary.headline);
     setCheckProgress(null);
     setRunningTodo(false);
 
     await executePsevj({
-      action: 'Comprobación general del equipo',
+      action: 'Comprobación general de 12 elementos',
       moduleId: 'atlas.panel_checks',
       command: 'panel check-all',
       risk: 'Seguro',
       skipAllowlist: true,
       reversible: false,
-      probeStatus: verifiedCount > 0 ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
+      probeStatus: summary.verifiedCount > 0 ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
       apply: (s) => s,
     });
   };
@@ -280,41 +230,55 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         lang: string;
         onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
         onerror: () => void;
+        onend: () => void;
         start: () => void;
       };
       webkitSpeechRecognition?: new () => {
         lang: string;
         onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
         onerror: () => void;
+        onend: () => void;
         start: () => void;
       };
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      pushToast('Micrófono de voz no compatible en este navegador. Puedes escribir «Código 12» en Lilith IA.', 'info');
-      onNavigate('ia');
+      setVoiceHeroStatus({
+        kind: 'error',
+        text: 'Tu navegador no tiene micrófono de voz integrado. Pulsa «Escribir» o abre «Código 12».',
+      });
+      pushToast('Voz no compatible aquí; usa Escribir o «Código 12».', 'info');
       return;
     }
     try {
       const rec = new SpeechRec();
       rec.lang = state.locale === 'en' ? 'en-US' : 'es-ES';
-      pushToast('Escuchando comando de voz… di «Código 12».', 'info');
+      setVoiceHeroStatus({ kind: 'listening', text: 'Escuchando… di «Código 12» para revisar tu equipo.' });
       rec.onresult = (e) => {
         const transcript = e.results[0]?.[0]?.transcript ?? '';
         if (/c[oó]digo\s*12|code\s*12/i.test(transcript)) {
+          setVoiceHeroStatus({ kind: 'idle', text: 'Código 12 reconocido. Iniciando revisión completa…' });
           handleTodo();
         } else {
-          pushToast(`Lilith escuchó: «${transcript}». Abriendo chat.`, 'info');
+          setVoiceHeroStatus({ kind: 'idle', text: `Escuché «${transcript}». Abriendo chat con Lilith.` });
           onNavigate('ia');
         }
       };
       rec.onerror = () => {
-        pushToast('No se pudo activar el micrófono. Abriendo Lilith IA para escribir.', 'warn');
-        onNavigate('ia');
+        setVoiceHeroStatus({
+          kind: 'error',
+          text: 'No pudimos activar el micrófono. Puedes escribir directamente con Lilith.',
+        });
+      };
+      rec.onend = () => {
+        setVoiceHeroStatus((prev) => (prev?.kind === 'listening' ? null : prev));
       };
       rec.start();
     } catch {
-      onNavigate('ia');
+      setVoiceHeroStatus({
+        kind: 'error',
+        text: 'No fue posible iniciar el micrófono. Usa Escribir o el botón Código 12.',
+      });
     }
   };
 
@@ -448,6 +412,8 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     state.useV4ExpressiveTheme !== false && !state.activeCustomThemeId ? (state.v4Palette ?? null) : null;
 
   const latestBench = benchHistory[0] ?? null;
+  const previousBench = benchHistory[1] ?? null;
+  const benchComparison = latestBench ? compareBenchmarkRuns(latestBench, previousBench) : null;
   const onlineModulesCount = state.modules.filter((m) => m.enabled).length;
   const hudOn = state.apexConfig.overlayLiveVisible || state.activeGameSession?.overlayActive === true;
 
@@ -460,52 +426,85 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
   return (
     <div className="space-y-7">
-      {/* 1. Hero Lilith IA */}
+      {/* 1. Hero Lilith IA Pulido (Avatar vectorial SVG + botones claros + Código 12 explicado + estado de voz) */}
       <section className="ac-hero-glow p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
-          <LilithAvatar />
-          <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
+          <LilithAvatar size="lg" listening={voiceHeroStatus?.kind === 'listening'} />
+          <div className="min-w-0 flex-1 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ac-ink-muted)]">
-              <span className="font-medium text-[var(--ac-accent)]">Lilith IA</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ac-accent)]">
+                <Sparkles className="w-3.5 h-3.5" />
+                Lilith IA
+              </span>
               <span aria-hidden="true">·</span>
-              <span>Asistente local privada</span>
+              <span>Asistente privada en tu equipo</span>
               <span aria-hidden="true">·</span>
-              <span>Atlas Core v4.2.2</span>
+              <span className="font-mono-tabular">Atlas Core v4.2.3</span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance">
-              Hola, soy Lilith. Tu equipo está listo para cuidarse.
+              Hola, soy Lilith. ¿Revisamos cómo está tu equipo hoy?
             </h1>
             <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed max-w-2xl">
               {isBeginner
-                ? 'Te ayudo a mantener la batería, la temperatura y la fluidez en buen estado sin palabras técnicas ni riesgos innecesarios.'
-                : 'Supervisión local en tu dispositivo con comprobaciones seguras, respaldo previo y verificación honesta de cada cambio.'}
+                ? 'Te acompaño para cuidar batería, temperatura, espacio y apps congeladas en lenguaje sencillo, sin cambiar nada sin tu permiso.'
+                : 'Supervisión local con comprobaciones reales de 12 puntos, proveedores IA opcionales y respaldo reversible en diario cifrado.'}
             </p>
+
             <div className="flex flex-wrap items-center gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => onNavigate('ia')}
-                className="ac-btn-secondary px-4 py-2.5 text-xs font-semibold min-h-[42px] inline-flex items-center gap-2 ac-focus"
+                onClick={handleQuickVoiceCheck}
+                className={`px-5 py-3 text-sm font-bold min-h-[46px] inline-flex items-center gap-2 rounded-full transition-all ac-focus ${
+                  voiceHeroStatus?.kind === 'listening'
+                    ? 'bg-[var(--ac-danger)] text-white shadow-lg animate-pulse'
+                    : 'ac-btn-gradient'
+                }`}
+                aria-label="Hablar con Lilith"
+              >
+                <Mic className="w-4 h-4 shrink-0" />
+                <span>{voiceHeroStatus?.kind === 'listening' ? 'Escuchando…' : 'Hablar con Lilith'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate({ section: 'ia', iaSub: 'hub' })}
+                className="ac-btn-secondary px-4 py-3 text-sm font-semibold min-h-[46px] inline-flex items-center gap-2 rounded-full ac-focus"
               >
                 <MessageSquare className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-                <span>Hablar con Lilith</span>
+                <span>Escribir</span>
               </button>
+
               <button
                 type="button"
-                onClick={handleQuickVoiceCheck}
-                className="ac-btn-secondary px-4 py-2.5 text-xs font-semibold min-h-[42px] inline-flex items-center gap-2 ac-focus"
-                aria-label="Usar voz Código 12"
+                onClick={() => setShowCode12Modal(true)}
+                className="px-4 py-3 text-xs sm:text-sm font-semibold min-h-[46px] rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-accent)] inline-flex items-center gap-2 transition-colors ac-focus"
               >
-                <Mic className="w-4 h-4 text-[var(--ac-accent-secondary,var(--ac-ok))] shrink-0" />
-                <span>Voz · Código 12</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('diario')}
-                className="px-3 py-2 text-xs font-medium text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)] min-h-[42px] transition-colors ac-focus"
-              >
-                Ver diario ({state.journal.length})
+                <HelpCircle className="w-4 h-4 text-[var(--ac-accent-secondary,var(--ac-ok))] shrink-0" />
+                <span>Código 12</span>
               </button>
             </div>
+
+            {voiceHeroStatus && (
+              <div
+                role="status"
+                className={`mt-2 px-3.5 py-2 rounded-[14px] text-xs font-medium flex items-center justify-between gap-2 border ${
+                  voiceHeroStatus.kind === 'error'
+                    ? 'bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] border-[var(--ac-danger)]/40'
+                    : voiceHeroStatus.kind === 'listening'
+                      ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border-[var(--ac-accent)]/40'
+                      : 'bg-[var(--ac-surface-2)] text-[var(--ac-ink)] border-[var(--ac-border)]'
+                }`}
+              >
+                <span>{voiceHeroStatus.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceHeroStatus(null)}
+                  className="underline text-[11px] shrink-0"
+                >
+                  Ocultar
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -615,36 +614,52 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           </div>
         )}
 
-        {/* Structured honest check results */}
+        {/* Structured honest 12-item check results with what-was-checked + actionable button */}
         {checkItems.length > 0 && (
           <div className="space-y-3 pt-2 border-t border-[var(--ac-border)]">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {checkItems.map((item) => {
                 const meta = getCheckStatusMeta(item.status);
                 return (
                   <div
                     key={item.id}
-                    className="p-3.5 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-1.5"
+                    className="p-3.5 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col justify-between gap-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[var(--ac-ink)]">{item.label}</span>
-                      <span
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0"
-                        style={statusToneStyle(meta.tone)}
-                      >
-                        {isBeginner ? meta.labelBeginner : meta.labelAdvanced}
-                      </span>
-                    </div>
-                    <p className="text-sm font-display font-semibold tabular-nums text-[var(--ac-ink)]">
-                      {item.valueText}
-                    </p>
-                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
-                      {isBeginner ? humanizeForBeginners(item.plainSummary, true) : item.plainSummary}
-                    </p>
-                    {!isBeginner && showCheckTech && (
-                      <p className="text-[10px] font-mono-tabular text-[var(--ac-ink-muted)] pt-1 border-t border-[var(--ac-border)] break-all">
-                        {item.techDetail}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--ac-ink)]">{item.label}</span>
+                        <span
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0"
+                          style={statusToneStyle(meta.tone)}
+                        >
+                          {isBeginner ? meta.labelBeginner : meta.labelAdvanced}
+                        </span>
+                      </div>
+                      <p className="text-sm font-display font-semibold tabular-nums text-[var(--ac-ink)]">
+                        {item.valueText}
                       </p>
+                      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
+                        <span className="font-medium text-[var(--ac-ink)]/80">Qué revisó: </span>
+                        {isBeginner ? humanizeForBeginners(item.checkedWhat, true) : item.checkedWhat}
+                      </p>
+                      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
+                        {isBeginner ? humanizeForBeginners(item.plainSummary, true) : item.plainSummary}
+                      </p>
+                      {!isBeginner && showCheckTech && (
+                        <p className="text-[10px] font-mono-tabular text-[var(--ac-ink-muted)] pt-1 border-t border-[var(--ac-border)] break-all">
+                          {item.techDetail}
+                        </p>
+                      )}
+                    </div>
+
+                    {item.fixActionLabel && item.fixRoute && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(item.fixRoute!)}
+                        className="mt-1 w-fit px-2.5 py-1.5 text-[11px] font-semibold rounded-[10px] border border-[var(--ac-border-strong)] bg-[var(--ac-surface)] text-[var(--ac-accent)] hover:border-[var(--ac-accent)] transition-colors ac-focus"
+                      >
+                        {item.fixActionLabel} →
+                      </button>
                     )}
                   </div>
                 );
@@ -884,7 +899,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             </div>
           </div>
 
-          {/* Benchmark real y repetible */}
+          {/* Test de rendimiento real con comparador Actual vs Anterior vs Óptimo/Esperado */}
           <div className="ac-card-expressive p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -892,9 +907,9 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   <Gauge className="w-5 h-5 text-[var(--ac-accent)]" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Benchmark real</h3>
+                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Test de rendimiento</h3>
                   <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Mediciones reales repetibles sin puntuaciones inventadas.
+                    Comparación real: Actual vs. Anterior vs. Óptimo esperado.
                   </p>
                 </div>
               </div>
@@ -904,44 +919,70 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 disabled={runningBench || heavyPaused}
                 className="ac-btn-gradient px-4 py-2 text-xs font-bold min-h-[40px] shrink-0 ac-focus"
               >
-                {runningBench ? 'Midiendo…' : 'Ejecutar prueba real'}
+                {runningBench ? 'Midiendo…' : latestBench ? 'Repetir test' : 'Ejecutar test'}
               </button>
             </div>
 
-            {latestBench ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono-tabular">
-                <div className="p-2.5 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                  <span className="text-[10px] text-[var(--ac-ink-muted)] block font-sans">Cálculo</span>
-                  <span className="font-semibold">{latestBench.cpuMs} ms</span>
+            {latestBench && benchComparison ? (
+              <div className="space-y-3">
+                <div className="overflow-x-auto rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                        <th className="py-2 px-3 font-medium">Medición</th>
+                        <th className="py-2 px-3 font-medium">Actual</th>
+                        <th className="py-2 px-3 font-medium">Anterior</th>
+                        <th className="py-2 px-3 font-medium">Óptimo</th>
+                        <th className="py-2 px-3 font-medium">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--ac-border)] font-mono-tabular">
+                      {benchComparison.rows.map((row) => (
+                        <tr key={row.metric}>
+                          <td className="py-2 px-3 font-sans font-medium text-[var(--ac-ink)]">{row.metric}</td>
+                          <td className="py-2 px-3 font-semibold text-[var(--ac-ink)]">{row.currentText}</td>
+                          <td className="py-2 px-3 text-[var(--ac-ink-muted)]">{row.previousText}</td>
+                          <td className="py-2 px-3 text-[var(--ac-accent)]">{row.optimalText}</td>
+                          <td className="py-2 px-3 font-sans">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                row.verdict === 'mejor'
+                                  ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
+                                  : row.verdict === 'peor'
+                                    ? 'bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]'
+                                    : 'bg-[var(--ac-surface)] text-[var(--ac-ink-muted)]'
+                              }`}
+                            >
+                              {row.verdict === 'mejor'
+                                ? 'Mejoró'
+                                : row.verdict === 'peor'
+                                  ? 'Bajó'
+                                  : row.verdict === 'igual'
+                                    ? 'Estable'
+                                    : 'Primera'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="p-2.5 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                  <span className="text-[10px] text-[var(--ac-ink-muted)] block font-sans">Memoria</span>
-                  <span className="font-semibold">
-                    {latestBench.memoryMbPerSec !== null ? `${latestBench.memoryMbPerSec} MB/s` : 'N/D'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                  <span className="text-[10px] text-[var(--ac-ink-muted)] block font-sans">Almacenamiento</span>
-                  <span className="font-semibold">
-                    {latestBench.storageIoMs !== null ? `${latestBench.storageIoMs} ms` : 'N/D'}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                  <span className="text-[10px] text-[var(--ac-ink-muted)] block font-sans">Fluidez web</span>
-                  <span className="font-semibold">
-                    {latestBench.frameCadenceFps !== null ? `${latestBench.frameCadenceFps} FPS` : 'N/D'}
-                  </span>
+
+                <div className="p-3 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-1 text-xs">
+                  <p className="font-semibold text-[var(--ac-ink)]">Qué y cómo mejorar</p>
+                  <ul className="list-disc list-inside text-[var(--ac-ink-muted)] space-y-0.5">
+                    {benchComparison.summaryAdvice.map((tip) => (
+                      <li key={tip}>{tip}</li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-[var(--ac-ink-muted)] pt-1">
+                    Historial guardado: {benchHistory.length} prueba(s) real(es). {latestBench.sourceNote}
+                  </p>
                 </div>
               </div>
             ) : (
               <p className="text-xs text-[var(--ac-ink-muted)] p-3 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                Aún no has ejecutado una prueba real. Pulsa «Ejecutar prueba real» para medir CPU, memoria, guardado y fluidez de esta vista.
-              </p>
-            )}
-
-            {benchHistory.length > 1 && (
-              <p className="text-[11px] text-[var(--ac-ink-muted)]">
-                Historial guardado: {benchHistory.length} ejecuciones · Anterior: {benchHistory[1].cpuMs} ms
+                Aún no has ejecutado un test de rendimiento. Pulsa «Ejecutar test» para medir procesador, memoria, almacenamiento y fluidez y compararlos en futuras pruebas.
               </p>
             )}
           </div>
@@ -1276,9 +1317,22 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           Espejo web honesto: los sensores y ajustes exclusivos del teléfono solo se ejecutan en la app Android.
         </p>
         <p className="font-medium text-[var(--ac-ink)]">
-          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.2
+          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.3
         </p>
       </footer>
+
+      <ConfirmModal
+        open={showCode12Modal}
+        title="¿Qué es «Código 12»?"
+        description="Es el comando rápido por voz o botón de Lilith para ejecutar de una sola vez la revisión completa de los 12 puntos clave de tu equipo: procesador, memoria, batería, calor, almacenamiento, apps congeladas, permisos, red, pantalla, asistentes, módulos y respaldo."
+        warning="No aplica cambios peligrosos ni borra archivos: solo comprueba el estado real y te muestra qué conviene mejorar."
+        confirmLabel="Ejecutar comprobación de 12 puntos"
+        onClose={() => setShowCode12Modal(false)}
+        onConfirm={() => {
+          setShowCode12Modal(false);
+          handleTodo();
+        }}
+      />
     </div>
   );
 }

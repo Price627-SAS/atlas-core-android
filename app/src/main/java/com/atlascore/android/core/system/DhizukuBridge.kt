@@ -3,17 +3,15 @@ package com.atlascore.android.core.system
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Bundle
-import android.os.IBinder
-import androidx.core.content.ContextCompat
+import com.rosan.dhizuku.api.Dhizuku
+import com.rosan.dhizuku.api.DhizukuRequestPermissionListener
 
 enum class DhizukuStateKind(val beginnerLabel: String, val advancedLabel: String) {
     NOT_INSTALLED("No instalado", "No instalado (com.rosan.dhizuku)"),
     INSTALLED_INACTIVE("Instalado pero inactivo", "Instalado, servicio IPC inactivo"),
-    ACTIVE_NO_PERMISSION("Activo sin permiso", "Binder vivo, falta permiso API"),
+    ACTIVE_NO_PERMISSION("Falta autorizar", "Servicio activo, permiso pendiente"),
     ACTIVE_READY("Listo", "Activo y autorizado (DeviceOwner IPC)"),
-    ERROR("Error al comprobar", "Error consultando proveedor IPC")
+    ERROR("Error al comprobar", "Error consultando API Dhizuku")
 }
 
 data class DhizukuStatus(
@@ -21,26 +19,39 @@ data class DhizukuStatus(
     val installed: Boolean = false,
     val binderAlive: Boolean = false,
     val permissionGranted: Boolean = false,
+    val versionName: String? = null,
     val detail: String = "Aún no se ha comprobado Dhizuku en este dispositivo."
 )
 
 /**
- * Module H — Real Dhizuku detection and IPC probe without fake connected states.
- * Queries the real package (`com.rosan.dhizuku`), ContentProvider binder, and API permission.
+ * Module H — Real Dhizuku detection and IPC probe using official `io.github.iamr0s:Dhizuku-API`.
+ * Queries installation, `Dhizuku.init(context)` binder state, `Dhizuku.isPermissionGranted()`,
+ * and provides `requestPermission()` to launch the real consent sheet. Never fakes active states.
  */
 object DhizukuBridge {
     const val DHIZUKU_PACKAGE = "com.rosan.dhizuku"
-    const val DHIZUKU_PROVIDER_URI = "content://com.rosan.dhizuku.server.provider"
     const val DHIZUKU_PERMISSION = "com.rosan.dhizuku.permission.API"
-    private const val METHOD_GET_BINDER = "GET_BINDER"
-    private const val KEY_BINDER = "binder"
 
-    fun queryStatus(context: Context): DhizukuStatus {
-        val installed = runCatching {
-            context.packageManager.getPackageInfo(DHIZUKU_PACKAGE, 0)
-            true
-        }.getOrDefault(false)
-
+    /**
+     * Pure state classifier tested directly on JVM without Android framework.
+     */
+    fun evaluateDhizukuState(
+        installed: Boolean,
+        binderAlive: Boolean,
+        permissionGranted: Boolean,
+        versionName: String? = null,
+        errorMessage: String? = null
+    ): DhizukuStatus {
+        if (!errorMessage.isNullOrBlank()) {
+            return DhizukuStatus(
+                kind = DhizukuStateKind.ERROR,
+                installed = installed,
+                binderAlive = binderAlive,
+                permissionGranted = false,
+                versionName = versionName,
+                detail = "No se pudo consultar Dhizuku ($errorMessage)."
+            )
+        }
         if (!installed) {
             return DhizukuStatus(
                 kind = DhizukuStateKind.NOT_INSTALLED,
@@ -50,46 +61,23 @@ object DhizukuBridge {
                 detail = "Dhizuku no está instalado. Es opcional; puedes seguir usando Shizuku o modo solo lectura."
             )
         }
-
-        val binderAlive = runCatching {
-            val reply: Bundle? = context.contentResolver.call(
-                Uri.parse(DHIZUKU_PROVIDER_URI),
-                METHOD_GET_BINDER,
-                null,
-                null
-            )
-            val binder: IBinder? = reply?.getBinder(KEY_BINDER)
-            binder != null && binder.isBinderAlive
-        }.getOrElse {
-            return DhizukuStatus(
-                kind = DhizukuStateKind.INSTALLED_INACTIVE,
-                installed = true,
-                binderAlive = false,
-                permissionGranted = false,
-                detail = "Dhizuku está instalado, pero su servicio no respondió (${it.javaClass.simpleName}). Ábrelo y actívalo primero."
-            )
-        }
-
         if (!binderAlive) {
             return DhizukuStatus(
                 kind = DhizukuStateKind.INSTALLED_INACTIVE,
                 installed = true,
                 binderAlive = false,
                 permissionGranted = false,
-                detail = "Dhizuku está instalado pero inactivo. Ábrelo y activa el propietario de dispositivo."
+                detail = "Dhizuku está instalado, pero su servicio aún no está activo. Ábrelo y actívalo primero."
             )
         }
-
-        val granted = ContextCompat.checkSelfPermission(context, DHIZUKU_PERMISSION) ==
-            PackageManager.PERMISSION_GRANTED
-
-        return if (granted) {
+        return if (permissionGranted) {
             DhizukuStatus(
                 kind = DhizukuStateKind.ACTIVE_READY,
                 installed = true,
                 binderAlive = true,
                 permissionGranted = true,
-                detail = "Dhizuku está activo y autorizado como vía separada de Shizuku."
+                versionName = versionName,
+                detail = "Dhizuku activo y autorizado como vía independiente."
             )
         } else {
             DhizukuStatus(
@@ -97,14 +85,72 @@ object DhizukuBridge {
                 installed = true,
                 binderAlive = true,
                 permissionGranted = false,
-                detail = "Dhizuku está activo, pero aún falta conceder permiso a Atlas Core."
+                versionName = versionName,
+                detail = "Dhizuku está activo, pero falta pulsar «Solicitar permiso» para autorizar a Atlas Core."
             )
         }
     }
 
+    fun queryStatus(context: Context): DhizukuStatus {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(DHIZUKU_PACKAGE, 0)
+            true
+        }.getOrDefault(false)
+
+        if (!installed) {
+            return evaluateDhizukuState(installed = false, binderAlive = false, permissionGranted = false)
+        }
+
+        val initOk = runCatching { Dhizuku.init(context.applicationContext) }.getOrElse { err ->
+            val msg = err.message ?: err.javaClass.simpleName
+            return evaluateDhizukuState(
+                installed = true,
+                binderAlive = false,
+                permissionGranted = false,
+                errorMessage = if (msg.contains("Security", ignoreCase = true)) msg else null
+            )
+        }
+
+        if (!initOk) {
+            return evaluateDhizukuState(installed = true, binderAlive = false, permissionGranted = false)
+        }
+
+        val versionLabel = runCatching { Dhizuku.getVersionName() }.getOrNull()
+        val granted = runCatching { Dhizuku.isPermissionGranted() }.getOrDefault(false)
+
+        return evaluateDhizukuState(
+            installed = true,
+            binderAlive = true,
+            permissionGranted = granted,
+            versionName = versionLabel
+        )
+    }
+
     /**
-     * Launches Dhizuku's app/permission screen honestly; returns false if unavailable.
+     * Triggers official Dhizuku permission dialog via IPC when service is active.
+     * Calls [onResult] with true when granted, false if denied or unavailable.
      */
+    fun requestPermission(context: Context, onResult: (Boolean) -> Unit) {
+        val initOk = runCatching { Dhizuku.init(context.applicationContext) }.getOrDefault(false)
+        if (!initOk) {
+            onResult(false)
+            return
+        }
+        if (runCatching { Dhizuku.isPermissionGranted() }.getOrDefault(false)) {
+            onResult(true)
+            return
+        }
+        runCatching {
+            Dhizuku.requestPermission(object : DhizukuRequestPermissionListener() {
+                override fun onRequestPermission(grantResult: Int) {
+                    onResult(grantResult == PackageManager.PERMISSION_GRANTED)
+                }
+            })
+        }.onFailure {
+            onResult(false)
+        }
+    }
+
     fun openDhizukuApp(context: Context): Boolean {
         val launch: Intent? = context.packageManager.getLaunchIntentForPackage(DHIZUKU_PACKAGE)
         if (launch != null) {

@@ -1,5 +1,6 @@
 /**
- * Atlas Core — Módulo I: Verificación criptográfica real de módulos en línea firmados.
+ * Atlas Core — Módulo I: Verificación criptográfica real de módulos en línea firmados
+ * y lista oficial de módulos revocados.
  * Usa WebCrypto (ECDSA P-256 + SHA-256) contra una clave pública fijada en la app.
  * Nunca contiene claves privadas y jamás marca un módulo como «verificado» sin comprobar firma y hash.
  */
@@ -10,6 +11,7 @@ export type SignedModuleStateKind =
   | 'INSTALLED'
   | 'UPDATE_AVAILABLE'
   | 'REJECTED_SIGNATURE'
+  | 'REVOKED_SECURITY'
   | 'OFFLINE';
 
 export const SIGNED_MODULE_STATE_LABELS: Record<
@@ -21,6 +23,7 @@ export const SIGNED_MODULE_STATE_LABELS: Record<
   INSTALLED: { beginner: 'Instalado', advanced: 'Instalado y verificado' },
   UPDATE_AVAILABLE: { beginner: 'Actualización', advanced: 'Actualización disponible' },
   REJECTED_SIGNATURE: { beginner: 'Rechazado por seguridad', advanced: 'Rechazado por firma inválida' },
+  REVOKED_SECURITY: { beginner: 'Revocado por seguridad', advanced: 'Revocado en lista oficial firmada' },
   OFFLINE: { beginner: 'Sin conexión', advanced: 'Sin conexión al catálogo' },
 };
 
@@ -32,9 +35,21 @@ export interface SignedModuleEntry {
   snapshotKeys?: string[];
 }
 
+export interface SignedRevocationList {
+  schemaVersion: number;
+  revocationVersion: string;
+  updatedAt: string;
+  publisher: string;
+  revokedIds: string[];
+  signatureIeeeB64?: string;
+  signatureDerB64?: string;
+  revocationSha256?: string;
+}
+
 export interface SignedCatalogManifest {
   schemaVersion: number;
   catalogVersion: string;
+  updatedAt?: string;
   publisher: string;
   modules: SignedModuleEntry[];
   signature?: {
@@ -44,6 +59,7 @@ export interface SignedCatalogManifest {
     signatureDerB64: string;
     manifestSha256: string;
   };
+  revocationList?: SignedRevocationList;
 }
 
 export interface ManifestVerificationResult {
@@ -58,22 +74,35 @@ export interface ManifestVerificationResult {
  * Clave pública fijada (ECDSA P-256). No existe clave privada en el cliente.
  */
 export const PINNED_CATALOG_KEY_ID = 'atlas-catalog-p256-2026';
+export const PINNED_MANIFEST_CATALOG_VERSION = '4.2.3';
 
 export const PINNED_CATALOG_PUBLIC_KEY_JWK: JsonWebKey = {
   kty: 'EC',
-  x: 'hjzporcTiZfyfqoNA6iZ0P9ZXJ3Hdz79_uA8zLJL-BA',
-  y: 'qUwuaPWAjCCcRAPMXoMSB1vr33oY-4IRE2dHjiZoHOc',
+  x: 'QX4PDaQoxw1tz7MROFxhUlcqsKaCYonb-gec3uuoFLM',
+  y: 'x-dAJdzzliyl0sXMKDJXTpuE8ukHECXCXZ9XflX-MLE',
   crv: 'P-256',
 };
 
 export const PINNED_MANIFEST_SIGNATURE_IEEE_B64 =
-  'iChrxgFhl0P9v4VuwhKZAD8gUwE/DSYVB5Tnez212a/DzR1qZgaiLtRf88sqUS3whhuf3eMieHNAq4ZrgbJAjg==';
+  'wYeQz+6s2Dt0JJMBemIzu9fkyRIfawk0YNtflmRzWw1jzoQhT196SBu5t2xg9hVYRtVholIJc59BmC7D7rx4yA==';
 
 export const PINNED_MANIFEST_SIGNATURE_DER_B64 =
-  'MEYCIQDAlnbgATMaO2G6h9Nvkklv6p614J42txNzC+zXvkxHRAIhANh36twfjjvY5sG7zKlMLw0cTrHQTrpvGy7o+dejKC4T';
+  'MEQCIDdsDVauCPUHqKuRLrlypW1XNExzb7HEnYbErwpNe3QPAiByIWC80QC7ufTJ5zVLo42/9Q3KIjGe9JRfnhlzXgRu1A==';
 
 export const PINNED_MANIFEST_SHA256 =
-  '46b358c077dbe9c131304f17b11322bad62755cd066c38fde40a155218e4ee9a';
+  '68106c8c0019226ba25dbe82d8a33d6ea2daa8b31954f1b41f98373e82fc3aca';
+
+export const PINNED_REVOCATION_LIST: SignedRevocationList = {
+  schemaVersion: 1,
+  revocationVersion: '4.2.3',
+  updatedAt: '2026-12-25T00:00:00Z',
+  publisher: 'Price627-SAS',
+  revokedIds: [],
+  signatureIeeeB64:
+    'SwbsmOhXlTcVapZoAedCV/fGPJ6roaFdgztTWwqXIiZ2AkslxJ9oEExj8Y3X+DQowbpjxXGZjzJSS4cL9dwVqQ==',
+  signatureDerB64:
+    'MEYCIQDbIxbhkgY2rt4iQv7pQjnbhy0nrZ2WCnUlPAJNokDxswIhANoSqv6XLVizzX/aJpfeTVgk7eZ21mDND7tdBf1WKlll',
+};
 
 export const OFFICIAL_SIGNED_CATALOG_URL =
   'https://raw.githubusercontent.com/Price627-SAS/atlas-core-android/main/docs/modules.json';
@@ -93,7 +122,9 @@ export function buildCanonicalModuleString(entry: {
   return `{"commands":[${cmds}],"id":"${escapeJsonString(entry.id)}","snapshotKeys":[${keys}],"version":"${escapeJsonString(entry.version)}"}`;
 }
 
-export function buildCanonicalManifestString(manifest: Pick<SignedCatalogManifest, 'schemaVersion' | 'catalogVersion' | 'publisher' | 'modules'>): string {
+export function buildCanonicalManifestString(
+  manifest: Pick<SignedCatalogManifest, 'schemaVersion' | 'catalogVersion' | 'publisher' | 'modules'>,
+): string {
   return JSON.stringify({
     schemaVersion: manifest.schemaVersion,
     catalogVersion: manifest.catalogVersion,
@@ -103,6 +134,18 @@ export function buildCanonicalManifestString(manifest: Pick<SignedCatalogManifes
       version: m.version,
       sha256: m.sha256,
     })),
+  });
+}
+
+export function buildCanonicalRevocationString(
+  revocation: Pick<SignedRevocationList, 'schemaVersion' | 'revocationVersion' | 'updatedAt' | 'publisher' | 'revokedIds'>,
+): string {
+  return JSON.stringify({
+    schemaVersion: revocation.schemaVersion,
+    revocationVersion: revocation.revocationVersion,
+    updatedAt: revocation.updatedAt,
+    publisher: revocation.publisher,
+    revokedIds: revocation.revokedIds,
   });
 }
 
@@ -133,26 +176,24 @@ export async function sha256Hex(text: string): Promise<string> {
   return bytesToHex(digest);
 }
 
-/**
- * Verificación real WebCrypto de la firma ECDSA P-256 del manifiesto contra la clave pública fijada.
- */
-export async function verifySignedManifest(
-  manifest: SignedCatalogManifest,
-  publicKeyJwk: JsonWebKey = PINNED_CATALOG_PUBLIC_KEY_JWK,
+async function verifyEcdsaP256Canonical(
+  canonical: string,
+  signatureIeeeB64: string | undefined,
+  publicKeyJwk: JsonWebKey,
+  contextLabel: string,
 ): Promise<ManifestVerificationResult> {
-  const sigB64 = manifest.signature?.signatureIeeeB64?.trim();
+  const sigB64 = signatureIeeeB64?.trim();
   if (!sigB64) {
     return {
       valid: false,
       status: 'REJECTED_SIGNATURE',
       computedManifestSha256: '',
       reasonBeginner: 'Este complemento no tiene comprobante de seguridad, así que no se instalará.',
-      reasonAdvanced: 'Rechazado: manifiesto sin firma ECDSA P-256.',
+      reasonAdvanced: `Rechazado: ${contextLabel} sin firma ECDSA P-256.`,
     };
   }
 
   try {
-    const canonical = buildCanonicalManifestString(manifest);
     const computedHash = await sha256Hex(canonical);
     const sigBytes = base64ToBytes(sigB64);
     const key = await globalThis.crypto.subtle.importKey(
@@ -175,7 +216,7 @@ export async function verifySignedManifest(
         status: 'REJECTED_SIGNATURE',
         computedManifestSha256: computedHash,
         reasonBeginner: 'La comprobación de seguridad falló. Este complemento fue bloqueado.',
-        reasonAdvanced: `Firma ECDSA P-256 inválida (hash ${computedHash.slice(0, 12)}…).`,
+        reasonAdvanced: `Firma ECDSA P-256 inválida en ${contextLabel} (hash ${computedHash.slice(0, 12)}…).`,
       };
     }
     return {
@@ -183,7 +224,7 @@ export async function verifySignedManifest(
       status: 'VERIFIED',
       computedManifestSha256: computedHash,
       reasonBeginner: 'Complemento comprobado y seguro para instalar.',
-      reasonAdvanced: `ECDSA P-256 válida · keyId=${manifest.signature?.keyId ?? PINNED_CATALOG_KEY_ID} · sha256=${computedHash.slice(0, 16)}…`,
+      reasonAdvanced: `ECDSA P-256 válida · ${contextLabel} · sha256=${computedHash.slice(0, 16)}…`,
     };
   } catch (err) {
     const detail = err instanceof Error ? err.message : 'Error WebCrypto';
@@ -192,9 +233,33 @@ export async function verifySignedManifest(
       status: 'REJECTED_SIGNATURE',
       computedManifestSha256: '',
       reasonBeginner: 'No se pudo comprobar la seguridad del complemento; quedó bloqueado.',
-      reasonAdvanced: `Fallo al verificar firma: ${detail}`,
+      reasonAdvanced: `Fallo al verificar firma (${contextLabel}): ${detail}`,
     };
   }
+}
+
+export async function verifySignedManifest(
+  manifest: SignedCatalogManifest,
+  publicKeyJwk: JsonWebKey = PINNED_CATALOG_PUBLIC_KEY_JWK,
+): Promise<ManifestVerificationResult> {
+  return verifyEcdsaP256Canonical(
+    buildCanonicalManifestString(manifest),
+    manifest.signature?.signatureIeeeB64,
+    publicKeyJwk,
+    manifest.signature?.keyId ?? PINNED_CATALOG_KEY_ID,
+  );
+}
+
+export async function verifySignedRevocationList(
+  revocation: SignedRevocationList,
+  publicKeyJwk: JsonWebKey = PINNED_CATALOG_PUBLIC_KEY_JWK,
+): Promise<ManifestVerificationResult> {
+  return verifyEcdsaP256Canonical(
+    buildCanonicalRevocationString(revocation),
+    revocation.signatureIeeeB64,
+    publicKeyJwk,
+    'lista-revocados',
+  );
 }
 
 export async function verifyModuleCanonicalHash(entry: {

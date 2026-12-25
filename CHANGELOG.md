@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.3] — 2026-12-25 (versionCode 4203)
+Actualización integral en APK Kotlin/Compose y espejo web (`schemaVersion = 29` conservado):
+- **Lilith IA interactiva y clave segura**: historial multiconversación persistente (crear, renombrar, borrar con confirmación), selector de proveedor y modelo (Local honesto, Gemini, Groq, compatible OpenAI con streaming SSE, reintentar, detener y copiar), confirmación previa de envío y resguardo seguro de la API key (Android Keystore AES-256-GCM en APK; memoria RAM de sesión en web).
+- **Dhizuku real en Mi teléfono**: distinción entre `ACTIVE_READY` y `ACTIVE_NO_PERMISSION` con botón accionable de solicitud de permiso y guía clara en modo Principiante.
+- **Limpiador real por seguridad de ruta**: escaneo real (`StorageManager`/`StorageStatsManager`/SAF/`MediaStore` en Android; File System Access/webkitdirectory en web) con progreso, cancelación, clasificación `SAFE_CLEAN` / `MANUAL_REVIEW` / `PERSONAL_PROTECTED` (bloqueando fotos, documentos, bancos y mensajería) y papelera reversible con restauración individual o por lote.
+- **Tienda de 48 módulos firmados**: expansión a 48 módulos reales en 11 categorías verificados con ECDSA P-256 + SHA-256 y lista de revocados firmada, detalle llano + técnico colapsable, confirmación según riesgo e indicador honesto «Solo en Android» cuando aplica.
+- **Congelar / Descongelar apps garantizado**: sección destacada **«Congeladas ahora»** siempre visible con **«Descongelar»** / **«Descongelar todas»**, bloqueo de apps críticas (`com.atlascore.android`, `com.rosan.dhizuku`, bancos, mensajería), confirmación al congelar, sonda `PackageManager` en Android y guía manual por si el OEM revoca la vía.
+- **Pulido visual hero Lilith + 12 comprobaciones y Test de rendimiento**: nuevo avatar vectorial `LilithAvatar`, botón interactivo «Código 12» explicado en lenguaje llano, las **12 comprobaciones** reales de «Comprobar todo» (con resumen honesto y botón de acción por cada una) y comparativa histórica **Actual vs. Anterior vs. Óptimo/Esperado** en el test de rendimiento.
+
 ## [4.2.2] — 2026-12-24 (versionCode 4202)
 Alineación de versión tras evidencia real de John en Honor (`v4.2.1`) e implementación de **Módulos D + F** (pendiente de compilar en Gradle/CI y de probar en el Honor físico):
 - **Alineación honesta de versión (`4.1.0/4100 → 4.2.2/4202`)**: el repositorio estaba detrás de la evidencia Honor `v4.2.1`; se actualiza de forma coherente a la siguiente versión de desarrollo sin afirmar que este APK ya se probó en el teléfono físico. `schemaVersion` se mantiene en `29`.

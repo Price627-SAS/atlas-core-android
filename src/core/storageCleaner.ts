@@ -3,13 +3,17 @@
  * Sin copiar marcas ni fingir permisos. Nada se borra sin confirmación explícita del usuario.
  */
 
+import { StorageSafetyClass } from '../types/atlas';
+
 export interface ScannedFileItem {
   id: string;
   name: string;
   path: string;
   sizeBytes: number;
   lastModifiedMs: number;
-  category: 'cache' | 'temp' | 'large' | 'duplicate' | 'leftover' | 'other';
+  category: 'cache' | 'temp' | 'large' | 'duplicate' | 'leftover' | 'thumbnail' | 'apk' | 'other';
+  safetyClass?: StorageSafetyClass;
+  originLabel?: string;
   hashHex?: string;
 }
 
@@ -40,6 +44,60 @@ export function formatBytesHuman(bytes: number): string {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
+export function classifyFileSafety(name: string, path: string = ''): StorageSafetyClass {
+  const lower = name.toLowerCase();
+  const pathLower = path.toLowerCase().replace(/\\/g, '/');
+
+  // Nunca permitir selección automática sobre fotos, videos personales, documentos ni mensajería/bancos
+  const personalExt =
+    /\.(jpg|jpeg|png|heic|heif|webp|raw|dng|mp4|mov|mkv|avi|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|odt|kdbx|p12|pfx|key)$/i;
+  const protectedFolders = [
+    '/dcim',
+    'dcim/',
+    '/camera',
+    'camera/',
+    '/pictures',
+    'pictures/',
+    '/movies',
+    '/documents',
+    'documents/',
+    'whatsapp',
+    'telegram',
+    'signal',
+    'banco',
+    'bank',
+    'bbva',
+    'santander',
+    'banorte',
+    'nubank',
+    'hsbc',
+    'paypal',
+    'mercadopago',
+  ];
+
+  const isInCacheSubdir = pathLower.includes('/cache') || pathLower.includes('cache/') || pathLower.includes('.thumbs') || pathLower.includes('thumbnails');
+  if (!isInCacheSubdir && (personalExt.test(lower) || protectedFolders.some((f) => pathLower.includes(f)))) {
+    return 'PERSONAL_PROTECTED';
+  }
+
+  if (
+    lower.endsWith('.tmp') ||
+    lower.endsWith('.temp') ||
+    lower.endsWith('.bak') ||
+    lower.endsWith('.log') ||
+    lower.endsWith('.exo') ||
+    lower.endsWith('.cache') ||
+    pathLower.includes('/cache') ||
+    pathLower.includes('cache/') ||
+    pathLower.includes('.thumbnails') ||
+    lower.includes('thumbnail')
+  ) {
+    return 'SAFE_CLEAN';
+  }
+
+  return 'MANUAL_REVIEW';
+}
+
 export function classifyFileCategory(
   name: string,
   sizeBytes: number,
@@ -47,9 +105,14 @@ export function classifyFileCategory(
   path: string = '',
 ): ScannedFileItem['category'] {
   const lower = name.toLowerCase();
-  const pathLower = path.toLowerCase();
+  const pathLower = path.toLowerCase().replace(/\\/g, '/');
+  if (lower.endsWith('.apk') || lower.endsWith('.apks') || lower.endsWith('.xapk')) {
+    return 'apk';
+  }
+  if (pathLower.includes('.thumbnails') || lower.includes('thumbcache') || lower.includes('thumbnail')) {
+    return 'thumbnail';
+  }
   if (
-    lower.endsWith('.apk') ||
     lower.endsWith('.obb') ||
     pathLower.includes('android/data/') ||
     pathLower.includes('android/obb/') ||
@@ -69,6 +132,14 @@ export function classifyFileCategory(
     return 'large';
   }
   return 'other';
+}
+
+export function redactCleanerPath(path: string, isBeginner: boolean): string {
+  if (!isBeginner) return path;
+  const normalized = path.replace(/\\/g, '/');
+  const parts = normalized.split('/').filter(Boolean);
+  if (parts.length <= 2) return parts.join('/');
+  return `…/${parts.slice(-2).join('/')}`;
 }
 
 export function detectRemovedAppLeftovers(
@@ -147,8 +218,19 @@ export function executeConfirmedCleanup(
       blockedReason: 'No seleccionaste ningún archivo para limpiar.',
     };
   }
-  const deleted = files.filter((f) => sel.has(f.id));
-  const remaining = files.filter((f) => !sel.has(f.id));
+  // Defensa adicional: jamás limpiar archivos clasificados PERSONAL_PROTECTED en lotes automáticos
+  const safeSelectable = files.filter((f) => sel.has(f.id) && (f.safetyClass ?? classifyFileSafety(f.name, f.path)) !== 'PERSONAL_PROTECTED');
+  if (safeSelectable.length === 0) {
+    return {
+      deleted: [],
+      remaining: files,
+      trashBatch: null,
+      blockedReason: 'Los archivos seleccionados son personales o protegidos y no se pueden limpiar automáticamente.',
+    };
+  }
+  const safeIds = new Set(safeSelectable.map((f) => f.id));
+  const deleted = safeSelectable;
+  const remaining = files.filter((f) => !safeIds.has(f.id));
   const totalBytes = deleted.reduce((acc, f) => acc + f.sizeBytes, 0);
   const trashBatch: CleanerTrashBatch = {
     id: `trash_${nowMs}`,
@@ -169,6 +251,29 @@ export function restoreTrashBatch(
   return {
     restoredFiles: [...toRestore, ...currentFiles],
     updatedBatch: { ...batch, restored: true },
+  };
+}
+
+export function restoreSingleTrashItem(
+  currentFiles: ScannedFileItem[],
+  batch: CleanerTrashBatch,
+  itemId: string,
+): { restoredFiles: ScannedFileItem[]; updatedBatch: CleanerTrashBatch } {
+  const target = batch.items.find((i) => i.id === itemId);
+  if (!target) {
+    return { restoredFiles: currentFiles, updatedBatch: batch };
+  }
+  const remainingBatchItems = batch.items.filter((i) => i.id !== itemId);
+  const existingIds = new Set(currentFiles.map((f) => f.id));
+  const restoredFiles = existingIds.has(target.id) ? currentFiles : [target, ...currentFiles];
+  return {
+    restoredFiles,
+    updatedBatch: {
+      ...batch,
+      items: remainingBatchItems,
+      totalBytes: remainingBatchItems.reduce((acc, i) => acc + i.sizeBytes, 0),
+      restored: remainingBatchItems.length === 0,
+    },
   };
 }
 

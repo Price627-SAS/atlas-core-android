@@ -3,7 +3,7 @@
  * Benchmark real y repetible (sin puntuaciones inventadas) y evaluación de guardas térmicas.
  */
 
-import { AtlasState } from '../types/atlas';
+import { AtlasRoute, AtlasState } from '../types/atlas';
 
 export type CheckStatus =
   | 'VERIFIED_WITH_PROBE'
@@ -15,10 +15,13 @@ export type CheckStatus =
 export interface SystemCheckItem {
   id: string;
   label: string;
+  checkedWhat: string;
   status: CheckStatus;
   valueText: string;
   plainSummary: string;
   techDetail: string;
+  fixActionLabel?: string;
+  fixRoute?: AtlasRoute;
 }
 
 export interface CheckStatusMeta {
@@ -92,115 +95,51 @@ export function evaluateThermalGuard(tempC: number | null): {
   };
 }
 
-const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => globalThis.setTimeout(resolve, ms));
 
 export async function runRealSystemChecks(
   state: AtlasState,
   onProgress?: (completed: SystemCheckItem[], currentLabel: string, index: number, total: number) => void,
+  options?: { fast?: boolean },
 ): Promise<SystemCheckItem[]> {
-  const total = 6;
+  const total = 12;
+  const delayMs = options?.fast ? 0 : 65;
   const results: SystemCheckItem[] = [];
   const push = (item: SystemCheckItem, nextLabel: string) => {
     results.push(item);
     onProgress?.([...results], nextLabel, results.length, total);
   };
 
-  // 1. Batería
-  onProgress?.([], 'Batería', 0, total);
-  await pause(90);
-  if (state.telemetry.batteryPct !== null) {
-    const chargingTxt = state.telemetry.charging ? ' (cargando)' : '';
-    push(
-      {
-        id: 'chk.battery',
-        label: 'Batería',
-        status: state.telemetry.isBrowserBatteryReal ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
-        valueText: `${state.telemetry.batteryPct}%${chargingTxt}`,
-        plainSummary:
-          state.telemetry.batteryPct < 20
-            ? 'Nivel bajo de batería. Conviene ahorrar energía.'
-            : 'Nivel de batería leído correctamente.',
-        techDetail: `BatteryManager/API web real=${Boolean(state.telemetry.isBrowserBatteryReal)} pct=${state.telemetry.batteryPct} charging=${String(state.telemetry.charging)}`,
-      },
-      'Temperatura',
-    );
-  } else {
-    push(
-      {
-        id: 'chk.battery',
-        label: 'Batería',
-        status: 'UNAVAILABLE',
-        valueText: 'No disponible',
-        plainSummary: 'Este navegador no comparte el nivel de batería. En Android sí se lee.',
-        techDetail: 'navigator.getBattery() no soportado o bloqueado en este entorno.',
-      },
-      'Temperatura',
-    );
-  }
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const cpuCores =
+    nav && 'hardwareConcurrency' in nav && typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0
+      ? nav.hardwareConcurrency
+      : null;
 
-  // 2. Temperatura
-  await pause(90);
-  const thermal = evaluateThermalGuard(state.telemetry.tempC);
-  if (state.telemetry.tempC !== null) {
-    push(
-      {
-        id: 'chk.thermal',
-        label: 'Temperatura',
-        status: thermal.level === 'critical' ? 'FAILED' : state.telemetry.isSimulatedTemp ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
-        valueText: `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (prueba)' : ''}`,
-        plainSummary: thermal.plainAdvice,
-        techDetail: `tempC=${state.telemetry.tempC} zone=${thermal.level} simulated=${Boolean(state.telemetry.isSimulatedTemp)} threshold(<=38/39-41/>=42)`,
-      },
-      'Almacenamiento',
-    );
-  } else {
-    push(
-      {
-        id: 'chk.thermal',
-        label: 'Temperatura',
-        status: 'UNAVAILABLE',
-        valueText: 'No disponible',
-        plainSummary: thermal.plainAdvice,
-        techDetail: 'Sensor térmico no expuesto en navegador web; requiere Intent.ACTION_BATTERY_CHANGED en APK.',
-      },
-      'Almacenamiento',
-    );
-  }
+  // 1. CPU
+  onProgress?.([], 'Procesador (CPU)', 0, total);
+  if (delayMs > 0) await pause(delayMs);
+  push(
+    {
+      id: 'chk.cpu',
+      label: 'Procesador (CPU)',
+      checkedWhat: 'Núcleos lógicos y carga del navegador / estado térmico para cómputo.',
+      status: cpuCores !== null ? 'VERIFIED_WITH_PROBE' : 'UNAVAILABLE',
+      valueText: cpuCores !== null ? `${cpuCores} núcleos lógicos` : 'No disponible',
+      plainSummary:
+        cpuCores !== null
+          ? 'Procesador disponible para pruebas locales y fluidez.'
+          : 'Este navegador no informa la cantidad de núcleos.',
+      techDetail: `navigator.hardwareConcurrency=${cpuCores ?? 'N/D'}`,
+      fixActionLabel: 'Probar rendimiento',
+      fixRoute: { section: 'inicio' },
+    },
+    'Memoria RAM',
+  );
 
-  // 3. Almacenamiento
-  await pause(90);
-  if (state.telemetry.storageTotalGb !== null && state.telemetry.storageUsedGb !== null) {
-    const freeGb = Math.max(0, Math.round((state.telemetry.storageTotalGb - state.telemetry.storageUsedGb) * 10) / 10);
-    push(
-      {
-        id: 'chk.storage',
-        label: 'Almacenamiento',
-        status: state.telemetry.isBrowserStorageReal ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
-        valueText: `${freeGb} GB libres`,
-        plainSummary:
-          freeGb < 2
-            ? 'Queda poco espacio libre en la cuota de esta vista.'
-            : 'Espacio disponible comprobado en esta vista.',
-        techDetail: `storage.estimate() used=${state.telemetry.storageUsedGb}GB total=${state.telemetry.storageTotalGb}GB real=${Boolean(state.telemetry.isBrowserStorageReal)}`,
-      },
-      'Memoria',
-    );
-  } else {
-    push(
-      {
-        id: 'chk.storage',
-        label: 'Almacenamiento',
-        status: 'UNAVAILABLE',
-        valueText: 'No disponible',
-        plainSummary: 'No se pudo medir el almacenamiento libre aquí. La app Android lo lee directo del teléfono.',
-        techDetail: 'navigator.storage.estimate() no disponible; APK usa StatFs.',
-      },
-      'Memoria',
-    );
-  }
-
-  // 4. Memoria
-  await pause(90);
+  // 2. Memoria RAM
+  if (delayMs > 0) await pause(delayMs);
   if (state.telemetry.ramTotalGb !== null) {
     const txt =
       state.telemetry.ramUsedGb !== null
@@ -209,66 +148,429 @@ export async function runRealSystemChecks(
     push(
       {
         id: 'chk.memory',
-        label: 'Memoria',
+        label: 'Memoria RAM',
+        checkedWhat: 'Memoria aproximada del equipo y apps listas para cerrarse con seguridad.',
         status: state.telemetry.isBrowserRamReal ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
         valueText: txt,
-        plainSummary: 'Lectura aproximada de memoria reportada por este navegador.',
-        techDetail: `navigator.deviceMemory=${state.telemetry.ramTotalGb}GB used=${state.telemetry.ramUsedGb ?? 'N/D'} real=${Boolean(state.telemetry.isBrowserRamReal)}`,
+        plainSummary: 'Memoria reportada correctamente. Si notas lentitud, puedes liberar memoria en Limpiar.',
+        techDetail: `navigator.deviceMemory=${state.telemetry.ramTotalGb}GB used=${state.telemetry.ramUsedGb ?? 'N/D'}`,
+        fixActionLabel: 'Ir a Memoria',
+        fixRoute: { section: 'limpiar', limpiarTab: 'memoria' },
       },
-      'Permisos',
+      'Batería',
     );
   } else {
     push(
       {
         id: 'chk.memory',
-        label: 'Memoria',
+        label: 'Memoria RAM',
+        checkedWhat: 'Lectura de memoria libre y total del equipo.',
         status: 'UNAVAILABLE',
-        valueText: 'No disponible',
-        plainSummary: 'La memoria exacta solo se puede consultar en la app Android.',
+        valueText: 'Solo en Android',
+        plainSummary: 'El navegador oculta la RAM exacta por privacidad; la app Android sí la consulta.',
         techDetail: 'navigator.deviceMemory no expuesto; APK usa ActivityManager.MemoryInfo.',
+        fixActionLabel: 'Abrir Limpiar',
+        fixRoute: { section: 'limpiar', limpiarTab: 'memoria' },
       },
-      'Permisos',
+      'Batería',
     );
   }
 
-  // 5. Permisos
-  await pause(90);
-  const canAdjust = state.privilegeMode !== 'none';
+  // 3. Batería
+  if (delayMs > 0) await pause(delayMs);
+  if (state.telemetry.batteryPct !== null) {
+    const low = state.telemetry.batteryPct < 20 && state.telemetry.charging !== true;
+    push(
+      {
+        id: 'chk.battery',
+        label: 'Batería',
+        checkedWhat: 'Porcentaje actual y si el cargador está conectado.',
+        status: low ? 'FAILED' : state.telemetry.isBrowserBatteryReal ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
+        valueText: `${state.telemetry.batteryPct}%${state.telemetry.charging ? ' (cargando)' : ''}`,
+        plainSummary: low
+          ? 'Batería baja sin cargador. Conviene activar el perfil Ahorro.'
+          : 'Nivel de batería comprobado en buen rango.',
+        techDetail: `BatteryManager real=${Boolean(state.telemetry.isBrowserBatteryReal)} pct=${state.telemetry.batteryPct} charging=${String(state.telemetry.charging)}`,
+        fixActionLabel: low ? 'Ajustar ahorro' : undefined,
+        fixRoute: low ? { section: 'herramientas', category: 'rendimiento' } : undefined,
+      },
+      'Temperatura y guardas',
+    );
+  } else {
+    push(
+      {
+        id: 'chk.battery',
+        label: 'Batería',
+        checkedWhat: 'Porcentaje y carga de batería.',
+        status: 'UNAVAILABLE',
+        valueText: 'No disponible',
+        plainSummary: 'Este navegador no expone el nivel de batería. En el APK Android sí se mide.',
+        techDetail: 'navigator.getBattery() bloqueado o no soportado.',
+      },
+      'Temperatura y guardas',
+    );
+  }
+
+  // 4. Temperatura
+  if (delayMs > 0) await pause(delayMs);
+  const thermal = evaluateThermalGuard(state.telemetry.tempC);
+  if (state.telemetry.tempC !== null) {
+    push(
+      {
+        id: 'chk.thermal',
+        label: 'Temperatura',
+        checkedWhat: 'Sensor térmico y límites de seguridad (39 °C / 42 °C).',
+        status: thermal.level === 'critical' ? 'FAILED' : state.telemetry.isSimulatedTemp ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
+        valueText: `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (prueba)' : ''}`,
+        plainSummary: thermal.plainAdvice,
+        techDetail: `tempC=${state.telemetry.tempC} zone=${thermal.level} simulated=${Boolean(state.telemetry.isSimulatedTemp)}`,
+        fixActionLabel: thermal.level !== 'normal' ? 'Ver guardas' : undefined,
+        fixRoute: thermal.level !== 'normal' ? { section: 'herramientas', category: 'rendimiento' } : undefined,
+      },
+      'Almacenamiento y cachés',
+    );
+  } else {
+    push(
+      {
+        id: 'chk.thermal',
+        label: 'Temperatura',
+        checkedWhat: 'Sensor térmico del teléfono.',
+        status: 'UNAVAILABLE',
+        valueText: 'Solo en Android',
+        plainSummary: thermal.plainAdvice,
+        techDetail: 'Sensor térmico no expuesto en navegador web; APK lee ACTION_BATTERY_CHANGED.',
+      },
+      'Almacenamiento y cachés',
+    );
+  }
+
+  // 5. Almacenamiento y cachés/restos
+  if (delayMs > 0) await pause(delayMs);
+  if (state.telemetry.storageTotalGb !== null && state.telemetry.storageUsedGb !== null) {
+    const freeGb = Math.max(0, Math.round((state.telemetry.storageTotalGb - state.telemetry.storageUsedGb) * 10) / 10);
+    push(
+      {
+        id: 'chk.storage',
+        label: 'Almacenamiento y restos',
+        checkedWhat: 'Espacio disponible, archivos temporales y restos de apps quitadas.',
+        status: freeGb < 2 ? 'FAILED' : state.telemetry.isBrowserStorageReal ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
+        valueText: `${freeGb} GB libres`,
+        plainSummary:
+          freeGb < 2
+            ? 'Queda poco espacio libre. Conviene revisar archivos repetidos o temporales.'
+            : 'Espacio comprobado. Puedes revisar cachés o restos cuando lo necesites.',
+        techDetail: `storage.estimate() used=${state.telemetry.storageUsedGb}GB total=${state.telemetry.storageTotalGb}GB`,
+        fixActionLabel: 'Ir a Limpiar',
+        fixRoute: { section: 'limpiar', limpiarTab: 'archivos' },
+      },
+      'Apps en segundo plano y congeladas',
+    );
+  } else {
+    push(
+      {
+        id: 'chk.storage',
+        label: 'Almacenamiento y restos',
+        checkedWhat: 'Espacio libre interno y carpetas de cachés o restos.',
+        status: 'UNAVAILABLE',
+        valueText: 'Escaneo manual',
+        plainSummary: 'El navegador solo lee carpetas que tú elijas en Limpiar. El APK analiza caché real.',
+        techDetail: 'navigator.storage.estimate() no disponible; APK usa StatFs/StorageStatsManager.',
+        fixActionLabel: 'Analizar carpeta',
+        fixRoute: { section: 'limpiar', limpiarTab: 'archivos' },
+      },
+      'Apps en segundo plano y congeladas',
+    );
+  }
+
+  // 6. Apps en segundo plano y congeladas
+  if (delayMs > 0) await pause(delayMs);
+  const frozenCount = Math.max(
+    state.packages.filter((p) => p.frozen).length,
+    state.frozenAppRecords?.length ?? 0,
+  );
+  const bootActive = state.packages.filter((p) => !p.critical && p.hasBootCompleted && !p.bootContained).length;
   push(
     {
-      id: 'chk.permissions',
-      label: 'Permisos',
-      status: canAdjust ? 'APPLIED_NO_PROBE' : 'UNAVAILABLE',
-      valueText: canAdjust ? 'Listo en vista web' : 'Solo lectura',
-      plainSummary: canAdjust
-        ? 'Tu preferencia de permisos está activa en esta vista. En el teléfono se valida el acceso real.'
-        : 'Modo solo lectura: no se realizarán cambios en tus ajustes.',
-      techDetail: `privilegeMode=${state.privilegeMode} hasWriteSecureSettings=${state.hasWriteSecureSettings} (validación real en APK vía Shizuku/UID 2000)`,
+      id: 'chk.bg_apps',
+      label: 'Apps y congeladas',
+      checkedWhat: 'Aplicaciones congeladas por Atlas y apps que arrancan solas en segundo plano.',
+      status: bootActive > 0 ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
+      valueText: `${frozenCount} congelada(s) · ${bootActive} con arranque libre`,
+      plainSummary:
+        frozenCount > 0
+          ? `Tienes ${frozenCount} app(s) congelada(s). Puedes descongelarlas en cualquier momento desde Comprobaciones.`
+          : bootActive > 0
+            ? `${bootActive} app(s) pueden iniciarse solas al encender.`
+            : 'Apps en espera y congeladas bajo control.',
+      techDetail: `frozen=${frozenCount} bootUncontained=${bootActive} auditedPkgs=${state.packages.length}`,
+      fixActionLabel: frozenCount > 0 ? 'Ver congeladas' : 'Revisar apps',
+      fixRoute: { section: 'ia', iaSub: 'auditoria' },
     },
-    'Módulos',
+    'Permisos sensibles',
   );
 
-  // 6. Módulos
-  await pause(90);
+  // 7. Permisos sensibles
+  if (delayMs > 0) await pause(delayMs);
+  const riskyPermsCount = state.packages.filter(
+    (p) => !p.critical && p.permissions.some((perm) => /fondo|ubicaci|cámara|micrófono|accesibilidad/i.test(perm)),
+  ).length;
+  push(
+    {
+      id: 'chk.sensitive_perms',
+      label: 'Permisos sensibles',
+      checkedWhat: 'Apps con acceso en segundo plano a ubicación, cámara, micrófono o accesibilidad.',
+      status: riskyPermsCount > 0 ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
+      valueText: `${riskyPermsCount} app(s) con permiso delicado`,
+      plainSummary:
+        riskyPermsCount > 0
+          ? `Detectamos ${riskyPermsCount} app(s) con permisos sensibles que conviene revisar.`
+          : 'Sin permisos sensibles inusuales en las apps analizadas.',
+      techDetail: `sensitivePackages=${riskyPermsCount} sensitiveSettingsHidden=${Boolean(state.settings.sensitiveSettingsHidden)}`,
+      fixActionLabel: 'Revisar permisos',
+      fixRoute: { section: 'ia', iaSub: 'auditoria' },
+    },
+    'Conexión y filtro de internet',
+  );
+
+  // 8. Conexión / DNS
+  if (delayMs > 0) await pause(delayMs);
+  const online = nav ? nav.onLine : true;
+  const dnsProtected = state.settings.privateDnsProtected && Boolean(state.settings.privateDnsHost.trim());
+  push(
+    {
+      id: 'chk.network',
+      label: 'Conexión y red',
+      checkedWhat: 'Estado de conexión a internet y protección activa de filtro de direcciones.',
+      status: !online ? 'FAILED' : dnsProtected ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
+      valueText: !online ? 'Sin conexión' : dnsProtected ? 'En línea · Protegida' : state.telemetry.networkLabel,
+      plainSummary: !online
+        ? 'No tienes internet ahora; las funciones locales siguen disponibles.'
+        : dnsProtected
+          ? 'Conexión lista y filtro seguro de internet protegido.'
+          : 'Conexión en línea. Puedes activar un filtro seguro en Pantalla y red.',
+      techDetail: `onLine=${online} networkLabel="${state.telemetry.networkLabel}" dnsProtected=${dnsProtected}`,
+      fixActionLabel: 'Ajustar red',
+      fixRoute: { section: 'herramientas', category: 'avanzado' },
+    },
+    'Pantalla y fluidez',
+  );
+
+  // 9. Pantalla (brillo/fluidez/escala)
+  if (delayMs > 0) await pause(delayMs);
+  const hudActive = state.apexConfig.overlayLiveVisible;
+  push(
+    {
+      id: 'chk.display',
+      label: 'Pantalla y fluidez',
+      checkedWhat: 'Fluidez configurada, luz cálida nocturna, efectos visuales y panel flotante.',
+      status: 'APPLIED',
+      valueText: `${state.settings.refreshMode} · Escala ${state.settings.animationScale}x`,
+      plainSummary: `Configuración activa de pantalla${state.settings.warmLight ? ' con luz cálida' : ''}${hudActive ? ' y panel flotante visible' : ''}.`,
+      techDetail: `refresh=${state.settings.refreshMode} animScale=${state.settings.animationScale} warmLight=${state.settings.warmLight} hud=${hudActive}`,
+      fixActionLabel: 'Abrir Pantalla',
+      fixRoute: { section: 'herramientas', category: 'pantalla' },
+    },
+    'Vías de control',
+  );
+
+  // 10. Vías de control (Shizuku / Dhizuku)
+  if (delayMs > 0) await pause(delayMs);
+  const bridgeActive = state.privilegeMode !== 'none';
+  push(
+    {
+      id: 'chk.bridges',
+      label: 'Vías de control',
+      checkedWhat: 'Asistentes de permisos (Shizuku / Dhizuku) disponibles para cambios reales.',
+      status: 'UNAVAILABLE',
+      valueText: 'Solo en Android',
+      plainSummary: bridgeActive
+        ? 'En navegador esta vía está en solo vista previa. En tu Android comprueba Shizuku/Dhizuku en Mi teléfono.'
+        : 'Modo de solo lectura seleccionado. Activa el asistente en Android si deseas hacer cambios.',
+      techDetail: `privilegeMode=${state.privilegeMode} writeSecure=${state.hasWriteSecureSettings} (APK comprueba Shizuku/Dhizuku reales)`,
+      fixActionLabel: 'Ver vías en Mi teléfono',
+      fixRoute: { section: 'ia', iaSub: 'sistema' },
+    },
+    'Módulos activos y revocados',
+  );
+
+  // 11. Módulos activos/revocados
+  if (delayMs > 0) await pause(delayMs);
   const enabledCount = state.modules.filter((m) => m.enabled && !m.revoked).length;
-  const totalMods = state.modules.length;
+  const storeCount = (state.installedStoreModuleIds ?? []).length;
   const revokedCount = state.modules.filter((m) => m.revoked).length;
   push(
     {
       id: 'chk.modules',
-      label: 'Módulos',
-      status: revokedCount > 0 ? 'FAILED' : enabledCount > 0 ? 'APPLIED' : 'APPLIED_NO_PROBE',
-      valueText: `${enabledCount}/${totalMods} activos`,
+      label: 'Módulos y tienda',
+      checkedWhat: 'Funciones base activas, complementos instalados de la tienda y lista de revocados.',
+      status: revokedCount > 0 ? 'FAILED' : 'VERIFIED_WITH_PROBE',
+      valueText: `${enabledCount} base · ${storeCount} tienda`,
       plainSummary:
         revokedCount > 0
-          ? `Hay ${revokedCount} complemento(s) desactivado(s) por seguridad.`
-          : `Tienes ${enabledCount} de ${totalMods} funciones activas y en orden.`,
-      techDetail: `enabled=${enabledCount} total=${totalMods} revoked=${revokedCount} safeMode=${state.safeModeActive}`,
+          ? `Se bloqueó ${revokedCount} complemento(s) por seguridad.`
+          : `Todo verificado: ${enabledCount} funciones base y ${storeCount} complemento(s) de la tienda activos.`,
+      techDetail: `baseEnabled=${enabledCount}/${state.modules.length} storeInstalled=${storeCount} revoked=${revokedCount}`,
+      fixActionLabel: 'Abrir Complementos',
+      fixRoute: { section: 'ia', iaSub: 'modulos' },
+    },
+    'Diario, respaldo y guardas',
+  );
+
+  // 12. Diario, respaldo y guardas térmicas
+  if (delayMs > 0) await pause(delayMs);
+  const hasBackup = Boolean(state.lastBackupAt);
+  const guardsOn = !state.automationsPaused;
+  push(
+    {
+      id: 'chk.journal_backup',
+      label: 'Diario y respaldo',
+      checkedWhat: 'Cadena cifrada del diario, fecha de último respaldo y protección automática activa.',
+      status: !hasBackup ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
+      valueText: `${state.journal.length} registro(s) · ${hasBackup ? 'Con copia' : 'Sin copia aún'}`,
+      plainSummary: !hasBackup
+        ? 'Aún no guardaste una copia de respaldo. Conviene crear una en Mi teléfono → Respaldo.'
+        : 'Diario cifrado y respaldo al día, con reversión rápida disponible.',
+      techDetail: `journalEntries=${state.journal.length} lastBackupAt=${state.lastBackupAt ?? 'null'} guardsActive=${guardsOn}`,
+      fixActionLabel: !hasBackup ? 'Crear respaldo' : 'Ver diario',
+      fixRoute: !hasBackup ? { section: 'ia', iaSub: 'sistema' } : { section: 'ia', iaSub: 'diario' },
     },
     'Finalizado',
   );
 
   return results;
+}
+
+export function summarizePanelChecks(items: SystemCheckItem[]): {
+  allClear: boolean;
+  verifiedCount: number;
+  attentionCount: number;
+  unavailableCount: number;
+  headline: string;
+} {
+  const failedCount = items.filter((i) => i.status === 'FAILED').length;
+  const attentionCount = items.filter((i) => i.status === 'FAILED' || i.status === 'APPLIED_NO_PROBE').length;
+  const verifiedCount = items.filter((i) => i.status === 'VERIFIED_WITH_PROBE' || i.status === 'APPLIED').length;
+  const unavailableCount = items.filter((i) => i.status === 'UNAVAILABLE').length;
+  const allClear = failedCount === 0 && unavailableCount === 0 && attentionCount === 0;
+
+  let headline: string;
+  if (failedCount > 0) {
+    headline = `Revisión incompleta: ${failedCount} elemento(s) con fallo y ${attentionCount} por atender (no todo está listo).`;
+  } else if (unavailableCount > 0 || attentionCount > 0) {
+    headline = `Revisión honesta: ${verifiedCount}/${items.length} comprobados, ${attentionCount} con aviso y ${unavailableCount} solo disponibles en Android.`;
+  } else {
+    headline = `Todo listo: ${verifiedCount}/${items.length} comprobaciones superadas correctamente.`;
+  }
+
+  return { allClear, verifiedCount, attentionCount, unavailableCount, headline };
+}
+
+export interface BenchmarkComparisonRow {
+  metric: string;
+  currentText: string;
+  previousText: string;
+  optimalText: string;
+  verdict: 'mejor' | 'igual' | 'peor' | 'primera';
+  tip: string;
+}
+
+export function compareBenchmarkRuns(
+  latest: RealBenchmarkRun,
+  previous: RealBenchmarkRun | null,
+): { rows: BenchmarkComparisonRow[]; summaryAdvice: string[] } {
+  const rows: BenchmarkComparisonRow[] = [];
+  const advice: string[] = [];
+
+  // 1. CPU ms (lower is better, optimal <= 18ms)
+  const cpuDelta = previous ? latest.cpuMs - previous.cpuMs : null;
+  const cpuVerdict: BenchmarkComparisonRow['verdict'] =
+    cpuDelta === null ? 'primera' : cpuDelta < -0.5 ? 'mejor' : cpuDelta > 0.5 ? 'peor' : 'igual';
+  rows.push({
+    metric: 'Velocidad de cálculo',
+    currentText: `${latest.cpuMs} ms`,
+    previousText: previous ? `${previous.cpuMs} ms` : 'Sin previa',
+    optimalText: '≤ 18 ms',
+    verdict: cpuVerdict,
+    tip: latest.cpuMs > 28 ? 'Cierra pestañas o apps pesadas antes de volver a medir.' : 'Buena respuesta del procesador.',
+  });
+  if (latest.cpuMs > 28) {
+    advice.push('Tiempo de cálculo algo alto: prueba cerrar aplicaciones en segundo plano o usar perfil Diario.');
+  }
+
+  // 2. Memory throughput (higher is better, optimal >= 500 MB/s)
+  const prevMem = previous?.memoryMbPerSec ?? null;
+  const curMem = latest.memoryMbPerSec;
+  const memVerdict: BenchmarkComparisonRow['verdict'] =
+    curMem === null || prevMem === null
+      ? 'primera'
+      : curMem > prevMem + 15
+        ? 'mejor'
+        : curMem < prevMem - 15
+          ? 'peor'
+          : 'igual';
+  rows.push({
+    metric: 'Memoria',
+    currentText: curMem !== null ? `${curMem} MB/s` : 'N/D',
+    previousText: prevMem !== null ? `${prevMem} MB/s` : 'Sin previa',
+    optimalText: '≥ 500 MB/s',
+    verdict: memVerdict,
+    tip: curMem !== null && curMem < 300 ? 'Libera memoria RAM desde la pestaña Limpiar.' : 'Flujo de memoria estable.',
+  });
+  if (curMem !== null && curMem < 300) {
+    advice.push('Ancho de memoria por debajo de lo esperado: libera memoria RAM en la pestaña Limpiar.');
+  }
+
+  // 3. Storage IO ms (lower is better, optimal <= 6ms)
+  const prevIo = previous?.storageIoMs ?? null;
+  const curIo = latest.storageIoMs;
+  const ioVerdict: BenchmarkComparisonRow['verdict'] =
+    curIo === null || prevIo === null
+      ? 'primera'
+      : curIo < prevIo - 0.5
+        ? 'mejor'
+        : curIo > prevIo + 0.5
+          ? 'peor'
+          : 'igual';
+  rows.push({
+    metric: 'Guardado y lectura',
+    currentText: curIo !== null ? `${curIo} ms` : 'N/D',
+    previousText: prevIo !== null ? `${prevIo} ms` : 'Sin previa',
+    optimalText: '≤ 6 ms',
+    verdict: ioVerdict,
+    tip: curIo !== null && curIo > 12 ? 'Limpia cachés o archivos temporales acumulados.' : 'Respuesta rápida de almacenamiento.',
+  });
+  if (curIo !== null && curIo > 12) {
+    advice.push('Lectura/escritura lenta: revisa espacio libre y limpia archivos temporales en Limpiar.');
+  }
+
+  // 4. Frame cadence FPS (higher is better, optimal >= 58 FPS)
+  const prevFps = previous?.frameCadenceFps ?? null;
+  const curFps = latest.frameCadenceFps;
+  const fpsVerdict: BenchmarkComparisonRow['verdict'] =
+    curFps === null || prevFps === null
+      ? 'primera'
+      : curFps > prevFps + 1
+        ? 'mejor'
+        : curFps < prevFps - 1
+          ? 'peor'
+          : 'igual';
+  rows.push({
+    metric: 'Fluidez en pantalla',
+    currentText: curFps !== null ? `${curFps} FPS` : 'N/D',
+    previousText: prevFps !== null ? `${prevFps} FPS` : 'Sin previa',
+    optimalText: '≥ 58 FPS',
+    verdict: fpsVerdict,
+    tip: curFps !== null && curFps < 50 ? 'Activa el perfil Diario o Jugar para mejorar fluidez.' : 'Fluidez estable.',
+  });
+  if (curFps !== null && curFps < 50) {
+    advice.push('Fluidez por debajo de lo óptimo: desactiva ahorro estricto si no lo necesitas.');
+  }
+
+  if (advice.length === 0) {
+    advice.push('Rendimiento dentro del rango esperado. Mantén las guardas térmicas activas para conservar estabilidad.');
+  }
+
+  return { rows, summaryAdvice: advice };
 }
 
 /**

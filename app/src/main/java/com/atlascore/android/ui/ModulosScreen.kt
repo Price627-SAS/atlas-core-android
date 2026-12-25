@@ -50,6 +50,9 @@ import com.atlascore.android.ui.theme.LocalAtlasColors
 fun ModulosCatalogScreen(vm: AtlasViewModel) {
     val state by vm.persistedState.collectAsState()
     val audio by vm.audioReport.collectAsState()
+    val revokedStoreIds by vm.catalogRevokedIds.collectAsState()
+    val revocationVerified by vm.catalogRevocationVerified.collectAsState()
+    val catalogChecking by vm.catalogChecking.collectAsState()
     var subTab by remember { mutableIntStateOf(0) } // 0=Catálogo, 1=Instalados, 2=Updates, 3=Revocados
     var newSourceUrl by remember { mutableStateOf("") }
 
@@ -93,6 +96,10 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
         audioNote = AntiJargon.humanizeForBeginners(audio.note, isBeginner),
         storeModules = DefaultModuleCatalog.curatedModules,
         installedStoreIds = state.installedStoreModuleIds,
+        revokedStoreIds = revokedStoreIds,
+        revocationVerified = revocationVerified,
+        catalogChecking = catalogChecking,
+        onCheckCatalogUpdates = { vm.verifyAndCheckCatalogUpdates() },
         onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) },
         isBeginner = isBeginner
     )
@@ -117,6 +124,10 @@ private fun LazyColumnModulos(
     audioNote: String,
     storeModules: List<StoreModuleSpec>,
     installedStoreIds: Set<String>,
+    revokedStoreIds: Set<String>,
+    revocationVerified: Boolean,
+    catalogChecking: Boolean,
+    onCheckCatalogUpdates: () -> Unit,
     onToggleStoreModule: (StoreModuleSpec, Boolean) -> Unit,
     isBeginner: Boolean
 ) {
@@ -126,6 +137,7 @@ private fun LazyColumnModulos(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -190,6 +202,10 @@ private fun LazyColumnModulos(
             StoreModulesCatalogCard(
                 modules = storeModules,
                 installedIds = installedStoreIds,
+                revokedIds = revokedStoreIds,
+                revocationVerified = revocationVerified,
+                catalogChecking = catalogChecking,
+                onCheckUpdates = onCheckCatalogUpdates,
                 onInstallToggle = onToggleStoreModule,
                 isBeginner = isBeginner
             )

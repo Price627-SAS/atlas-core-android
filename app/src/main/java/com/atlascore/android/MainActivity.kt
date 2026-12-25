@@ -38,6 +38,11 @@ import com.atlascore.android.ui.theme.ThemeEngine
 import com.atlascore.android.ui.theme.ThemeResolver
 import com.atlascore.android.ui.theme.resolveAtlasPalette
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +55,20 @@ class MainActivity : ComponentActivity() {
             val persisted by vm.persistedState.collectAsState()
             val startupError by vm.startupError.collectAsState()
             val context = LocalContext.current
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            DisposableEffect(lifecycleOwner, vm) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        vm.onAppResumed()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
+
             val systemDark = isSystemInDarkTheme()
             val useDark = ThemeResolver.resolveUseDark(persisted.darkModeOverride, systemDark)
             val activePalette = if (persisted.useV4ExpressiveTheme && persisted.themePreset != com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {

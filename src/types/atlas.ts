@@ -336,13 +336,44 @@ export interface LocalModelSpec {
   installed: boolean;
 }
 
+export type AiProviderKind = 'local' | 'gemini' | 'groq' | 'openai_compatible';
+
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'local' | 'online';
   text: string;
   at: string;
   model?: string;
+  provider?: AiProviderKind;
+  attachedFileName?: string;
+  error?: string;
+  streaming?: boolean;
 }
+
+export interface AiConversationThread {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: AiChatMessage[];
+}
+
+export interface OnlineAiConfig {
+  provider: AiProviderKind;
+  model: string;
+  baseUrl: string;
+}
+
+export interface FrozenAppRecord {
+  packageName: string;
+  label: string;
+  frozenAtIso: string;
+  bridgeUsed: string;
+  method: string;
+  verified: boolean;
+}
+
+export type StorageSafetyClass = 'SAFE_CLEAN' | 'MANUAL_REVIEW' | 'PERSONAL_PROTECTED';
 
 export interface AiFeedbackWeights {
   battery: number;
@@ -398,6 +429,9 @@ export interface AtlasState {
   autonomyLevel: AutonomyLevel;
   localModels: LocalModelSpec[];
   aiMessages: AiChatMessage[];
+  aiConversations?: AiConversationThread[];
+  activeAiConversationId?: string;
+  onlineAiConfig?: OnlineAiConfig;
   aiWeights: AiFeedbackWeights;
   updateChannel: UpdateChannel;
   lastBackupAt: string | null;
@@ -413,6 +447,7 @@ export interface AtlasState {
   adaptiveAccentEnabled?: boolean;
   aiAutonomyMode?: AgentAutonomyMode;
   installedStoreModuleIds?: string[];
+  frozenAppRecords?: FrozenAppRecord[];
   sessionBenchmarks?: SessionBenchmark[];
   contextualRules?: ContextualRule[];
   heavyTasksPausedByThermal?: boolean;
@@ -427,7 +462,7 @@ export interface StoreModuleSpec {
   title: string;
   category: string;
   description: string;
-  author: string;
+  author?: string;
   requiresUid2000: boolean;
   readOnlyFallback: boolean;
   reversible: boolean;
@@ -439,6 +474,11 @@ export interface StoreModuleSpec {
   commands: string[];
   tags: string[];
   sha256: string;
+  actionKey?: string;
+  riskLevel?: string;
+  requiredBridge?: string;
+  beginnerSummary?: string;
+  advancedDetail?: string;
 }
 
 export interface SessionBenchmark {

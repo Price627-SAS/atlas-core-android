@@ -1,8 +1,25 @@
-import React, { useState } from 'react';
-import { EyeOff, Info, Lock, Pause, Play, Plus, RotateCcw, Shield, ShieldCheck, WifiOff, Zap } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  EyeOff,
+  HelpCircle,
+  Info,
+  Lock,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Snowflake,
+  Sun,
+  WifiOff,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { humanizeForBeginners } from '../core/antiJargon';
-import { AuditedPackage, StandbyBucket, TriggerRule } from '../types/atlas';
+import { AuditedPackage, FrozenAppRecord, StandbyBucket, TriggerRule } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
 function computePkgRisk(p: AuditedPackage): number {
@@ -12,6 +29,16 @@ function computePkgRisk(p: AuditedPackage): number {
   if (p.hasBootCompleted && !p.bootContained) score += 15;
   if (p.wakeLocksPerHour > 10 && !p.bgRestricted) score += 15;
   return Math.min(100, score);
+}
+
+function isProtectedFromFreeze(p: AuditedPackage): boolean {
+  if (p.critical) return true;
+  const lowerPkg = p.packageName.toLowerCase();
+  const lowerLabel = p.label.toLowerCase();
+  if (lowerPkg === 'com.atlascore.android' || lowerPkg === 'com.rosan.dhizuku') return true;
+  return /banco|bank|bbva|santander|banorte|nubank|whatsapp|telegram|signal|android\.settings|systemui/.test(
+    `${lowerPkg} ${lowerLabel}`,
+  );
 }
 
 const BUCKET_BEGINNER_LABELS: Record<StandbyBucket, string> = {
@@ -27,17 +54,50 @@ export function AuditoriaView() {
   const isBeginner = state.uxMode === 'principiante';
 
   const [tab, setTab] = useState<'permisos' | 'doze' | 'disparadores'>('permisos');
+  const [appSearch, setAppSearch] = useState('');
   const [newRuleName, setNewRuleName] = useState('');
   const [newRuleThreshold, setNewRuleThreshold] = useState('25');
 
-  // Sensitive settings hide + confirmation / PIN
   const [pinInput, setPinInput] = useState('');
   const [confirmSensitiveModal, setConfirmSensitiveModal] = useState(false);
+  const [freezeTarget, setFreezeTarget] = useState<AuditedPackage | null>(null);
+  const [manualGuideTarget, setManualGuideTarget] = useState<{ label: string; packageName: string } | null>(null);
 
-  // Per-app granular capability map stored in component state (with Diario log & snapshot)
   const [appPermOverrides, setAppPermOverrides] = useState<Record<string, Record<string, boolean>>>({});
 
   const sensitiveHidden = Boolean(state.settings.sensitiveSettingsHidden);
+
+  // Merge frozen packages from state.packages and persisted state.frozenAppRecords
+  const frozenList = useMemo(() => {
+    const map = new Map<string, { id: string; packageName: string; label: string; bridgeUsed: string }>();
+    for (const r of state.frozenAppRecords ?? []) {
+      map.set(r.packageName, {
+        id: r.packageName,
+        packageName: r.packageName,
+        label: r.label,
+        bridgeUsed: r.bridgeUsed,
+      });
+    }
+    for (const p of state.packages) {
+      if (p.frozen && !map.has(p.packageName)) {
+        map.set(p.packageName, {
+          id: p.id,
+          packageName: p.packageName,
+          label: p.label,
+          bridgeUsed: state.privilegeMode === 'shizuku' ? 'Shizuku UID 2000' : 'Vista previa local',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [state.frozenAppRecords, state.packages, state.privilegeMode]);
+
+  const filteredPackages = useMemo(() => {
+    const q = appSearch.trim().toLowerCase();
+    if (!q) return state.packages;
+    return state.packages.filter(
+      (p) => p.label.toLowerCase().includes(q) || p.packageName.toLowerCase().includes(q),
+    );
+  }, [state.packages, appSearch]);
 
   const toggleAppPermission = async (pkg: AuditedPackage, perm: string) => {
     const currentAllowed = appPermOverrides[pkg.id]?.[perm] ?? true;
@@ -132,23 +192,77 @@ export function AuditoriaView() {
     });
   };
 
-  const toggleFreeze = async (pkg: AuditedPackage) => {
-    const next = !pkg.frozen;
+  const applyFreezeState = async (targetPkg: { id: string; packageName: string; label: string }, freeze: boolean) => {
+    const matchingPkg = state.packages.find((p) => p.packageName === targetPkg.packageName || p.id === targetPkg.id);
+    if (freeze && matchingPkg && isProtectedFromFreeze(matchingPkg)) {
+      pushToast(`«${matchingPkg.label}» está protegida (app crítica/sistema/banco/mensajería) y no se puede congelar.`, 'danger');
+      return;
+    }
+
+    const record: FrozenAppRecord = {
+      packageName: targetPkg.packageName,
+      label: targetPkg.label,
+      frozenAtIso: new Date().toISOString(),
+      bridgeUsed: state.privilegeMode === 'shizuku' ? 'Shizuku UID 2000' : 'Vista previa local',
+      method: 'pm disable-user --user 0',
+      verified: false,
+    };
+
     await executePsevj({
-      action: `${next ? 'Congelar' : 'Reactivar'} ${pkg.label}`,
+      action: `${freeze ? 'Congelar' : 'Descongelar'} ${targetPkg.label}`,
       moduleId: 'atlas.debloat',
-      command: next ? `pm disable-user --user 0 ${pkg.packageName}` : `pm enable ${pkg.packageName}`,
-      risk: next ? 'Avanzado' : 'Normal',
+      command: freeze ? `pm disable-user --user 0 ${targetPkg.packageName}` : `pm enable ${targetPkg.packageName}`,
+      risk: freeze ? 'Avanzado' : 'Normal',
       requiresUid2000: false,
-      keyPath: `package.frozen:${pkg.id}`,
-      beforeValue: pkg.frozen,
-      afterValue: next,
+      keyPath: matchingPkg ? `package.frozen:${matchingPkg.id}` : undefined,
+      beforeValue: !freeze,
+      afterValue: freeze,
+      reversible: true,
+      probeStatus: 'APPLIED_NO_PROBE',
+      diagnosticDetail: freeze
+        ? 'Snapshot guardado. En Android usa PackageManager real + sonda posterior; aquí puedes pulsar «Descongelar» o «Deshacer».'
+        : 'Aplicación reactivada. En Android se ejecuta pm enable / cmd package unsuspend con sonda posterior.',
+      apply: (s) => ({
+        ...s,
+        packages: s.packages.map((p) =>
+          p.packageName === targetPkg.packageName || p.id === targetPkg.id ? { ...p, frozen: freeze } : p,
+        ),
+        frozenAppRecords: freeze
+          ? [record, ...(s.frozenAppRecords ?? []).filter((r) => r.packageName !== targetPkg.packageName)]
+          : (s.frozenAppRecords ?? []).filter((r) => r.packageName !== targetPkg.packageName),
+      }),
+    });
+  };
+
+  const handleUnfreezeAll = async () => {
+    if (frozenList.length === 0) return;
+    await executePsevj({
+      action: `Descongelar todas las aplicaciones (${frozenList.length})`,
+      moduleId: 'atlas.debloat',
+      command: 'atlas apps unfreeze-all',
+      risk: 'Normal',
+      skipAllowlist: true,
+      reversible: false,
       probeStatus: 'APPLIED_NO_PROBE',
       apply: (s) => ({
         ...s,
-        packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, frozen: next } : p)),
+        packages: s.packages.map((p) => ({ ...p, frozen: false })),
+        frozenAppRecords: [],
       }),
     });
+    pushToast('Todas las aplicaciones congeladas se marcaron como reactivadas.', 'ok');
+  };
+
+  const handleRequestFreezeOrUnfreeze = (pkg: AuditedPackage) => {
+    if (pkg.frozen) {
+      void applyFreezeState(pkg, false);
+      return;
+    }
+    if (isProtectedFromFreeze(pkg)) {
+      pushToast(`«${pkg.label}» está protegida por seguridad y nunca se puede congelar.`, 'danger');
+      return;
+    }
+    setFreezeTarget(pkg);
   };
 
   const toggleDozeWhitelist = async (pkg: AuditedPackage) => {
@@ -171,7 +285,10 @@ export function AuditoriaView() {
   };
 
   const handleRestoreAppsFactory = async () => {
-    const anyChanged = state.packages.some((p) => p.frozen || p.bootContained) || state.apexConfig.firewallPackages.length > 0;
+    const anyChanged =
+      state.packages.some((p) => p.frozen || p.bootContained) ||
+      (state.frozenAppRecords?.length ?? 0) > 0 ||
+      state.apexConfig.firewallPackages.length > 0;
     if (!anyChanged) {
       pushToast('Todas las aplicaciones ya están en estado normal de fábrica.', 'info');
       return;
@@ -187,6 +304,7 @@ export function AuditoriaView() {
       apply: (s) => ({
         ...s,
         apexConfig: { ...s.apexConfig, firewallActive: false, firewallPackages: [] },
+        frozenAppRecords: [],
         packages: s.packages.map((p) => ({
           ...p,
           frozen: false,
@@ -268,14 +386,14 @@ export function AuditoriaView() {
           </h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
             {isBeginner
-              ? 'Revisa qué puede hacer cada app, controla su inicio automático, corta su internet o congélala de forma reversible.'
-              : 'Permisos, AppOps, BOOT_COMPLETED, cortafuegos por app, congelar (reversible), Doze/Standby y disparadores (120 s).'}
+              ? 'Revisa qué puede hacer cada app, controla su inicio automático o descongélala fácilmente en cualquier momento.'
+              : 'Permisos, AppOps, congelar/descongelar reversible con sonda, cortafuegos, Doze/Standby y disparadores.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'permisos', label: isBeginner ? 'Permisos por app' : 'Permisos y control' },
+            { id: 'permisos', label: isBeginner ? 'Permisos y congeladas' : 'Permisos y control' },
             { id: 'doze', label: isBeginner ? 'Ahorro en fondo' : 'Doze y wakelocks' },
             { id: 'disparadores', label: isBeginner ? 'Reglas automáticas' : 'Disparadores' },
           ] as const).map((t) => (
@@ -293,6 +411,71 @@ export function AuditoriaView() {
         </div>
       </div>
 
+      {/* Prominent always-reachable «Congeladas ahora» panel */}
+      <section className="ac-card-expressive p-5 border-[var(--ac-warn)]/40 space-y-3" aria-label="Aplicaciones congeladas ahora">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] flex items-center justify-center shrink-0">
+              <Snowflake className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-semibold">
+                Congeladas ahora ({frozenList.length})
+              </h2>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                {frozenList.length === 0
+                  ? 'No tienes ninguna aplicación congelada en este momento.'
+                  : 'El botón Descongelar siempre está visible, incluso si ocultas ajustes sensibles o cambias de permiso.'}
+              </p>
+            </div>
+          </div>
+
+          {frozenList.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUnfreezeAll}
+              className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
+            >
+              <Sun className="w-3.5 h-3.5" />
+              Descongelar todas ({frozenList.length})
+            </button>
+          )}
+        </div>
+
+        {frozenList.length > 0 && (
+          <div className="divide-y divide-[var(--ac-border)] rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]">
+            {frozenList.map((f) => (
+              <div key={f.packageName} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[var(--ac-ink)] truncate">{f.label}</p>
+                  <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                    {isBeginner ? `Estado: Congelada · Vía: ${f.bridgeUsed}` : `${f.packageName} · Vía: ${f.bridgeUsed}`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setManualGuideTarget({ label: f.label, packageName: f.packageName })}
+                    className="ac-btn-secondary px-2.5 py-1.5 text-xs font-medium min-h-[36px] inline-flex items-center gap-1 ac-focus"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    Guía manual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void applyFreezeState(f, false)}
+                    className="ac-btn-primary px-3.5 py-1.5 text-xs font-semibold min-h-[36px] inline-flex items-center gap-1.5 ac-focus"
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                    Descongelar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Sensitive settings visibility guard + Factory restore all apps */}
       <div className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-xs">
@@ -307,7 +490,7 @@ export function AuditoriaView() {
             </p>
             <p className="text-[var(--ac-ink-muted)]">
               {sensitiveHidden
-                ? 'Las opciones de riesgo y congelación avanzada están ocultas. Pide confirmación o PIN para mostrarlas.'
+                ? 'Congelar apps nuevas está oculto; las ya congeladas arriba conservan su botón Descongelar.'
                 : 'Protege opciones delicadas tras una confirmación o PIN opcional.'}
             </p>
           </div>
@@ -335,129 +518,153 @@ export function AuditoriaView() {
         <Info className="w-4 h-4 text-[var(--ac-accent)] shrink-0 mt-0.5" />
         <span>
           {isBeginner
-            ? 'Vista previa web: en la app Android revisamos las aplicaciones reales instaladas en tu teléfono y comprobamos cada cambio con sonda.'
-            : 'Vista previa web — en el APK nativo PackageManager, AppOpsManager y VpnService auditan y aplican estos controles en tus apps reales.'}
+            ? 'Vista previa web: en la app Android comprobamos con el sistema si la aplicación quedó congelada o reactivada y mostramos guía si el fabricante la bloquea.'
+            : 'Vista previa web — en el APK nativo PackageManager (getApplicationEnabledSetting) + sonda posterior validan pm enable / cmd package unsuspend.'}
         </span>
       </div>
 
       {tab === 'permisos' && (
-        <div className="ac-surface divide-y divide-[var(--ac-border)]">
-          {state.packages.map((p) => {
-            const risk = computePkgRisk(p);
-            const firewallBlocked = state.apexConfig.firewallPackages.includes(p.packageName);
-            const accessibilityAccess = p.permissions.some((x) => x.toLowerCase().includes('accesibilidad'));
-            return (
-              <div key={p.id} className="p-5 space-y-3">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <h2 className="font-display text-base font-semibold">{p.label}</h2>
-                      {!isBeginner && (
-                        <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
-                          {p.packageName}
-                        </span>
-                      )}
-                      {p.critical && (
-                        <span className="inline-flex items-center gap-1 text-xs text-[var(--ac-ok)] font-medium">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Protegida por seguridad
-                        </span>
-                      )}
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={appSearch}
+              onChange={(e) => setAppSearch(e.target.value)}
+              placeholder={isBeginner ? 'Buscar una aplicación por nombre…' : 'Buscar por nombre o paquete…'}
+              className="w-full pl-10 pr-3 py-2.5 text-xs rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] ac-focus"
+            />
+          </div>
+
+          <div className="ac-surface divide-y divide-[var(--ac-border)]">
+            {filteredPackages.map((p) => {
+              const risk = computePkgRisk(p);
+              const protectedApp = isProtectedFromFreeze(p);
+              const firewallBlocked = state.apexConfig.firewallPackages.includes(p.packageName);
+              const accessibilityAccess = p.permissions.some((x) => x.toLowerCase().includes('accesibilidad'));
+              return (
+                <div key={p.id} className="p-5 space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <h2 className="font-display text-base font-semibold">{p.label}</h2>
+                        {!isBeginner && (
+                          <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
+                            {p.packageName}
+                          </span>
+                        )}
+                        {protectedApp && (
+                          <span className="inline-flex items-center gap-1 text-xs text-[var(--ac-ok)] font-medium">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Protegida (no congelable)
+                          </span>
+                        )}
+                        {p.frozen && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]">
+                            Congelada
+                          </span>
+                        )}
+                        {firewallBlocked && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]">
+                            Sin internet
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--ac-ink-muted)]">
+                        {isBeginner
+                          ? `Accesibilidad: ${accessibilityAccess ? 'Usada' : 'No'} · Inicio automático: ${p.hasBootCompleted ? (p.bootContained ? 'Restringido' : 'Permitido') : 'No usa'} · Sensor: ${p.sensorsUsed.join(', ')}`
+                          : `Permisos: ${p.permissions.join(' · ')} | Sensores: ${p.sensorsUsed.join(', ')} · Rastreadores: ${p.trackersCount} · BOOT_COMPLETED: ${p.hasBootCompleted ? (p.bootContained ? 'Contenido' : 'Activo') : 'No'}`}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span
+                        className="font-mono-tabular text-xs font-semibold mr-1"
+                        style={{
+                          color: risk >= 60 ? 'var(--ac-danger)' : risk >= 30 ? 'var(--ac-warn)' : 'var(--ac-ok)',
+                        }}
+                      >
+                        Riesgo {risk}/100
+                      </span>
+
+                      {/* Descongelar ALWAYS visible when p.frozen, regardless of sensitiveHidden */}
                       {p.frozen && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]">
-                          Congelada
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void applyFreezeState(p, false)}
+                          className="ac-btn-primary px-3 py-2 text-xs font-semibold min-h-[36px] inline-flex items-center gap-1 ac-focus"
+                        >
+                          <Sun className="w-3.5 h-3.5" />
+                          Descongelar
+                        </button>
                       )}
-                      {firewallBlocked && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]">
-                          Sin internet
-                        </span>
+
+                      {!protectedApp && !sensitiveHidden && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => toggleBootContain(p)}
+                            className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border ac-focus ${
+                              p.bootContained
+                                ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                                : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                            }`}
+                          >
+                            {p.bootContained ? 'Inicio auto: Desactivado' : 'Inicio auto: Activo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleFirewallPkg(p)}
+                            className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border inline-flex items-center gap-1 ac-focus ${
+                              firewallBlocked
+                                ? 'border-[var(--ac-danger)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]'
+                                : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                            }`}
+                          >
+                            <WifiOff className="w-3.5 h-3.5" />
+                            {firewallBlocked ? 'Cortafuegos: Bloqueada' : 'Cortafuegos: Con red'}
+                          </button>
+                          {!p.frozen && (
+                            <button
+                              type="button"
+                              onClick={() => handleRequestFreezeOrUnfreeze(p)}
+                              className="px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] inline-flex items-center gap-1 ac-focus"
+                            >
+                              <Snowflake className="w-3.5 h-3.5" />
+                              Congelar app
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
-                    <p className="text-xs text-[var(--ac-ink-muted)]">
-                      {isBeginner
-                        ? `Accesibilidad: ${accessibilityAccess ? 'Usada' : 'No'} · Inicio automático: ${p.hasBootCompleted ? (p.bootContained ? 'Restringido' : 'Permitido') : 'No usa'} · Sensor: ${p.sensorsUsed.join(', ')}`
-                        : `Permisos: ${p.permissions.join(' · ')} | Sensores: ${p.sensorsUsed.join(', ')} · Rastreadores: ${p.trackersCount} · BOOT_COMPLETED: ${p.hasBootCompleted ? (p.bootContained ? 'Contenido' : 'Activo') : 'No'}`}
-                    </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <span
-                      className="font-mono-tabular text-xs font-semibold mr-1"
-                      style={{
-                        color: risk >= 60 ? 'var(--ac-danger)' : risk >= 30 ? 'var(--ac-warn)' : 'var(--ac-ok)',
-                      }}
-                    >
-                      Riesgo {risk}/100
-                    </span>
-
-                    {!p.critical && !sensitiveHidden && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => toggleBootContain(p)}
-                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border ac-focus ${
-                            p.bootContained
-                              ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
-                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
-                          }`}
-                        >
-                          {p.bootContained ? 'Inicio auto: Desactivado' : 'Inicio auto: Activo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleFirewallPkg(p)}
-                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border inline-flex items-center gap-1 ac-focus ${
-                            firewallBlocked
-                              ? 'border-[var(--ac-danger)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]'
-                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
-                          }`}
-                        >
-                          <WifiOff className="w-3.5 h-3.5" />
-                          {firewallBlocked ? 'Cortafuegos: Bloqueada' : 'Cortafuegos: Con red'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleFreeze(p)}
-                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border ac-focus ${
-                            p.frozen
-                              ? 'border-[var(--ac-warn)] bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]'
-                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
-                          }`}
-                        >
-                          {p.frozen ? 'Reactivar app' : 'Congelar app'}
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {!protectedApp && !sensitiveHidden && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] text-[var(--ac-ink-muted)]">Permisos por app:</span>
+                      {p.permissions.map((perm) => {
+                        const allowed = appPermOverrides[p.id]?.[perm] ?? true;
+                        return (
+                          <button
+                            key={perm}
+                            type="button"
+                            onClick={() => toggleAppPermission(p, perm)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ac-focus ${
+                              allowed
+                                ? 'border-[var(--ac-ok)]/50 bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
+                                : 'border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] line-through'
+                            }`}
+                          >
+                            {humanizeForBeginners(perm, isBeginner)}: {allowed ? 'Permitido' : 'Quitado'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-
-                {/* Per-app granular permission chips (quitar/poner reversible con sonda) */}
-                {!p.critical && !sensitiveHidden && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-[11px] text-[var(--ac-ink-muted)]">Permisos por app:</span>
-                    {p.permissions.map((perm) => {
-                      const allowed = appPermOverrides[p.id]?.[perm] ?? true;
-                      return (
-                        <button
-                          key={perm}
-                          type="button"
-                          onClick={() => toggleAppPermission(p, perm)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ac-focus ${
-                            allowed
-                              ? 'border-[var(--ac-ok)]/50 bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
-                              : 'border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] line-through'
-                          }`}
-                        >
-                          {humanizeForBeginners(perm, isBeginner)}: {allowed ? 'Permitido' : 'Quitado'}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -514,7 +721,19 @@ export function AuditoriaView() {
                     </button>
                   </td>
                   <td className="py-3 px-4 text-[var(--ac-ink-muted)]">
-                    {p.critical ? 'Protegida' : p.frozen ? 'Congelada' : 'Reversible'}
+                    {p.frozen ? (
+                      <button
+                        type="button"
+                        onClick={() => void applyFreezeState(p, false)}
+                        className="text-[var(--ac-accent)] font-semibold hover:underline"
+                      >
+                        Descongelar
+                      </button>
+                    ) : p.critical ? (
+                      'Protegida'
+                    ) : (
+                      'Reversible'
+                    )}
                   </td>
                 </tr>
               ))}
@@ -701,14 +920,66 @@ export function AuditoriaView() {
         </div>
       </div>
 
-      {/* Confirmation dialog with optional PIN input for hiding/revealing sensitive settings */}
+      {/* Confirmation before freezing any app */}
+      <ConfirmModal
+        open={Boolean(freezeTarget)}
+        title={freezeTarget ? `¿Congelar «${freezeTarget.label}»?` : 'Congelar app'}
+        description="La aplicación dejará de ejecutarse y desaparecerá de tu cajón hasta que pulses «Descongelar»."
+        warning="Siempre podrás reactivarla desde «Congeladas ahora» o desde el Diario con «Deshacer»."
+        confirmLabel="Sí, congelar app"
+        onClose={() => setFreezeTarget(null)}
+        onConfirm={() => {
+          const target = freezeTarget;
+          setFreezeTarget(null);
+          if (target) void applyFreezeState(target, true);
+        }}
+      />
+
+      {/* Manual Android Settings fallback guide when OEM/bridge blocks unfreezing */}
+      {manualGuideTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setManualGuideTarget(null)}
+        >
+          <div className="ac-surface w-full max-w-md p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-[var(--ac-warn)]" />
+                <h3 className="font-display text-base font-bold">Descongelar manualmente en Android</h3>
+              </div>
+              <button type="button" onClick={() => setManualGuideTarget(null)} aria-label="Cerrar guía" className="p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+              Si tu teléfono Honor/OEM quitó el permiso de Atlas Core, puedes reactivar{' '}
+              <strong className="text-[var(--ac-ink)]">{manualGuideTarget.label}</strong> al instante siguiendo estos pasos:
+            </p>
+            <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--ac-ink)] bg-[var(--ac-surface-2)] p-3.5 rounded-[12px]">
+              <li>Abre <strong>Ajustes</strong> del teléfono &rarr; <strong>Aplicaciones</strong>.</li>
+              <li>Toca el buscador o menú superior y activa «Mostrar procesos del sistema» si no aparece.</li>
+              <li>
+                Busca <strong>{manualGuideTarget.label}</strong>
+                {!isBeginner && ` (${manualGuideTarget.packageName})`}.
+              </li>
+              <li>Pulsa <strong>Activar</strong> (o «Habilitar»).</li>
+            </ol>
+            <button type="button" onClick={() => setManualGuideTarget(null)} className="ac-btn-primary w-full py-2.5 text-xs font-semibold">
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
       <ConfirmModal
         open={confirmSensitiveModal}
         title={sensitiveHidden ? 'Mostrar ajustes sensibles' : 'Ocultar ajustes sensibles'}
         description={
           sensitiveHidden
-            ? 'Vas a volver a mostrar los controles de congelación de apps y bloqueo avanzado.'
-            : 'Los controles de congelación de apps y bloqueo avanzado quedarán ocultos hasta que confirmes mostrarlos.'
+            ? 'Vas a volver a mostrar los controles para congelar apps y ajustar bloqueos avanzados.'
+            : 'Los controles para congelar nuevas apps quedarán ocultos, pero tus apps congeladas conservarán el botón Descongelar.'
         }
         warning="Confirmación requerida. Escribe un PIN opcional de 4 dígitos si deseas reforzar el bloqueo en esta sesión."
         confirmLabel={sensitiveHidden ? 'Confirmar y mostrar' : 'Confirmar y ocultar'}

@@ -1,12 +1,16 @@
 package com.atlascore.android.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,33 +34,51 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -111,17 +133,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.model.AiAutonomyLevel
+import com.atlascore.android.core.model.AiConversationThread
+import com.atlascore.android.core.model.AiProviderKind
 import com.atlascore.android.core.model.AnimationScale
 import com.atlascore.android.core.model.AtlasDefaults
+import com.atlascore.android.core.model.AuditedAppInfo
 import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.DiagnosticCheckResult
 import com.atlascore.android.core.model.DiagnosticCheckStatus
+import com.atlascore.android.core.model.FrozenAppRecord
 import com.atlascore.android.core.model.GameMode
+import com.atlascore.android.core.model.OnlineAiConfig
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.StorageProbeStatus
@@ -129,8 +159,10 @@ import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.model.V4ThemePalette
+import com.atlascore.android.core.security.AiApiKeyVaultHelper
 import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.system.AtlasRamCleanerGuard
+import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.BankModeAndDisplayManager
 import com.atlascore.android.core.system.DhizukuBridge
 import com.atlascore.android.core.system.DhizukuStateKind
@@ -139,8 +171,11 @@ import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.core.system.OemPermissionGuides
+import com.atlascore.android.core.system.PanelCheckStatus
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.RealPermissionState
+import com.atlascore.android.core.system.StorageAccessLevel
+import com.atlascore.android.core.system.StorageSafetyClass
 import com.atlascore.android.core.system.UpdateCheckResult
 import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.ui.components.AgentAutonomyCard
@@ -156,6 +191,7 @@ import com.atlascore.android.ui.components.FeatureCard
 import com.atlascore.android.ui.components.FloatingNavBar
 import com.atlascore.android.ui.components.FloatingNavItem
 import com.atlascore.android.ui.components.HealthScoreRing
+import com.atlascore.android.ui.components.LilithAuraAvatar
 import com.atlascore.android.ui.components.OemScannerCard
 import com.atlascore.android.ui.components.SessionBenchmarkCard
 import com.atlascore.android.ui.components.ThemeSelectorCard
@@ -208,21 +244,21 @@ private data class SearchableFeatureItem(
 )
 
 private val GLOBAL_SEARCH_CATALOG = listOf(
-    SearchableFeatureItem("Escalas de animación y fluidez", "Ajusta rapidez visual con restauración automática", RiskLevel.SEGURO, AtlasRoute(AtlasTab.OPTIMIZAR)),
-    SearchableFeatureItem("Todo listo autónomo", "Revisa batería, memoria y temperatura en un toque", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
-    SearchableFeatureItem("Perfiles de uso", "Elige fluidez, ahorro, lectura o privacidad", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
-    SearchableFeatureItem("Liberar memoria RAM", "Cierra apps en espera cuidando banca y mensajería", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
-    SearchableFeatureItem("Limpiar archivos y cachés", "Temporales, archivos grandes y repetidos en papelera", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
-    SearchableFeatureItem("Restos de apps quitadas", "Detecta residuos tras desinstalar apps", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 2)),
-    SearchableFeatureItem("Modo Banco seguro", "Pausa flotantes sin tocar pantalla ni letras", RiskLevel.SEGURO, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
-    SearchableFeatureItem("Resolución y letras independientes", "Cambia uno sin alterar el otro", RiskLevel.NORMAL, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
-    SearchableFeatureItem("Complementos comprobados", "Packs verificados antes de activar", RiskLevel.SEGURO, AtlasRoute(AtlasTab.MODULOS)),
-    SearchableFeatureItem("Juegos y modo partida", "Configura cada juego instalado", RiskLevel.NORMAL, AtlasRoute(AtlasTab.JUEGOS)),
-    SearchableFeatureItem("Benchmark real de equipo", "Mide cálculo, memoria y espacio libre", RiskLevel.SEGURO, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.RENDIMIENTO)),
-    SearchableFeatureItem("Lilith IA local", "Asistente privada en el teléfono", RiskLevel.SEGURO, AtlasRoute(AtlasTab.IA)),
-    SearchableFeatureItem("Permisos por app y congelar", "Control de segundo plano, batería y pausa", RiskLevel.NORMAL, AtlasRoute(AtlasTab.AUDITORIA)),
-    SearchableFeatureItem("Diario y deshacer cambios", "Historial completo para revertir", RiskLevel.SEGURO, AtlasRoute(AtlasTab.DIARIO)),
-    SearchableFeatureItem("Temas Claro/Oscuro y respaldos", "Apariencia, copias y créditos", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA))
+    SearchableFeatureItem("Comprobar todo el teléfono (12 puntos)", "Revisa memoria, batería, espacio, permisos, red y pantalla", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
+    SearchableFeatureItem("Test de rendimiento e historial", "Mide rapidez actual y compárala contra tus pruebas anteriores", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
+    SearchableFeatureItem("Lilith IA — Chat y clave API", "Conversaciones, Gemini/Groq/OpenAI, voz y lectura en voz alta", RiskLevel.SEGURO, AtlasRoute(AtlasTab.IA)),
+    SearchableFeatureItem("Congelar y descongelar aplicaciones", "Pausa apps secundarias y reactiva cualquier app pausada", RiskLevel.NORMAL, AtlasRoute(AtlasTab.AUDITORIA)),
+    SearchableFeatureItem("Limpiar espacio, cachés y papelera", "Escaneo real seguro en Honor/Android con papelera reversible", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
+    SearchableFeatureItem("Liberar memoria RAM", "Cierra apps en espera cuidando bancos y mensajería", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
+    SearchableFeatureItem("Restos de apps desinstaladas", "Detecta residuos tras desinstalar aplicaciones", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 2)),
+    SearchableFeatureItem("Catálogo de complementos (48 packs)", "Activa mejoras verificadas por categoría", RiskLevel.SEGURO, AtlasRoute(AtlasTab.MODULOS)),
+    SearchableFeatureItem("Permisos, Shizuku y Dhizuku", "Comprueba y solicita acceso del asistente en tu equipo", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA)),
+    SearchableFeatureItem("Juegos y modo partida", "Configura fluidez y perfil por cada juego instalado", RiskLevel.NORMAL, AtlasRoute(AtlasTab.JUEGOS)),
+    SearchableFeatureItem("Modo Banco seguro", "Pausa ventanas flotantes mientras usas apps bancarias", RiskLevel.SEGURO, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
+    SearchableFeatureItem("Resolución, brillo y fluidez de pantalla", "Ajusta pantalla, hercios y descanso visual sin alterar letras", RiskLevel.NORMAL, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+    SearchableFeatureItem("Escalas de animación y reglas", "Ajusta rapidez visual con restauración automática", RiskLevel.SEGURO, AtlasRoute(AtlasTab.OPTIMIZAR)),
+    SearchableFeatureItem("Diario y deshacer cambios", "Historial completo para revertir cualquier cambio", RiskLevel.SEGURO, AtlasRoute(AtlasTab.DIARIO)),
+    SearchableFeatureItem("Temas, copias de seguridad y modo Principiante", "Apariencia Expressive, respaldos cifrados y privacidad", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA))
 )
 
 private fun breadcrumbForRoute(route: AtlasRoute): String {
@@ -579,6 +615,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
 
     if (showSearch) {
         GlobalSearchDialog(
+            isBeginner = isBeginner,
             onDismiss = { showSearch = false },
             onSelectRoute = { route ->
                 navigateTo(route)
@@ -638,18 +675,19 @@ private fun AtlasBottomNavItem(
 
 @Composable
 private fun GlobalSearchDialog(
+    isBeginner: Boolean,
     onDismiss: () -> Unit,
     onSelectRoute: (AtlasRoute) -> Unit
 ) {
     val ac = LocalAtlasColors.current
     var query by remember { mutableStateOf("") }
-    var selectedRisk by remember { mutableStateOf<RiskLevel?>(null) }
-    val filtered = GLOBAL_SEARCH_CATALOG.filter { item ->
-        val matchesText = query.isBlank() ||
-            item.title.contains(query, ignoreCase = true) ||
-            item.description.contains(query, ignoreCase = true)
-        val matchesRisk = selectedRisk == null || item.risk == selectedRisk
-        matchesText && matchesRisk
+    val filtered = remember(query) {
+        GLOBAL_SEARCH_CATALOG.filter { item ->
+            query.isBlank() ||
+                item.title.contains(query, ignoreCase = true) ||
+                item.description.contains(query, ignoreCase = true) ||
+                item.targetRoute.tab.label.contains(query, ignoreCase = true)
+        }
     }
 
     AlertDialog(
@@ -663,52 +701,46 @@ private fun GlobalSearchDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Ej. limpiar, pantalla, banco, memoria…") },
+                    label = { Text("Ej. congelar, limpiar, clave, pantalla, juegos…") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedRisk == null,
-                        onClick = { selectedRisk = null },
-                        label = { Text("Todos") },
-                        colors = atlasChipColors()
+                if (filtered.isEmpty()) {
+                    Text(
+                        "No hay funciones que coincidan con «$query».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
                     )
-                    listOf(RiskLevel.SEGURO, RiskLevel.NORMAL, RiskLevel.AVANZADO, RiskLevel.RIESGO).forEach { r ->
-                        FilterChip(
-                            selected = selectedRisk == r,
-                            onClick = { selectedRisk = r },
-                            label = { Text(r.label) },
-                            colors = atlasChipColors()
-                        )
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier.height(230.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filtered) { item ->
-                        Surface(
-                            onClick = { onSelectRoute(item.targetRoute) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = ac.surface2,
-                            border = BorderStroke(1.dp, ac.border)
-                        ) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.height(260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filtered) { item ->
+                            Surface(
+                                onClick = { onSelectRoute(item.targetRoute) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.border)
                             ) {
-                                Text(item.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                                Text(
-                                    "${item.targetRoute.tab.label} · ${item.risk.label} · ${item.description}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ac.inkMuted
-                                )
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        AntiJargon.humanizeForBeginners(item.title, isBeginner),
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ac.ink
+                                    )
+                                    Text(
+                                        "${item.targetRoute.tab.label} · ${AntiJargon.humanizeForBeginners(item.description, isBeginner)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ac.inkMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -747,9 +779,24 @@ private fun InicioScreen(
     val checkProgress by vm.panelCheckProgress.collectAsState()
     val lastRealBench by vm.lastRealBenchmark.collectAsState()
     val benchRunning by vm.realBenchmarkRunning.collectAsState()
+    val benchComparison by vm.benchmarkComparison.collectAsState()
+    val voiceState by vm.voiceState.collectAsState()
     val context = LocalContext.current
     var revealDns by remember { mutableStateOf(false) }
     var showAdbGuide by remember { mutableStateOf(false) }
+    var showCode12Modal by remember { mutableStateOf(false) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            vm.startVoiceListening { transcript ->
+                onNavigateRoute(AtlasRoute(AtlasTab.IA))
+                vm.submitAiMessage(transcript)
+            }
+        } else {
+            showCode12Modal = true
+        }
+    }
 
     val report = remember(snap) { AtlasDefaults.calculateHealthReport(snap) }
     val dnsDisplay = if (revealDns) snap.privateDnsHost else DiagnosticSanitizer.maskPrivateDnsHost(snap.privateDnsHost)
@@ -798,122 +845,165 @@ private fun InicioScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Spacer(Modifier.height(2.dp)) }
-
-        // 1. Hero Lilith IA (Canvas avatar propio, cero imágenes externas)
+        // 1. Hero Lilith IA (Avatar geométrico vectorial cian-menta, botones claros y estados de voz reales)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
                 color = ac.surface,
-                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.35f))
+                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.38f))
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(Color(0x2800E5FF), Color(0x00101722)),
-                                center = Offset(120f, 100f),
-                                radius = 480f
+                                center = Offset(140f, 110f),
+                                radius = 560f
                             )
                         )
                         .padding(18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF0B1C28)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-                            drawCircle(
-                                brush = Brush.linearGradient(listOf(Color(0xFF00E5FF), Color(0xFF34D399))),
-                                radius = w * 0.36f,
-                                center = Offset(w * 0.5f, h * 0.5f),
-                                style = Stroke(width = 3f)
+                        LilithAuraAvatar(
+                            sizeDp = 76.dp,
+                            isListening = voiceState.isListening,
+                            isSpeaking = voiceState.isSpeaking
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Lilith IA · Atlas Core v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ac.accent,
+                                fontWeight = FontWeight.SemiBold
                             )
-                            val headPath = Path().apply {
-                                moveTo(w * 0.5f, h * 0.24f)
-                                cubicTo(w * 0.34f, h * 0.24f, w * 0.28f, h * 0.35f, w * 0.28f, h * 0.48f)
-                                cubicTo(w * 0.28f, h * 0.61f, w * 0.36f, h * 0.70f, w * 0.5f, h * 0.70f)
-                                cubicTo(w * 0.64f, h * 0.70f, w * 0.72f, h * 0.61f, w * 0.72f, h * 0.48f)
-                                cubicTo(w * 0.72f, h * 0.35f, w * 0.66f, h * 0.24f, w * 0.5f, h * 0.24f)
-                            }
-                            drawPath(headPath, color = Color(0xFF081620))
-                            drawPath(headPath, brush = Brush.linearGradient(listOf(Color(0xFF00E5FF), Color(0xFF34D399))), style = Stroke(width = 2.5f))
-                            drawLine(Color(0xFF00E5FF), Offset(w * 0.38f, h * 0.48f), Offset(w * 0.44f, h * 0.46f), strokeWidth = 3.5f, cap = StrokeCap.Round)
-                            drawLine(Color(0xFF34D399), Offset(w * 0.56f, h * 0.46f), Offset(w * 0.62f, h * 0.48f), strokeWidth = 3.5f, cap = StrokeCap.Round)
-                            drawArc(
-                                color = Color(0xFF34D399),
-                                startAngle = 15f,
-                                sweepAngle = 150f,
-                                useCenter = false,
-                                topLeft = Offset(w * 0.41f, h * 0.53f),
-                                size = Size(w * 0.18f, h * 0.10f),
-                                style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                            Text(
+                                text = "Hola, soy Lilith. Tu equipo está cuidado.",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ac.ink
+                            )
+                            Text(
+                                text = if (isBeginner) {
+                                    "Reviso memoria, temperatura, espacio y batería en palabras claras."
+                                } else {
+                                    "Asistente local y multi-proveedor con Keystore cifrado y verificación honesta."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ac.inkMuted
                             )
                         }
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Lilith IA · Atlas Core v${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ac.accent,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Hola, soy Lilith. Tu equipo está listo.",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ac.ink
-                        )
-                        Text(
-                            text = if (isBeginner) {
-                                "Cuido tu batería, temperatura y fluidez en lenguaje claro."
-                            } else {
-                                "Asistente local privada con verificación honesta."
+                        Button(
+                            onClick = {
+                                if (voiceState.isListening) {
+                                    vm.stopVoiceListening()
+                                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    vm.startVoiceListening { transcript ->
+                                        onNavigate(AtlasTab.IA)
+                                        vm.submitAiMessage(transcript)
+                                    }
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ac.inkMuted
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 4.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (voiceState.isListening) ac.danger else ac.accent,
+                                contentColor = if (voiceState.isListening) Color.White else ac.accentInk
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1.2f)
                         ) {
-                            OutlinedButton(
-                                onClick = { onNavigate(AtlasTab.IA) },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text("Hablar", fontSize = 12.sp, color = ac.ink, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { onNavigate(AtlasTab.IA) },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.Mic, contentDescription = "Voz Código 12", tint = ac.accent, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Código 12", fontSize = 12.sp, color = ac.accent, maxLines = 1)
-                            }
+                            Icon(
+                                if (voiceState.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (voiceState.isListening) "Detener voz" else "Hablar con Lilith",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigate(AtlasTab.IA) },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, ac.borderStrong),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(0.9f)
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = ac.ink, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Escribir", fontSize = 12.sp, color = ac.ink, maxLines = 1)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { showCode12Modal = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.45f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ac.accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (isBeginner) "Código 12 · Revisión rápida por voz o 1 toque" else "Código 12 · Protocolo de chequeo inmediato",
+                                fontSize = 12.sp,
+                                color = ac.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (voiceState.isListening || voiceState.statusText != null || voiceState.errorText != null) {
+                        val hasErr = voiceState.errorText != null
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (hasErr) ac.dangerSoft else ac.accentSoft,
+                            border = BorderStroke(1.dp, if (hasErr) ac.danger.copy(alpha = 0.4f) else ac.accent.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = voiceState.errorText ?: voiceState.statusText ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasErr) ac.danger else ac.accent,
+                                modifier = Modifier.padding(10.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 2. Tarjeta Todo listo con CPU / RAM / Batería + Botón degradado cian→menta
+        // 2. Tarjeta Todo listo / Comprobar todo completo (12 elementos con acción)
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -966,7 +1056,7 @@ private fun InicioScreen(
                         .height(50.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(cyanMintBrush)
-                        .clickable { vm.runTodoListo() },
+                        .clickable(enabled = !checkRunning) { vm.runTodoListo() },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -975,7 +1065,7 @@ private fun InicioScreen(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF041A21), modifier = Modifier.size(18.dp))
                         Text(
-                            if (checkRunning) "Comprobando…" else "Comprobar todo",
+                            if (checkRunning) "Comprobando…" else "Comprobar todo (12 puntos)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = Color(0xFF041A21)
@@ -989,33 +1079,54 @@ private fun InicioScreen(
                         color = ac.accent,
                         trackColor = ac.surface2
                     )
-                    Text("Revisando $done/$total…", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    val stepHint = checkItems.lastOrNull()?.label?.let { "Comprobando $it ($done/$total)…" } ?: "Revisando $done/$total…"
+                    Text(stepHint, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                 }
                 state.lastTodoListoMessage?.let {
                     Text(
                         AntiJargon.humanizeForBeginners(it, isBeginner),
                         style = MaterialTheme.typography.bodySmall,
-                        color = ac.accent
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (checkItems.any { c -> c.status == PanelCheckStatus.FAILED }) ac.warn else ac.accent
                     )
                 }
                 if (checkItems.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         checkItems.forEach { chk ->
+                            val statusColor = when (chk.status) {
+                                PanelCheckStatus.VERIFIED_WITH_PROBE, PanelCheckStatus.APPLIED -> ac.ok
+                                PanelCheckStatus.APPLIED_NO_PROBE -> ac.warn
+                                PanelCheckStatus.FAILED -> ac.danger
+                                PanelCheckStatus.UNAVAILABLE -> ac.inkMuted
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = ac.surface2,
                                 border = BorderStroke(1.dp, ac.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("${chk.label}: ${chk.valueText}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                                         Text(
+                                            "${chk.label}: ${chk.valueText}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ac.ink,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AtlasPillLabel(
                                             text = if (isBeginner) chk.status.beginnerLabel else chk.status.advancedLabel,
+                                            color = statusColor,
+                                            bgColor = ac.surface
+                                        )
+                                    }
+                                    if (chk.checkedWhat.isNotBlank()) {
+                                        Text(
+                                            text = "Qué se comprobó: ${AntiJargon.humanizeForBeginners(chk.checkedWhat, isBeginner)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ac.accent
                                         )
@@ -1025,6 +1136,32 @@ private fun InicioScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ac.inkMuted
                                     )
+                                    if (!isBeginner && chk.techDetail.isNotBlank()) {
+                                        Text(chk.techDetail, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                    }
+                                    chk.fixActionLabel?.let { fixLabel ->
+                                        OutlinedButton(
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            onClick = {
+                                                when (chk.fixRouteKey) {
+                                                    "TAB_LIMPIAR_RAM" -> onNavigateRoute(AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0))
+                                                    "TAB_LIMPIAR_STORAGE" -> onNavigateRoute(AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1))
+                                                    "PROFILE_AHORRO" -> vm.applyProfile("ahorro")
+                                                    "TOGGLE_THERMAL_GUARD" -> vm.toggleThermalPause()
+                                                    "ROUTE_AUDITORIA" -> onNavigateRoute(AtlasRoute(AtlasTab.AUDITORIA))
+                                                    "ROUTE_SISTEMA" -> onNavigateRoute(AtlasRoute(AtlasTab.SISTEMA))
+                                                    "ROUTE_RED" -> onNavigateRoute(AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.AVANZADO))
+                                                    "ROUTE_PANTALLA" -> onNavigateRoute(AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA))
+                                                    "ROUTE_MODULOS" -> onNavigateRoute(AtlasRoute(AtlasTab.MODULOS))
+                                                    "ROUTE_DIARIO" -> onNavigateRoute(AtlasRoute(AtlasTab.DIARIO))
+                                                    "RUN_BENCHMARK" -> vm.runRealDeviceBenchmark()
+                                                }
+                                            }
+                                        ) {
+                                            Text(fixLabel, fontSize = 11.sp, color = ac.accent)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1423,7 +1560,7 @@ private fun InicioScreen(
             }
         }
 
-        // 5b. Benchmark real y repetible
+        // 5b. Test de rendimiento real con historial (actual vs anterior vs óptimo) y recomendaciones
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1432,18 +1569,96 @@ private fun InicioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Benchmark real", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                        Text("Mediciones reales sin puntuaciones inventadas.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text("Test de rendimiento", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text(
+                            "Compara tu medición actual contra tu historial (${state.realBenchmarkHistory.size} guardadas) y valores esperados.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted
+                        )
                     }
                     Button(
                         onClick = { vm.runRealDeviceBenchmark() },
                         enabled = !benchRunning && !state.heavyTasksPausedByThermal,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
                     ) {
-                        Text(if (benchRunning) "Midiendo…" else "Medir ahora")
+                        Text(
+                            when {
+                                benchRunning -> "Midiendo…"
+                                benchComparison != null -> "Repetir test"
+                                else -> "Probar ahora"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
-                lastRealBench?.let { b ->
+                if (state.heavyTasksPausedByThermal) {
+                    Text(
+                        "Pausado por protección térmica (${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C). Espera a que baje para medir con seguridad.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.warn
+                    )
+                }
+                benchComparison?.let { cmp ->
+                    Text(cmp.summaryText, style = MaterialTheme.typography.bodySmall, color = ac.accent, fontWeight = FontWeight.Medium)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cmp.metrics.forEach { m ->
+                            val deltaColor = when (m.improved) {
+                                true -> ac.ok
+                                false -> ac.warn
+                                null -> ac.accent
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(m.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                        Text(m.deltaLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = deltaColor)
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Actual: ${m.currentText}", style = MaterialTheme.typography.labelSmall, color = ac.ink, modifier = Modifier.weight(1f))
+                                        Text("Anterior: ${m.previousText}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
+                                    }
+                                    Text("Esperado / óptimo: ${m.optimalRangeText}", style = MaterialTheme.typography.labelSmall, color = ac.accent)
+                                }
+                            }
+                        }
+                    }
+                    if (cmp.recommendations.isNotEmpty()) {
+                        HorizontalDivider(color = ac.border)
+                        Text("Qué y cómo mejorar", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        cmp.recommendations.forEach { rec ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(rec.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                    Text(rec.detail, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                }
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    onClick = {
+                                        when (rec.routeKey) {
+                                            "TAB_LIMPIAR_STORAGE" -> onNavigateRoute(AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1))
+                                            "TAB_LIMPIAR_RAM" -> onNavigateRoute(AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0))
+                                            "PROFILE_AHORRO" -> vm.applyProfile("ahorro")
+                                            "ROUTE_PANTALLA" -> onNavigateRoute(AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA))
+                                            "ROUTE_INICIO_PERFILES" -> vm.applyProfile("equilibrado")
+                                        }
+                                    }
+                                ) { Text(rec.actionLabel, fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                            }
+                        }
+                    }
+                } ?: lastRealBench?.let { b ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), color = ac.surface2) {
                             Column(Modifier.padding(10.dp)) {
@@ -1689,12 +1904,62 @@ private fun InicioScreen(
         // Créditos John / Lilith
         item {
             Text(
-                text = "Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v${BuildConfig.VERSION_NAME}",
+                text = "Créditos: John (Arquitecto) · Lilith (IA) · Atlas Core v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
                 color = ac.inkMuted,
                 modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
             )
         }
+    }
+
+    if (showCode12Modal) {
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { showCode12Modal = false },
+            title = { Text("¿Qué es Código 12?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Código 12 es el comando rápido de Lilith para revisar en un paso los 12 puntos clave de tu teléfono (memoria, batería, temperatura, espacio libre, permisos, red y pantalla).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ink
+                    )
+                    Text(
+                        "• Puedes activarlo tocando el botón de revisión rápida o hablando con Lilith («Código 12»).\n" +
+                            "• Si falta permiso de micrófono o voz, también puedes escribirle en cualquier momento sin perder ninguna función.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        showCode12Modal = false
+                        vm.runTodoListo()
+                    }
+                ) { Text("Ejecutar revisión ahora") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        showCode12Modal = false
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            vm.startVoiceListening { transcript ->
+                                onNavigate(AtlasTab.IA)
+                                vm.submitAiMessage(transcript)
+                            }
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }) { Text("Usar micrófono", color = ac.accent) }
+                    TextButton(onClick = { showCode12Modal = false }) { Text("Cerrar", color = ac.inkMuted) }
+                }
+            }
+        )
     }
 }
 
@@ -1858,6 +2123,12 @@ private fun LimpiarScreen(
     val cleanerDupes by vm.cleanerDuplicates.collectAsState()
     val cleanerLeftovers by vm.cleanerLeftovers.collectAsState()
     val trashCount by vm.trashFilesCount.collectAsState()
+    val trashBatches by vm.trashBatches.collectAsState()
+    val storageOverview by vm.storageOverview.collectAsState()
+    val cleanerScanning by vm.cleanerScanning.collectAsState()
+    val scanProgress by vm.cleanerScanProgress.collectAsState()
+    val scanWarnings by vm.cleanerWarnings.collectAsState()
+    val scanError by vm.cleanerScanError.collectAsState()
     val ramSummary by vm.ramCleanSummary.collectAsState()
 
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
@@ -1868,19 +2139,49 @@ private fun LimpiarScreen(
     var confirmMaximaDialog by remember { mutableStateOf(false) }
     var confirmMaximaCheck by remember { mutableStateOf(false) }
 
+    var searchQuery by remember { mutableStateOf("") }
+    var safetyFilter by remember { mutableStateOf<StorageSafetyClass?>(null) }
+    var sortMode by remember { mutableIntStateOf(0) } // 0=Tamaño, 1=Nombre, 2=Fecha
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     var confirmTrashMoveDialog by remember { mutableStateOf(false) }
     var confirmEmptyTrashDialog by remember { mutableStateOf(false) }
     var confirmEmptyTrashCheck by remember { mutableStateOf(false) }
     var pendingLeftoverPaths by remember { mutableStateOf<List<String>?>(null) }
 
-    val candidates = remember(cleanerItems) { cleanerItems.filter { it.category == "cache" || it.category == "temp" } }
-    val largeFiles = remember(cleanerItems) { cleanerItems.filter { it.sizeBytes >= 10L * 1024L * 1024L } }
+    val safTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let { vm.registerSafTreeUri(it) }
+    }
+
+    val safeCleanItems = remember(cleanerItems) { cleanerItems.filter { it.safetyClass == StorageSafetyClass.SAFE_CLEAN } }
+    val selectedCleanerItems = remember(cleanerItems, selectedIds) {
+        val chosen = cleanerItems.filter { it.id in selectedIds && it.safetyClass != StorageSafetyClass.PERSONAL_PROTECTED }
+        chosen.ifEmpty { safeCleanItems }
+    }
+    val filteredCleanerItems = remember(cleanerItems, searchQuery, safetyFilter, sortMode) {
+        val q = searchQuery.trim()
+        val list = cleanerItems.filter { item ->
+            val safetyOk = safetyFilter == null || item.safetyClass == safetyFilter
+            val textOk = q.isEmpty() ||
+                item.name.contains(q, ignoreCase = true) ||
+                item.sourceLabel.contains(q, ignoreCase = true) ||
+                (!isBeginner && item.redactedPath.contains(q, ignoreCase = true))
+            safetyOk && textOk
+        }
+        when (sortMode) {
+            1 -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
+            2 -> list.sortedByDescending { it.lastModifiedMs }
+            else -> list.sortedByDescending { it.sizeBytes }
+        }
+    }
 
     LazyColumn(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1891,7 +2192,7 @@ private fun LimpiarScreen(
                 color = ac.ink
             )
             Text(
-                "Todo muestra qué se revisará y pide tu confirmación. Nada se elimina sin aviso.",
+                "Todo muestra qué se encontró, su nivel de seguridad y pide confirmación. Tus fotos, documentos, bancos y chats nunca se marcan para limpieza automática.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )
@@ -2003,6 +2304,7 @@ private fun LimpiarScreen(
             }
         } else if (activeTab == 1) {
             item {
+                val ov = storageOverview
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2010,61 +2312,211 @@ private fun LimpiarScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (isBeginner) "Archivos y cachés seguros" else "Scoped Storage + Duplicados SHA-256",
+                            if (isBeginner) "Espacio real del teléfono" else "Storage real Honor / Scoped Storage",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = ac.ink,
                             modifier = Modifier.weight(1f)
                         )
+                        ov?.let {
+                            val badgeColor = when (it.accessLevel) {
+                                StorageAccessLevel.FULL_ACCESS -> ac.ok
+                                StorageAccessLevel.PARTIAL_MEDIA_AND_SAF -> ac.warn
+                                StorageAccessLevel.APP_ONLY -> ac.inkMuted
+                            }
+                            AtlasPillLabel(
+                                text = if (isBeginner) it.accessLevel.beginnerLabel else it.accessLevel.advancedLabel,
+                                color = badgeColor,
+                                bgColor = ac.surface2
+                            )
+                        }
+                    }
+                    ov?.let {
+                        Text(
+                            "Libre: ${AtlasStorageCleaner.formatBytes(it.freeBytes)} de ${AtlasStorageCleaner.formatBytes(it.totalBytes)} · Volúmenes: ${it.externalVolumesCount}" +
+                                (it.appCacheBytes?.let { c -> " · Caché propia: ${AtlasStorageCleaner.formatBytes(c)}" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.ink
+                        )
+                        it.androidDataBlockedReason?.let { reason ->
+                            Text(
+                                AntiJargon.humanizeForBeginners(reason, isBeginner),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { safTreeLauncher.launch(null) }
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp), tint = ac.accent)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Elegir carpeta", fontSize = 11.sp, color = ac.accent, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.openAllFilesAccess() }
+                        ) { Text("Permiso archivos", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                    }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { vm.openSystemStorage() }
+                    ) { Text("Abrir Almacenamiento del sistema", fontSize = 12.sp, color = ac.ink) }
+                }
+            }
+
+            item {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (isBeginner) "Archivos revisados" else "Escáner real Honor / Android",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.ink
+                        )
                         AtlasPillLabel(
-                            text = if (cleanerItems.isEmpty()) "Sin revisar" else "${cleanerItems.size} ítem(s)",
+                            text = if (cleanerItems.isEmpty()) "Sin revisar" else "${cleanerItems.size} reales",
                             color = ac.accent,
                             bgColor = ac.accentSoft
                         )
                     }
-                    Text(
-                        "Primero analizamos temporales, archivos grandes (≥10 MB) y copias repetidas. Al limpiar se mueven a la papelera reversible.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ac.inkMuted
-                    )
-                    if (cleanerItems.isNotEmpty()) {
-                        Text(
-                            "Temporales/caché: ${candidates.size} · Grandes: ${largeFiles.size} · Grupos repetidos: ${cleanerDupes.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ac.ink
-                        )
+                    if (cleanerScanning) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.surface2)
+                        scanProgress?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ac.accent) }
+                    }
+                    scanError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = ac.danger)
+                    }
+                    scanWarnings.forEach { warn ->
+                        Text("• ${AntiJargon.humanizeForBeginners(warn, isBeginner)}", style = MaterialTheme.typography.labelSmall, color = ac.warn)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (cleanerScanning) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { vm.cancelHonorStorageScan() },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Cancelar escaneo", color = ac.danger) }
+                        } else {
+                            Button(
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                                onClick = { vm.scanHonorStorageAsync() },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Escanear espacio") }
+                        }
                         OutlinedButton(
+                            enabled = safeCleanItems.isNotEmpty() && !cleanerScanning,
                             shape = RoundedCornerShape(10.dp),
-                            onClick = { vm.scanCleanerDirectories() },
+                            onClick = { selectedIds = safeCleanItems.map { it.id }.toSet() },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Revisar ahora", color = ac.ink, maxLines = 1) }
+                        ) { Text("Elegir seguros (${safeCleanItems.size})", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
+                    }
+                    if (cleanerItems.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Buscar por nombre o carpeta") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(selected = safetyFilter == null, onClick = { safetyFilter = null }, label = { Text("Todos") }, colors = atlasChipColors())
+                            StorageSafetyClass.entries.forEach { cls ->
+                                FilterChip(
+                                    selected = safetyFilter == cls,
+                                    onClick = { safetyFilter = cls },
+                                    label = { Text(if (isBeginner) cls.beginnerLabel else cls.advancedLabel) },
+                                    colors = atlasChipColors()
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(0 to "Mayor tamaño", 1 to "Nombre", 2 to "Fecha").forEach { (idx, label) ->
+                                FilterChip(
+                                    selected = sortMode == idx,
+                                    onClick = { sortMode = idx },
+                                    label = { Text(label, maxLines = 1) },
+                                    colors = atlasChipColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                         Button(
-                            enabled = candidates.isNotEmpty(),
+                            enabled = selectedCleanerItems.isNotEmpty(),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                             onClick = { confirmTrashMoveDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Papelera (${candidates.size})", maxLines = 1) }
-                    }
-                    HorizontalDivider(color = ac.border)
-                    Text(
-                        "Papelera reversible actual: $trashCount archivo(s).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ac.ink
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            enabled = trashCount > 0,
-                            shape = RoundedCornerShape(10.dp),
-                            onClick = { vm.restoreLastTrashBatch() },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp), tint = ac.ok)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restaurar lote", color = ac.ok, fontSize = 11.sp, maxLines = 1)
+                            val totalSel = selectedCleanerItems.sumOf { it.sizeBytes }
+                            Text("Mover a Papelera (${selectedCleanerItems.size} · ${AtlasStorageCleaner.formatBytes(totalSel)})")
                         }
+                    }
+                }
+            }
+
+            items(filteredCleanerItems.take(60), key = { it.id }) { item ->
+                val isProtected = item.safetyClass == StorageSafetyClass.PERSONAL_PROTECTED
+                val isChecked = item.id in selectedIds
+                val badgeColor = when (item.safetyClass) {
+                    StorageSafetyClass.SAFE_CLEAN -> ac.ok
+                    StorageSafetyClass.MANUAL_REVIEW -> ac.warn
+                    StorageSafetyClass.PERSONAL_PROTECTED -> ac.danger
+                }
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = isChecked && !isProtected,
+                            enabled = !isProtected,
+                            onCheckedChange = { checked ->
+                                selectedIds = if (checked) selectedIds + item.id else selectedIds - item.id
+                            }
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(item.name, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${AtlasStorageCleaner.formatBytes(item.sizeBytes)} · ${item.sourceLabel}" +
+                                    if (!isBeginner) " · ${item.redactedPath}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        AtlasPillLabel(
+                            text = if (isBeginner) item.safetyClass.beginnerLabel else item.safetyClass.name,
+                            color = badgeColor,
+                            bgColor = ac.surface2
+                        )
+                    }
+                }
+            }
+
+            item {
+                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Papelera reversible ($trashCount archivos)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                         OutlinedButton(
                             enabled = trashCount > 0,
                             shape = RoundedCornerShape(10.dp),
@@ -2072,23 +2524,72 @@ private fun LimpiarScreen(
                             onClick = {
                                 confirmEmptyTrashCheck = false
                                 confirmEmptyTrashDialog = true
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         ) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(15.dp), tint = if (trashCount > 0) ac.danger else ac.inkMuted)
                             Spacer(Modifier.width(4.dp))
-                            Text("Vaciar", color = if (trashCount > 0) ac.danger else ac.inkMuted, fontSize = 11.sp, maxLines = 1)
+                            Text("Vaciar", color = if (trashCount > 0) ac.danger else ac.inkMuted, fontSize = 11.sp)
+                        }
+                    }
+                    if (trashBatches.isEmpty()) {
+                        Text(
+                            "Lo que limpies se guarda aquí primero para que puedas restaurarlo si te arrepientes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted
+                        )
+                    } else {
+                        trashBatches.take(6).forEach { batch ->
+                            HorizontalDivider(color = ac.border)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Lote (${batch.entries.size} · ${AtlasStorageCleaner.formatBytes(batch.totalBytes)})",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ac.ink,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(batch.createdAtIso.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                }
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(10.dp),
+                                    onClick = { vm.restoreTrashBatch(batch.batchId) }
+                                ) { Text("Restaurar lote", color = ac.ok, fontSize = 11.sp) }
+                            }
+                            batch.entries.take(4).forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "• ${entry.fileName} (${AtlasStorageCleaner.formatBytes(entry.sizeBytes)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.inkMuted,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TextButton(onClick = { vm.restoreSingleTrashItem(batch.batchId, entry.id) }) {
+                                        Text("Restaurar", fontSize = 11.sp, color = ac.accent)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
+
             if (cleanerDupes.isNotEmpty()) {
                 item {
                     AtlasCard(modifier = Modifier.fillMaxWidth()) {
                         Text("Archivos repetidos (${cleanerDupes.size} grupos)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
                         cleanerDupes.take(5).forEach { grp ->
                             Text(
-                                "• ${grp.files.firstOrNull()?.name ?: "Grupo"} × ${grp.files.size} (${grp.reclaimableBytes / 1024L} KB recuperables)",
+                                "• ${grp.files.firstOrNull()?.name ?: "Grupo"} × ${grp.files.size} (${AtlasStorageCleaner.formatBytes(grp.reclaimableBytes)} recuperables)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ac.inkMuted
                             )
@@ -2108,22 +2609,23 @@ private fun LimpiarScreen(
                         AtlasPillLabel("${cleanerLeftovers.size} detectados", color = ac.accent, bgColor = ac.accentSoft)
                     }
                     Text(
-                        "Busca registros residuales de aplicaciones que ya desinstalaste y permite moverlos a la papelera reversible.",
+                        "Busca registros residuales de aplicaciones que ya desinstalaste (respetando límites de Android/Honor) y muévelos a la papelera reversible.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
                     Button(
-                        onClick = { vm.scanCleanerDirectories() },
+                        enabled = !cleanerScanning,
+                        onClick = { vm.scanHonorStorageAsync() },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Buscar restos de apps") }
+                    ) { Text(if (cleanerScanning) "Escaneando…" else "Buscar restos de apps") }
                 }
             }
             if (cleanerLeftovers.isEmpty()) {
                 item {
                     AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("No se encontraron restos huérfanos en este análisis.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text("No se encontraron restos huérfanos en las rutas accesibles de este análisis.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
                 }
             } else {
@@ -2132,7 +2634,11 @@ private fun LimpiarScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.name, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                                Text("${item.sizeBytes / 1024L} KB", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                Text(
+                                    "${AtlasStorageCleaner.formatBytes(item.sizeBytes)} · ${item.sourceLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted
+                                )
                             }
                             OutlinedButton(
                                 shape = RoundedCornerShape(10.dp),
@@ -2179,17 +2685,21 @@ private fun LimpiarScreen(
     }
 
     if (confirmTrashMoveDialog) {
+        val totalSelBytes = selectedCleanerItems.sumOf { it.sizeBytes }
         AlertDialog(
             containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
             onDismissRequest = { confirmTrashMoveDialog = false },
-            title = { Text("Confirmar limpieza") },
-            text = { Text("Se moverán ${candidates.size} archivo(s) temporal(es) a la papelera reversible (puedes restaurar el lote después).") },
+            title = { Text("Confirmar movimiento a papelera") },
+            text = {
+                Text("Se moverán ${selectedCleanerItems.size} archivo(s) (${AtlasStorageCleaner.formatBytes(totalSelBytes)}) a la papelera reversible. Podrás restaurarlos cuando quieras.")
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                     onClick = {
                         confirmTrashMoveDialog = false
-                        vm.cleanSelectedFilesToTrash(candidates.map { it.path }, confirmed = true)
+                        vm.moveCleanerItemsToTrash(selectedCleanerItems, confirmed = true)
+                        selectedIds = emptySet()
                     }
                 ) { Text("Mover a papelera") }
             },
@@ -2287,7 +2797,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "games_benchmarks") {
@@ -2730,7 +3240,7 @@ private fun HerramientasScreen(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -3473,64 +3983,503 @@ private fun HerramientasScreen(
 @Composable
 private fun IaScreen(vm: AtlasViewModel, onNavigateRoute: (AtlasRoute) -> Unit) {
     val ac = LocalAtlasColors.current
+    val context = LocalContext.current
     val state by vm.persistedState.collectAsState()
     val insight by vm.aiInsight.collectAsState()
-    var input by remember { mutableStateOf("") }
+    val voiceState by vm.voiceState.collectAsState()
+    val aiSending by vm.aiSending.collectAsState()
+    val aiStreamingText by vm.aiStreamingText.collectAsState()
+    val pendingSendPrompt by vm.pendingSendPrompt.collectAsState()
+    val lastTestResult by vm.lastTestConnectionResult.collectAsState()
+    val configuredProviders by vm.aiConfiguredProviders.collectAsState()
 
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
+    val threads = state.aiConversations
+    val activeThread = remember(threads, state.activeAiConversationId) {
+        threads.firstOrNull { it.id == state.activeAiConversationId } ?: threads.firstOrNull()
+    }
+    val activeProvider = state.onlineAiConfig.providerKind
+    val hasRemoteKey = activeProvider in configuredProviders
+
+    var input by remember { mutableStateOf("") }
+    var attachmentName by remember { mutableStateOf<String?>(null) }
+    var attachmentText by remember { mutableStateOf<String?>(null) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showNewConvDialog by remember { mutableStateOf(false) }
+    var newConvTitle by remember { mutableStateOf("") }
+    var renamingThread by remember { mutableStateOf<AiConversationThread?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deletingThread by remember { mutableStateOf<AiConversationThread?>(null) }
+    var copiedMessageId by remember { mutableStateOf<String?>(null) }
+
+    val attachLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { r ->
+                    val content = r.readText().take(12000)
+                    val displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "archivo.txt" } ?: "archivo.txt"
+                    attachmentName = displayName
+                    attachmentText = content
+                }
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            vm.startVoiceListening { transcript ->
+                input = if (input.isBlank()) transcript else "$input $transcript"
+            }
+        }
+    }
 
     LazyColumn(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                "Centro Lilith",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = ac.ink
-            )
-            Text(
-                "Desde aquí accedes a complementos, tu teléfono, diario de cambios y permisos.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ac.inkMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                AtlasCard(modifier = Modifier.weight(1f), onClick = { onNavigateRoute(AtlasRoute(AtlasTab.MODULOS)) }) {
-                    Text("Complementos", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text("Packs comprobados", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+            AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        LilithAuraAvatar(
+                            sizeDp = 50.dp,
+                            isListening = voiceState.isListening,
+                            isSpeaking = voiceState.isSpeaking
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Lilith IA",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ac.ink
+                            )
+                            Text(
+                                if (hasRemoteKey) {
+                                    "Conectada: ${activeProvider.displayName} · ${state.onlineAiConfig.modelName}"
+                                } else {
+                                    if (isBeginner) "Modo local del teléfono (sin clave personal)"
+                                    else "Modo local sin API key · Configura proveedor si deseas IA remota"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasRemoteKey) ac.ok else ac.accent
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = {
+                            vm.clearTestConnectionResult()
+                            showSettingsDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Ajustes de Lilith", tint = ac.accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ajustes", color = ac.accent, fontSize = 12.sp, maxLines = 1)
+                    }
                 }
-                AtlasCard(modifier = Modifier.weight(1f), onClick = { onNavigateRoute(AtlasRoute(AtlasTab.SISTEMA)) }) {
-                    Text("Mi teléfono", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text("Temas, copias y guía", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                if (voiceState.isListening || voiceState.isSpeaking || !voiceState.errorText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (!voiceState.errorText.isNullOrBlank()) ac.dangerSoft else ac.accentSoft,
+                        border = BorderStroke(1.dp, if (!voiceState.errorText.isNullOrBlank()) ac.danger.copy(alpha = 0.4f) else ac.accent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                voiceState.errorText ?: voiceState.statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (!voiceState.errorText.isNullOrBlank()) ac.danger else ac.ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                vm.stopVoiceListening()
+                                vm.stopSpeaking()
+                            }) { Text("Detener", color = ac.accent, fontSize = 12.sp) }
+                        }
+                    }
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                AtlasCard(modifier = Modifier.weight(1f), onClick = { onNavigateRoute(AtlasRoute(AtlasTab.DIARIO)) }) {
-                    Text("Diario", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text("Deshacer cambios", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { onNavigateRoute(AtlasRoute(AtlasTab.MODULOS)) }
+                    ) { Text("Complementos", color = ac.ink, fontSize = 12.sp, maxLines = 1) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { onNavigateRoute(AtlasRoute(AtlasTab.SISTEMA)) }
+                    ) { Text("Mi teléfono", color = ac.ink, fontSize = 12.sp, maxLines = 1) }
                 }
-                AtlasCard(modifier = Modifier.weight(1f), onClick = { onNavigateRoute(AtlasRoute(AtlasTab.AUDITORIA)) }) {
-                    Text("Comprobaciones", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text("Permisos por app", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { onNavigateRoute(AtlasRoute(AtlasTab.DIARIO)) }
+                    ) { Text("Diario", color = ac.ink, fontSize = 12.sp, maxLines = 1) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { onNavigateRoute(AtlasRoute(AtlasTab.AUDITORIA)) }
+                    ) { Text("Permisos por app", color = ac.ink, fontSize = 12.sp, maxLines = 1) }
                 }
             }
         }
+
+        // Conversaciones persistentes
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Conversaciones", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { newConvTitle = ""; showNewConvDialog = true }) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = ac.accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Nueva", color = ac.accent, fontSize = 12.sp)
+                        }
+                        if (activeThread != null) {
+                            IconButton(
+                                onClick = {
+                                    renamingThread = activeThread
+                                    renameInput = activeThread.title
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Renombrar conversación", tint = ac.inkMuted, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { deletingThread = activeThread },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Borrar conversación", tint = ac.danger, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+                if (threads.isEmpty()) {
+                    Text("Tu próxima pregunta creará automáticamente tu primera conversación.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                } else {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        threads.forEach { thread ->
+                            FilterChip(
+                                selected = thread.id == activeThread?.id,
+                                onClick = { vm.selectAiConversation(thread.id) },
+                                label = { Text("${thread.title} (${thread.messages.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                colors = atlasChipColors()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Chat interactivo principal
+        item {
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                val messages = activeThread?.messages ?: state.aiChatHistory
+                if (messages.isEmpty() && !aiSending) {
+                    Text(
+                        if (hasRemoteKey) {
+                            "Pregunta lo que necesites a ${activeProvider.displayName}. Antes de enviar a la nube verás confirmación y resumen de privacidad."
+                        } else {
+                            "Sin clave conectada, Lilith responde de forma local sobre el estado real de tu teléfono sin inventar respuestas de internet. Para usar Gemini, Groq u OpenAI, toca «Ajustes» arriba."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "¿Cómo está mi teléfono hoy?",
+                            "Revisa batería y temperatura",
+                            "Recomiéndame un perfil",
+                            "¿Qué puedo limpiar sin riesgo?"
+                        ).forEach { promptSuggestion ->
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { input = promptSuggestion },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(promptSuggestion, fontSize = 11.sp, color = ac.accent, maxLines = 1)
+                            }
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        messages.forEach { msg ->
+                            val isUser = msg.role == "user"
+                            val hasError = !msg.errorMessage.isNullOrBlank()
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = when {
+                                    hasError -> ac.dangerSoft
+                                    isUser -> ac.accentSoft
+                                    else -> ac.surface2
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        hasError -> ac.danger.copy(alpha = 0.45f)
+                                        isUser -> ac.accent.copy(alpha = 0.35f)
+                                        else -> ac.border
+                                    }
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (!isUser) {
+                                                LilithAuraAvatar(sizeDp = 22.dp, isListening = false, isSpeaking = false)
+                                            }
+                                            Text(
+                                                if (isUser) "Tú" else "Lilith",
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isUser) ac.accent else ac.ink
+                                            )
+                                        }
+                                        val originLabel = msg.providerLabel?.let { p ->
+                                            val m = msg.modelLabel?.let { " · $it" }.orEmpty()
+                                            "$p$m"
+                                        }
+                                        if (!originLabel.isNullOrBlank()) {
+                                            Text(
+                                                AntiJargon.humanizeForBeginners(originLabel, isBeginner),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ac.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (!msg.attachmentName.isNullOrBlank()) {
+                                        AtlasPillLabel("Adjunto: ${msg.attachmentName}", color = ac.accent, bgColor = ac.accentSoft)
+                                    }
+                                    val bodyText = if (msg.providerLabel == "Modo local del teléfono") {
+                                        AntiJargon.humanizeForBeginners(msg.text, isBeginner)
+                                    } else {
+                                        msg.text
+                                    }
+                                    Text(
+                                        bodyText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (hasError) ac.danger else ac.ink
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText("Lilith IA", msg.text))
+                                                    copiedMessageId = msg.id
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = ac.inkMuted, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (copiedMessageId == msg.id) "Copiado" else "Copiar", fontSize = 11.sp, color = ac.inkMuted)
+                                        }
+                                        if (!isUser && !hasError) {
+                                            TextButton(
+                                                onClick = {
+                                                    if (voiceState.isSpeaking) vm.stopSpeaking() else vm.speakLilithText(msg.text)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(
+                                                    if (voiceState.isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                                    contentDescription = null,
+                                                    tint = ac.accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(if (voiceState.isSpeaking) "Silenciar" else "Escuchar", fontSize = 11.sp, color = ac.accent)
+                                            }
+                                        }
+                                        if (hasError) {
+                                            TextButton(
+                                                onClick = { vm.retryAiMessage(msg.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ac.warn, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Reintentar", fontSize = 11.sp, color = ac.warn)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (aiSending) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.45f))
+                            ) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Lilith está respondiendo…", style = MaterialTheme.typography.labelMedium, color = ac.accent, fontWeight = FontWeight.SemiBold)
+                                        OutlinedButton(
+                                            shape = RoundedCornerShape(8.dp),
+                                            onClick = { vm.stopAiGeneration() },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Stop, contentDescription = null, tint = ac.danger, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Detener", color = ac.danger, fontSize = 11.sp)
+                                        }
+                                    }
+                                    if (!aiStreamingText.isNullOrBlank()) {
+                                        Text(aiStreamingText ?: "", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                                    } else {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.border)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (attachmentName != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ac.accentSoft,
+                        border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Adjunto listo: $attachmentName", style = MaterialTheme.typography.labelSmall, color = ac.ink, modifier = Modifier.weight(1f))
+                            IconButton(
+                                onClick = { attachmentName = null; attachmentText = null },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar adjunto", tint = ac.inkMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text(if (hasRemoteKey) "Escribe tu pregunta a Lilith" else "Escribe a Lilith (modo local)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5
+                )
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(onClick = { attachLauncher.launch(arrayOf("text/plain", "text/*")) }) {
+                            Icon(Icons.Rounded.AttachFile, contentDescription = "Adjuntar texto o registro", tint = ac.inkMuted)
+                        }
+                        IconButton(
+                            enabled = voiceState.sttAvailable,
+                            onClick = {
+                                if (voiceState.isListening) {
+                                    vm.stopVoiceListening()
+                                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    vm.startVoiceListening { transcript ->
+                                        input = if (input.isBlank()) transcript else "$input $transcript"
+                                    }
+                                } else {
+                                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                if (voiceState.isListening) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                contentDescription = if (voiceState.isListening) "Detener micrófono" else "Dictar por voz",
+                                tint = if (voiceState.isListening) ac.danger else if (voiceState.sttAvailable) ac.accent else ac.inkMuted
+                            )
+                        }
+                    }
+                    Button(
+                        enabled = (input.isNotBlank() || !attachmentText.isNullOrBlank()) && !aiSending,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        onClick = {
+                            vm.submitAiMessage(
+                                text = input,
+                                attachmentName = attachmentName,
+                                attachmentContent = attachmentText
+                            )
+                            input = ""
+                            attachmentName = null
+                            attachmentText = null
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Enviar")
+                    }
+                }
+            }
+        }
+
         item {
             AgentAutonomyCard(
                 mode = state.aiAutonomyMode,
                 onSelectMode = { mode -> vm.setAgentAutonomyMode(mode) }
             )
         }
+
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    if (isBeginner) "Lilith IA local (sin claves ni internet)" else "IA neuronal local (sin API key)",
+                    if (isBeginner) "Evaluación local de tu teléfono" else "Motor neuronal local en dispositivo",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ac.ink
@@ -3551,16 +4500,13 @@ private fun IaScreen(vm: AtlasViewModel, onNavigateRoute: (AtlasRoute) -> Unit) 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(true) }) { Text("Esto ayudó", color = ac.ink) }
                     OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.recordAiHelpfulVote(false) }) { Text("No ayudó", color = ac.ink) }
-                    TextButton(onClick = { vm.resetAiWeights() }) { Text("Restaurar aprendizaje", color = ac.inkMuted) }
-                }
-                if (!isBeginner) {
-                    Text("Pesos locales: ${state.aiWeights.samplesSeen} muestras · +${state.aiWeights.helpfulVotes} / -${state.aiWeights.unhelpfulVotes}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.inkMuted)
+                    TextButton(onClick = { vm.resetAiWeights() }) { Text("Restaurar", color = ac.inkMuted) }
                 }
             }
         }
 
         item {
-            Text("Nivel de ayuda", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+            Text("Nivel de ayuda automática", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3577,43 +4523,9 @@ private fun IaScreen(vm: AtlasViewModel, onNavigateRoute: (AtlasRoute) -> Unit) 
             Text(state.aiAutonomy.description, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
         }
 
-        item {
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Chat local con Lilith", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                if (state.aiChatHistory.isEmpty()) {
-                    Text("Prueba escribir: «optimiza», «perfil jugar», «ahorro batería», «temperatura» o «ayuda».", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                } else {
-                    state.aiChatHistory.takeLast(8).forEach { msg ->
-                        Text(
-                            "${if (msg.role == "user") "Tú" else "Lilith"}: ${AntiJargon.humanizeForBeginners(msg.text, isBeginner)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (msg.role == "user") ac.ink else ac.accent
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text("Escribe a Lilith") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    Button(
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
-                        onClick = {
-                            vm.sendAiChat(input)
-                            input = ""
-                        }
-                    ) { Text("Enviar") }
-                }
-            }
-        }
-
         if (!isBeginner) {
             item {
-                Text("Runtimes locales opcionales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                Text("Motores locales opcionales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
             }
             items(AtlasDefaults.optionalAiRuntimes) { rt ->
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
@@ -3622,19 +4534,287 @@ private fun IaScreen(vm: AtlasViewModel, onNavigateRoute: (AtlasRoute) -> Unit) 
                     Text(rt.sha256, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                 }
             }
-            item {
-                AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("IA online opcional (3 pasos)", fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text("1. Elegir proveedor: Gemini / Groq / OpenAI / compatible.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("2. Guardar clave cifrada en Android Keystore (nunca en texto plano ni enviada sin confirmar).", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("3. Confirmación explícita antes de cada envío, sin datos personales.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text("Actual: ${state.onlineAiConfig.provider} · Confirmar siempre: ${if (state.onlineAiConfig.confirmBeforeEverySend) "Sí" else "No"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = ac.accent)
-                }
-                Spacer(Modifier.height(20.dp))
-            }
-        } else {
-            item { Spacer(Modifier.height(20.dp)) }
         }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
+
+    // Diálogo de ajustes de proveedor y clave segura (Keystore AES-256-GCM)
+    if (showSettingsDialog) {
+        var selectedProvider by remember(showSettingsDialog) { mutableStateOf(state.onlineAiConfig.providerKind) }
+        var modelInput by remember(showSettingsDialog) { mutableStateOf(state.onlineAiConfig.modelName) }
+        var baseUrlInput by remember(showSettingsDialog) { mutableStateOf(state.onlineAiConfig.customBaseUrl) }
+        var keyDraft by remember(showSettingsDialog) { mutableStateOf("") }
+        var showKeyPlain by remember(showSettingsDialog) { mutableStateOf(false) }
+        var confirmEverySend by remember(showSettingsDialog) { mutableStateOf(state.onlineAiConfig.confirmBeforeEverySend) }
+        var includeDeviceSummary by remember(showSettingsDialog) { mutableStateOf(state.onlineAiConfig.sendDeviceSummary) }
+        val providerHasKey = selectedProvider in configuredProviders
+
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { showSettingsDialog = false },
+            title = { Text("Ajustes de Lilith IA") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isBeginner) "Tu clave personal se guarda cifrada dentro de tu teléfono. Nunca se copia en respaldos ni registros."
+                        else "Almacén AES-256-GCM aislado en Android Keystore (excluido de respaldos JSON y diagnóstico).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Text("Proveedor", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AiProviderKind.entries.forEach { p ->
+                            FilterChip(
+                                selected = selectedProvider == p,
+                                onClick = {
+                                    selectedProvider = p
+                                    modelInput = p.defaultModel
+                                    baseUrlInput = p.defaultBaseUrl
+                                    vm.clearTestConnectionResult()
+                                },
+                                label = { Text(p.displayName) },
+                                colors = atlasChipColors()
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        label = { Text("Modelo") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    if (selectedProvider != AiProviderKind.GEMINI) {
+                        OutlinedTextField(
+                            value = baseUrlInput,
+                            onValueChange = { baseUrlInput = it },
+                            label = { Text("URL base del servidor") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    OutlinedTextField(
+                        value = keyDraft,
+                        onValueChange = { keyDraft = it },
+                        label = { Text(if (providerHasKey) "Nueva clave (ya hay una guardada)" else "Tu clave personal (${selectedProvider.displayName})") },
+                        visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showKeyPlain = !showKeyPlain }) {
+                                Icon(
+                                    if (showKeyPlain) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKeyPlain) "Ocultar clave" else "Mostrar clave",
+                                    tint = ac.inkMuted
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            enabled = keyDraft.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                            onClick = {
+                                vm.saveAiApiKey(selectedProvider, keyDraft)
+                                keyDraft = ""
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Guardar clave", fontSize = 12.sp, maxLines = 1) }
+                        if (providerHasKey) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { vm.deleteAiApiKey(selectedProvider) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Borrar clave", color = ac.danger, fontSize = 12.sp, maxLines = 1) }
+                        }
+                    }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = {
+                            vm.testAiConnection(
+                                provider = selectedProvider,
+                                candidateKey = keyDraft.takeIf { it.isNotBlank() },
+                                modelName = modelInput.trim().ifBlank { selectedProvider.defaultModel },
+                                customBaseUrl = baseUrlInput.trim().ifBlank { selectedProvider.defaultBaseUrl }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Probar conexión real", color = ac.accent) }
+
+                    lastTestResult?.let { (ok, msg) ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = if (ok) ac.ok else ac.danger)
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Confirmar antes de cada envío", style = MaterialTheme.typography.bodySmall, color = ac.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = confirmEverySend, colors = atlasSwitchColors(), onCheckedChange = { confirmEverySend = it })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Incluir resumen del teléfono", style = MaterialTheme.typography.bodySmall, color = ac.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = includeDeviceSummary, colors = atlasSwitchColors(), onCheckedChange = { includeDeviceSummary = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.updateOnlineAiConfig(
+                            state.onlineAiConfig.copy(
+                                provider = selectedProvider.displayName,
+                                providerKind = selectedProvider,
+                                modelName = modelInput.trim().ifBlank { selectedProvider.defaultModel },
+                                customBaseUrl = baseUrlInput.trim().ifBlank { selectedProvider.defaultBaseUrl },
+                                confirmBeforeEverySend = confirmEverySend,
+                                doNotAskSendAgain = !confirmEverySend,
+                                sendDeviceSummary = includeDeviceSummary
+                            )
+                        )
+                        showSettingsDialog = false
+                    }
+                ) { Text("Guardar ajustes") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSettingsDialog = false }) { Text("Cerrar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    // Confirmación explícita antes de enviar a proveedor remoto
+    pendingSendPrompt?.let { (promptText, attachPreview) ->
+        var dontAskAgain by remember(promptText) { mutableStateOf(false) }
+        var includeSummary by remember(promptText) { mutableStateOf(state.onlineAiConfig.sendDeviceSummary) }
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { vm.dismissPendingAiSend() },
+            title = { Text("Confirmar envío a ${activeProvider.displayName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Se enviará tu mensaje al modelo ${state.onlineAiConfig.modelName}. Nunca enviamos archivos personales sin tu permiso ni claves guardadas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ink
+                    )
+                    if (!attachPreview.isNullOrBlank()) {
+                        Text("Adjunto incluido: $attachPreview", style = MaterialTheme.typography.labelSmall, color = ac.accent)
+                    }
+                    Surface(shape = RoundedCornerShape(8.dp), color = ac.surface2, border = BorderStroke(1.dp, ac.border)) {
+                        Text(
+                            promptText.take(220),
+                            modifier = Modifier.padding(8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.inkMuted,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = includeSummary, onCheckedChange = { includeSummary = it })
+                        Text("Adjuntar resumen del estado del teléfono (batería, memoria, temperatura)", style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = dontAskAgain, onCheckedChange = { dontAskAgain = it })
+                        Text("No volver a preguntar en futuros envíos", style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = { vm.confirmPendingAiSend(dontAskAgain, includeSummary) }
+                ) { Text("Enviar ahora") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissPendingAiSend() }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    if (showNewConvDialog) {
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            onDismissRequest = { showNewConvDialog = false },
+            title = { Text("Nueva conversación") },
+            text = {
+                OutlinedTextField(
+                    value = newConvTitle,
+                    onValueChange = { newConvTitle = it },
+                    label = { Text("Nombre (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.createAiConversation(newConvTitle)
+                        showNewConvDialog = false
+                    }
+                ) { Text("Crear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewConvDialog = false }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    renamingThread?.let { t ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            onDismissRequest = { renamingThread = null },
+            title = { Text("Renombrar conversación") },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Nuevo nombre") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.renameAiConversation(t.id, renameInput)
+                        renamingThread = null
+                    }
+                ) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingThread = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    deletingThread?.let { t ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            onDismissRequest = { deletingThread = null },
+            title = { Text("Borrar conversación") },
+            text = { Text("Se borrarán los mensajes de «${t.title}». Esta acción no se puede deshacer.", color = ac.inkMuted) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
+                    onClick = {
+                        vm.deleteAiConversation(t.id)
+                        deletingThread = null
+                    }
+                ) { Text("Sí, borrar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingThread = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
     }
 }
 
@@ -3672,6 +4852,7 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
@@ -3730,6 +4911,7 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(state.blacklist, key = { it.id }) { entry ->
@@ -3796,10 +4978,22 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
     val apps by vm.auditedApps.collectAsState()
     val snap by vm.snapshot.collectAsState()
     val dozeWl by vm.dozeWhitelist.collectAsState()
+    val busyPkg by vm.appFreezeActionBusy.collectAsState()
+    val freezeGuidance by vm.appFreezeGuidance.collectAsState()
+
     var filter by remember { mutableStateOf("") }
-    var visibleCount by remember { mutableIntStateOf(18) }
+    var visibleCount by remember { mutableIntStateOf(20) }
+    var pendingFreezeApp by remember { mutableStateOf<AuditedAppInfo?>(null) }
+
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
     val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
+
+    val frozenLive = remember(apps) { apps.filter { it.isFrozen || it.isSuspended } }
+    val frozenTrackedOnly = remember(frozenLive, state.frozenAppRecords) {
+        val livePkgs = frozenLive.map { it.packageName }.toSet()
+        state.frozenAppRecords.filter { it.packageName !in livePkgs }
+    }
+
     val filtered = remember(apps, filter, isBeginner) {
         apps.filter {
             filter.isBlank() || it.label.contains(filter, ignoreCase = true) || (!isBeginner && it.packageName.contains(filter, ignoreCase = true))
@@ -3811,7 +5005,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "audit_header") {
@@ -3821,7 +5015,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (isBeginner) "Permisos por aplicación" else "Apps y permisos reales",
+                    if (isBeginner) "Apps y permisos" else "Apps y permisos reales",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = ac.ink,
@@ -3838,34 +5032,154 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
             }
             Text(
                 if (isBeginner) {
-                    "Mostrando ${pageItems.size} de ${filtered.size} apps. Puedes limitar el fondo, ajustar ahorro en reposo o pausar apps secundarias sin dañar el teléfono."
+                    "Mostrando ${pageItems.size} de ${filtered.size} apps. Si congelas una aplicación secundaria, siempre aparecerá arriba con el botón «Descongelar»."
                 } else {
-                    "Mostrando ${pageItems.size} de ${filtered.size} apps. Standby = limitar uso en reposo; AppOps = fondo; Doze+ = excepción batería; Congelar = pausar app."
+                    "Mostrando ${pageItems.size} de ${filtered.size} apps. Sonda real PackageManager + lista persistente frozenAppRecords para descongelar siempre."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )
             OutlinedTextField(
                 value = filter,
-                onValueChange = { filter = it; visibleCount = 18 },
-                label = { Text(if (isBeginner) "Filtrar aplicación" else "Filtrar app o paquete") },
+                onValueChange = { filter = it; visibleCount = 20 },
+                label = { Text(if (isBeginner) "Buscar aplicación" else "Filtrar app o paquete") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
         }
+
+        if (frozenLive.isNotEmpty() || frozenTrackedOnly.isNotEmpty()) {
+            item(key = "frozen_highlight") {
+                AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = ac.warn, modifier = Modifier.size(18.dp))
+                            Text(
+                                "Congeladas ahora (${frozenLive.size + frozenTrackedOnly.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink
+                            )
+                        }
+                        Button(
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ac.ok, contentColor = Color.Black),
+                            onClick = { vm.restoreAllTrackedFrozenApps() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Descongelar todas", fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                    Text(
+                        if (isBeginner) "Estas aplicaciones están pausadas. Toca «Descongelar» en cualquiera para volver a usarla."
+                        else "Detectadas vía PackageManager / registro persistente. Disponibles incluso si se perdió el puente.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    frozenLive.forEach { app ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.warn.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                    Text(
+                                        when {
+                                            app.isFrozen && app.isSuspended -> "Congelada y suspendida"
+                                            app.isSuspended -> "Suspendida"
+                                            else -> "Congelada"
+                                        } + if (!isBeginner && app.freezeBridge.isNotBlank()) " · ${app.freezeBridge}" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.warn
+                                    )
+                                }
+                                Button(
+                                    enabled = busyPkg != app.packageName,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                                    onClick = { vm.freezeOrUnfreezeApp(app.packageName, freeze = false, confirmed = true) }
+                                ) {
+                                    Text(if (busyPkg == app.packageName) "Activando…" else "Descongelar", fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    frozenTrackedOnly.forEach { rec: FrozenAppRecord ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.warn.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(rec.label, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                    Text(
+                                        if (isBeginner) "Registrada como congelada" else "Registro local (${rec.bridge}) · ${rec.packageName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.warn
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        enabled = busyPkg != rec.packageName,
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                                        onClick = { vm.freezeOrUnfreezeApp(rec.packageName, freeze = false, confirmed = true) }
+                                    ) {
+                                        Text(if (busyPkg == rec.packageName) "Activando…" else "Descongelar", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        shape = RoundedCornerShape(8.dp),
+                                        onClick = { vm.openAppSystemSettings(rec.packageName) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Ajustes", fontSize = 11.sp, color = ac.ink) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         items(pageItems, key = { it.packageName }) { app ->
             val canAct = canWrite && !app.criticalExcluded
             val isWhitelisted = app.packageName in dozeWl
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+            val isCurrentlyFrozen = app.isFrozen || app.isSuspended
+            AtlasCard(modifier = Modifier.fillMaxWidth(), highlighted = isCurrentlyFrozen) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(app.label, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
-                    if (app.isLikelyGame) AtlasPillLabel("Juego", color = ac.accent, bgColor = ac.accentSoft)
-                    if (isWhitelisted) AtlasPillLabel(if (isBeginner) "Batería libre" else "Doze+", color = ac.warn, bgColor = ac.warnSoft)
-                    if (app.criticalExcluded) AtlasPillLabel("Protegida", color = ac.ok, bgColor = ac.okSoft)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isCurrentlyFrozen) {
+                            AtlasPillLabel(
+                                if (app.isFrozen) "Congelada" else "Suspendida",
+                                color = ac.warn,
+                                bgColor = ac.warnSoft
+                            )
+                        }
+                        if (app.isLikelyGame) AtlasPillLabel("Juego", color = ac.accent, bgColor = ac.accentSoft)
+                        if (isWhitelisted) AtlasPillLabel(if (isBeginner) "Batería libre" else "Doze+", color = ac.warn, bgColor = ac.warnSoft)
+                        if (app.criticalExcluded) AtlasPillLabel("Protegida", color = ac.ok, bgColor = ac.okSoft)
+                    }
                 }
                 if (!isBeginner) {
                     Text(app.packageName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
@@ -3873,15 +5187,36 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                 Text(
                     if (isBeginner) {
                         "Permisos sensibles: ${app.requestedDangerousCount} · Inicio automático: ${if (app.hasBootCompleted) "Sí" else "No"}" +
-                            if (app.criticalExcluded) " · Protegida por seguridad" else ""
+                            if (app.criticalExcluded) " · ${app.criticalReason.ifBlank { "Protegida por seguridad" }}" else ""
                     } else {
                         "Permisos sensibles: ${app.requestedDangerousCount} · BOOT_COMPLETED: ${if (app.hasBootCompleted) "Sí" else "No"}" +
-                            if (app.criticalExcluded) " · Excluida por seguridad" else ""
+                            (if (app.criticalExcluded) " · Protegida (${app.criticalReason.ifBlank { "crítica" }})" else "") +
+                            (if (isCurrentlyFrozen && app.freezeBridge.isNotBlank()) " · Vía: ${app.freezeBridge}" else "")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
-                if (!app.criticalExcluded) {
+
+                // SIEMPRE mostrar botón visible de Descongelar cuando esté congelada/suspendida
+                if (isCurrentlyFrozen) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            enabled = busyPkg != app.packageName,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ac.ok, contentColor = Color.Black),
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.freezeOrUnfreezeApp(app.packageName, freeze = false, confirmed = true) }
+                        ) {
+                            Text(if (busyPkg == app.packageName) "Descongelando…" else "Descongelar", fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(8.dp),
+                            onClick = { vm.openAppSystemSettings(app.packageName) }
+                        ) {
+                            Text("Ajustes app", fontSize = 11.sp, color = ac.ink, maxLines = 1)
+                        }
+                    }
+                } else if (!app.criticalExcluded) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             enabled = canAct,
@@ -3916,12 +5251,12 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
                             )
                         }
                         OutlinedButton(
-                            enabled = canAct,
+                            enabled = canAct && busyPkg != app.packageName,
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
-                            onClick = { vm.toggleAppFrozen(app.packageName, freeze = true) }
-                        ) { Text(if (isBeginner) "Pausar" else "Congelar", fontSize = 10.sp, color = ac.danger, maxLines = 1) }
+                            onClick = { pendingFreezeApp = app }
+                        ) { Text("Congelar", fontSize = 10.sp, color = ac.danger, maxLines = 1) }
                     }
                 }
             }
@@ -3929,7 +5264,7 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
         if (filtered.size > pageItems.size) {
             item(key = "audit_load_more") {
                 OutlinedButton(
-                    onClick = { visibleCount += 18 },
+                    onClick = { visibleCount += 20 },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -3938,6 +5273,62 @@ private fun AuditoriaScreen(vm: AtlasViewModel) {
             }
         }
         item(key = "audit_spacer") { Spacer(Modifier.height(20.dp)) }
+    }
+
+    pendingFreezeApp?.let { target ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingFreezeApp = null },
+            title = { Text("Congelar «${target.label}»") },
+            text = {
+                Text(
+                    "Se guardará copia del estado actual y la app quedará pausada hasta que pulses «Descongelar» aquí o en el Diario. No afecta a tus datos ni archivos.",
+                    color = ac.ink
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.warn, contentColor = Color.Black),
+                    onClick = {
+                        vm.freezeOrUnfreezeApp(target.packageName, freeze = true, confirmed = true)
+                        pendingFreezeApp = null
+                    }
+                ) { Text("Sí, congelar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFreezeApp = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    freezeGuidance?.let { (pkg, guideText) ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { vm.dismissAppFreezeGuidance() },
+            title = { Text("Cómo descongelar manualmente") },
+            text = {
+                Text(
+                    "$guideText\n\nRuta: Ajustes > Aplicaciones > la app > Activar.",
+                    color = ac.ink
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                    onClick = {
+                        vm.openAppSystemSettings(pkg)
+                        vm.dismissAppFreezeGuidance()
+                    }
+                ) { Text("Abrir Ajustes de la app") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissAppFreezeGuidance() }) { Text("Cerrar", color = ac.inkMuted) }
+            }
+        )
     }
 }
 
@@ -3959,7 +5350,7 @@ private fun DiarioScreen(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -4245,9 +5636,6 @@ private fun SistemaScreen(vm: AtlasViewModel) {
     val updateResult by vm.updateCheckResult.collectAsState()
     val checkingUpdates by vm.checkingUpdates.collectAsState()
     val context = LocalContext.current
-    val uiPrefs = remember(context) { context.getSharedPreferences("atlas_ui_prefs", Context.MODE_PRIVATE) }
-    var parityExpanded by remember { mutableStateOf(uiPrefs.getBoolean("parity_expanded", false)) }
-    val allParity = remember { vm.allParityRows() }
     var themeName by remember { mutableStateOf("") }
     var showFullResetDialog by remember { mutableStateOf(false) }
     var confirmFullResetCheck by remember { mutableStateOf(false) }
@@ -4258,7 +5646,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -4672,7 +6060,12 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                         bgColor = dzBg
                     )
                 }
-                Text(AntiJargon.humanizeForBeginners(dz.detail, isBeginner), style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                Text(
+                    AntiJargon.humanizeForBeginners(dz.detail, isBeginner) +
+                        (dz.versionName?.let { " · Versión: $it" }.orEmpty()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -4690,13 +6083,20 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                         color = ac.ink
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (dz.installed && !dz.permissionGranted) {
                     Button(
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        onClick = { vm.requestDhizukuPermission() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Solicitar permiso a Dhizuku", maxLines = 1) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { vm.refreshDhizukuStatus() },
                         modifier = Modifier.weight(1f)
-                    ) { Text("Comprobar", maxLines = 1) }
+                    ) { Text("Comprobar", color = ac.accent, maxLines = 1) }
                     OutlinedButton(
                         shape = RoundedCornerShape(10.dp),
                         onClick = { vm.openDhizukuApp() },
@@ -4800,65 +6200,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             }
         }
 
-        if (!isBeginner) {
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
-
-            item {
-                AtlasCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val next = !parityExpanded
-                            parityExpanded = next
-                            uiPrefs.edit().putBoolean("parity_expanded", next).apply()
-                        }
-                        .semantics {
-                            contentDescription = "Tabla de paridad Web y APK"
-                            stateDescription = if (parityExpanded) "Expandida" else "Contraída"
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Tabla de paridad Web / APK (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                            Text(
-                                "${allParity.size} funciones · ${if (parityExpanded) "Toca para ocultar" else "Oculta por defecto — toca para expandir"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ac.inkMuted
-                            )
-                        }
-                        Icon(
-                            imageVector = if (parityExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (parityExpanded) "Ocultar tabla" else "Expandir tabla",
-                            tint = ac.inkMuted
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val shareCsv = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/csv"
-                                putExtra(Intent.EXTRA_SUBJECT, "Atlas Core — Paridad Web/APK v${BuildConfig.VERSION_NAME}")
-                                putExtra(Intent.EXTRA_TEXT, vm.exportParityMatrixCsv())
-                            }
-                            runCatching { context.startActivity(Intent.createChooser(shareCsv, "Exportar tabla de paridad (CSV)")) }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Exportar paridad (CSV sin datos sensibles)", color = ac.ink, maxLines = 1) }
-                }
-            }
-            if (parityExpanded) {
-                items(allParity, key = { "${it.phase}_${it.feature}" }) { row ->
-                    AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("${row.phase} · ${row.feature}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                        Text("Dónde: ${row.location} · Web: ${row.webStatus} · APK: ${row.apkStatus} · Teléfono: ${row.realPhoneStatus}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    }
-                }
-            }
-        }
+        item { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ac.border) }
 
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {

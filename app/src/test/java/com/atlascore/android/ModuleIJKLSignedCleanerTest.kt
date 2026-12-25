@@ -20,7 +20,7 @@ class ModuleIJKLSignedCleanerTest {
     fun signedCatalog_acceptsAuthenticPinnedManifest() {
         val manifest = SignedModuleVerifier.buildCanonicalManifest(
             schemaVersion = 1,
-            catalogVersion = "4.2.2",
+            catalogVersion = SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION,
             publisher = "Price627-SAS",
             modules = DefaultModuleCatalog.curatedModules
         )
@@ -36,7 +36,7 @@ class ModuleIJKLSignedCleanerTest {
     fun signedCatalog_rejectsTamperedManifestAndMissingSignature() {
         val tampered = SignedModuleVerifier.buildCanonicalManifest(
             schemaVersion = 1,
-            catalogVersion = "4.2.2",
+            catalogVersion = SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION,
             publisher = "Price627-SAS",
             modules = DefaultModuleCatalog.curatedModules.mapIndexed { idx, m ->
                 if (idx == 0) m.copy(sha256 = "0".repeat(64)) else m
@@ -63,7 +63,7 @@ class ModuleIJKLSignedCleanerTest {
         val altered = original.copy(commands = listOf("settings put global bad_key 1"))
         val manifest = SignedModuleVerifier.buildCanonicalManifest(
             schemaVersion = 1,
-            catalogVersion = "4.2.2",
+            catalogVersion = SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION,
             publisher = "Price627-SAS",
             modules = DefaultModuleCatalog.curatedModules
         )

@@ -71,7 +71,16 @@ object AntiJargon {
         Regex("\\bAllowlistExecutor\\b", RegexOption.IGNORE_CASE) to "lista de acciones permitidas",
         Regex("\\bAAD\\b") to "sello interno",
         Regex("\\bquantization|cuantizado\\b", RegexOption.IGNORE_CASE) to "optimizado",
-        Regex("\\binferencia local\\b", RegexOption.IGNORE_CASE) to "inteligencia en tu teléfono"
+        Regex("\\binferencia local\\b", RegexOption.IGNORE_CASE) to "inteligencia en tu teléfono",
+        Regex("\\bMANAGE_EXTERNAL_STORAGE\\b", RegexOption.IGNORE_CASE) to "permiso de archivos",
+        Regex("\\bMediaStore\\b", RegexOption.IGNORE_CASE) to "archivos del sistema",
+        Regex("\\bStorageStatsManager\\b", RegexOption.IGNORE_CASE) to "medidor de espacio",
+        Regex("\\bStorageManager\\b", RegexOption.IGNORE_CASE) to "gestor de espacio",
+        Regex("\\bSAF\\b") to "carpeta elegida",
+        Regex("\\bADB\\b") to "conexión por cable o inalámbrica",
+        Regex("\\bpm\\s+(?:enable|disable-user|unsuspend|suspend)\\b", RegexOption.IGNORE_CASE) to "control de aplicación",
+        Regex("/storage/emulated/\\d+/") to "Memoria interna/",
+        Regex("/data/data/[a-zA-Z0-9._]+/") to "Espacio de la app/"
     )
 
     fun humanizeForBeginners(text: String, isBeginner: Boolean): String {

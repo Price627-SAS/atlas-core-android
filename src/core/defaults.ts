@@ -16,6 +16,9 @@ import {
   TriggerRule,
   V4ThemePalette,
 } from '../types/atlas';
+import { CATALOG_STORE_MODULES, STORE_CATEGORIES } from './signedCatalogModules';
+
+export { CATALOG_STORE_MODULES, STORE_CATEGORIES };
 
 /**
  * Exact 4 dark + 4 light + Material You presets mirrored 1:1 with AtlasTheme.kt.
@@ -100,6 +103,8 @@ export const FACTORY_BLACKLIST: BlacklistEntry[] = [
   { id: 'bl.settings', target: 'com.android.settings', kind: 'package', reason: 'Ajustes del sistema necesarios para recuperación.', protected: true, unlockedAt: null },
   { id: 'bl.talkback', target: 'com.google.android.marvin.talkback', kind: 'package', reason: 'Servicio de accesibilidad TalkBack excluido por defecto.', protected: true, unlockedAt: null },
   { id: 'bl.shizuku', target: 'moe.shizuku.privileged.api', kind: 'package', reason: 'Puente de privilegios requerido para rollback.', protected: true, unlockedAt: null },
+  { id: 'bl.dhizuku', target: 'com.rosan.dhizuku', kind: 'package', reason: 'Puente secundario requerido para gestión reversible.', protected: true, unlockedAt: null },
+  { id: 'bl.atlas', target: 'com.atlascore.android', kind: 'package', reason: 'Propia app Atlas Core requerida para descongelar y revertir cambios.', protected: true, unlockedAt: null },
   { id: 'bl.rm_rf', target: 'rm -rf', kind: 'action', reason: 'Eliminación recursiva sin snapshot prohibida por diseño.', protected: true, unlockedAt: null, irreversibleNote: 'Irreversible — sin posibilidad de rollback P-S-E-V-J.' },
 ];
 
@@ -408,6 +413,8 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.2.3', code: 4203, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Actualización integral v4.2.3 (versionCode 4203): chat interactivo de Lilith IA con conversaciones persistentes, proveedores reales y clave en memoria RAM web / Keystore Android; detección real Dhizuku; escaneo de almacenamiento seguro que protege fotos/documentos/bancos; catálogo firmado de 48 módulos reales en 11 categorías; corrección raíz de Congelar/Descongelar apps con lista destacada y recuperación desde Diario; hero Lilith vectorial y panel «Todo listo» de 12 comprobaciones con comparador histórico de rendimiento.' },
+  { channel: 'Beta' as const, version: '4.2.2', code: 4202, date: '2026-12-24', sha256: 'Generado en CI (.sha256)', notes: 'Alineación de versión v4.2.2 (versionCode 4202): Módulos D + F (HUD sin encimarse, Comprobar todo, benchmark real y guardas térmicas) y barra flotante con Lilith.' },
   { channel: 'Beta' as const, version: '4.0.4', code: 4004, date: '2026-12-23', sha256: 'Generado en CI (.sha256)', notes: 'Auditoría P0 completa v4.0.4 (versionCode 4004): HUD independiente de densidad con safe-area insets y clamp estricto sin tapar el botón Buscar ni bloquear toques externos; DNS privado honesto activo ante cualquier hostname configurado; eliminación total de secretos fallback en crypto.ts (fail-closed / clave aleatoria por dispositivo); eliminación de server.ts y public/assets/aistudio con script Vite SPA puro; listas simples en modo principiante; workflow Android CI con aserción badging 4004/4.0.4 y secretos RELEASE_* intactos. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.2', code: 4002, date: '2026-12-23', sha256: '4002a9d1...4002', notes: 'Auditoría de preparación para público v4.0.2 (APK + espejo web): versión unificada sin etiquetas v3.1.0 obsoletas, tabla de paridad colapsable (cerrada por defecto) y exportable (JSON/Markdown/CSV), HUD flotante con safe-area y límites de arrastre bajo el encabezado, firma release sin fallback debug.keystore, PRIVACY.md, avisos de riesgo Shizuku/UID 2000, CHANGELOG.md, comprobador real de GitHub Releases sin descarga silenciosa, eliminación de telemetría falsa y temas claros con contraste WCAG AA. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.1', code: 4001, date: '2026-12-23', sha256: '4001f1x0...4001', notes: 'Corrección de compilación CI #20: ShizukuBridge() sin argumentos en ContextualAutomationReceiver.kt:51 y paso de argv: List<String> real a executeViaUserServiceOrShell en ContextualAutomationReceiver.kt:62 (tokens normalizados de AllowlistExecutor) y OemSettingsScanner.kt:78 (listOf("settings", "list", ns)). Sin cambios de comportamiento ni de schemaVersion (29).' },
@@ -501,9 +508,34 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
         at: new Date().toISOString(),
-        model: 'Lilith IA v4.2.2',
+        model: 'Lilith IA v4.2.3',
+        provider: 'local',
       },
     ],
+    aiConversations: [
+      {
+        id: 'conv_default',
+        title: 'Conversación principal',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        messages: [
+          {
+            id: 'welcome-local',
+            role: 'local',
+            text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
+            at: new Date().toISOString(),
+            model: 'Lilith IA v4.2.3',
+            provider: 'local',
+          },
+        ],
+      },
+    ],
+    activeAiConversationId: 'conv_default',
+    onlineAiConfig: {
+      provider: 'local',
+      model: 'atlas-neural-local',
+      baseUrl: '',
+    },
     aiWeights: {
       battery: 1,
       thermal: 1.2,
@@ -548,6 +580,7 @@ export function createInitialState(): AtlasState {
     adaptiveAccentEnabled: true,
     aiAutonomyMode: 'piloto_inteligente',
     installedStoreModuleIds: [],
+    frozenAppRecords: [],
     sessionBenchmarks: DEFAULT_BENCHMARKS,
     contextualRules: DEFAULT_CONTEXTUAL_RULES,
     heavyTasksPausedByThermal: false,
@@ -611,149 +644,7 @@ export const V4_PALETTES: V4PaletteItem[] = [
 export const OFFICIAL_MODULE_CATALOG_URL =
   'https://raw.githubusercontent.com/Price627-SAS/atlas-core-android/main/docs/modules.json';
 
-export const STORE_MODULES: StoreModuleSpec[] = [
-  {
-    id: 'store.magicos_gaming_unleashed',
-    version: '4.0.0',
-    title: 'MagicOS / Honor Gaming Unleashed',
-    category: 'Juegos',
-    description: 'Perfil seguro UID 2000 para Honor/MagicOS: escalas 0.2x, peak_refresh_rate 120 Hz, desactiva escaneo Wi-Fi y aplica game_overlay compatible con fallback wm size.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: true,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Shizuku UID 2000', 'Honor / MagicOS o AOSP compatible'],
-    snapshotKeys: ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'peak_refresh_rate', 'wifi_scan_throttle_enabled'],
-    rollbackStrategy: 'Restaurar escalas previas, Hz y escaneo Wi-Fi vía P-S-E-V-J',
-    commands: [
-      'settings put global window_animation_scale 0.2',
-      'settings put global transition_animation_scale 0.2',
-      'settings put global animator_duration_scale 0.2',
-      'settings put global wifi_scan_throttle_enabled 0',
-      'settings put system peak_refresh_rate 120',
-    ],
-    tags: ['honor', 'magicos', 'gaming', '120hz'],
-    sha256: '5a8d4ad0809bb471cc93650e9c4675cae186f3ab71c518a89e88ecaddd5a198f',
-  },
-  {
-    id: 'store.competitive_120hz_low_latency',
-    version: '4.0.0',
-    title: 'Competitive 120Hz Low-Latency',
-    category: 'Pantalla y tacto',
-    description: 'Animaciones instantáneas 0.0x, panel a 120 Hz sostenido y prioridad Wi-Fi baja latencia para shooters competitivos.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: true,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Panel ≥ 120 Hz', 'Shizuku UID 2000'],
-    snapshotKeys: ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'peak_refresh_rate', 'min_refresh_rate'],
-    rollbackStrategy: 'Restaurar valores de animación y frecuencia LTPO originales',
-    commands: [
-      'settings put global window_animation_scale 0.0',
-      'settings put global transition_animation_scale 0.0',
-      'settings put global animator_duration_scale 0.0',
-      'settings put system peak_refresh_rate 120',
-      'settings put system min_refresh_rate 120',
-    ],
-    tags: ['fps', '120hz', 'competitive', 'touch'],
-    sha256: 'c26ff0cc06cf8255416d32247abde9ad351c076315b442402893ea4e1e45b089',
-  },
-  {
-    id: 'store.thermal_shield_pro',
-    version: '4.0.0',
-    title: 'Thermal Shield Pro',
-    category: 'Batería',
-    description: 'Protección térmica preventiva: activa ahorro adaptativo, baja a 60 Hz y habilita congelador de procesos en caché para enfriar sesiones largas.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: true,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Shizuku UID 2000', 'Temp ≥ 39 °C recomendada'],
-    snapshotKeys: ['peak_refresh_rate', 'adaptive_battery_management_enabled', 'cached_apps_freezer'],
-    rollbackStrategy: 'Restaurar frecuencia previa y cached_apps_freezer a device_default',
-    commands: [
-      'settings put system peak_refresh_rate 60',
-      'settings put global adaptive_battery_management_enabled 1',
-      'settings put global cached_apps_freezer enabled',
-      'cmd power set-fixed-performance-mode-enabled false',
-    ],
-    tags: ['thermal', 'cooling', 'battery', 'shield'],
-    sha256: 'c5acf484c8c7a10fb293734376ab9265fbe105000676edd26d31e0b1cd238e4a',
-  },
-  {
-    id: 'store.aot_shader_precompiler',
-    version: '4.0.0',
-    title: 'AOT Shader Pre-Compiler',
-    category: 'Optimización',
-    description: 'Pre-compila perfiles ART speed-profile y limpia cachés temporales del sistema para reducir micro-tirones al abrir juegos pesados.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: false,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Shizuku UID 2000', 'Temp ≤ 38 °C y batería ≥ 30%'],
-    snapshotKeys: ['art.last_compile_job'],
-    rollbackStrategy: 'Operación idempotente del runtime ART de Android',
-    commands: [
-      'pm trim-caches 256M internal',
-      'cmd package bg-dexopt-job',
-    ],
-    tags: ['art', 'aot', 'shaders', 'stutter'],
-    sha256: 'dbbf28f2e37eeebb10c957359d7c88bb868a94c28a635c3e2ca5a890f18658dc',
-  },
-  {
-    id: 'store.zero_ping_firewall_pack',
-    version: '4.0.0',
-    title: 'Zero-Ping Firewall Pack',
-    category: 'Red',
-    description: 'Configura DNS sobre TLS rápido (Cloudflare 1.1.1.1) y desactiva escaneos Wi-Fi en segundo plano para estabilizar la latencia en partida.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: true,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Confirmación previa de cambio DNS', 'Shizuku UID 2000'],
-    snapshotKeys: ['private_dns_mode', 'private_dns_specifier', 'wifi_scan_throttle_enabled'],
-    rollbackStrategy: 'Restaurar modo y servidor DNS previo más wifi_scan_throttle_enabled',
-    commands: [
-      'settings put global private_dns_mode hostname',
-      'settings put global private_dns_specifier one.one.one.one',
-      'settings put global wifi_scan_throttle_enabled 0',
-    ],
-    tags: ['dns', 'ping', 'wifi', 'firewall'],
-    sha256: 'e84b5596815624f4eb0a8033aeee3594a131c5bf2cf1d6b19152e3a2782b3f06',
-  },
-  {
-    id: 'store.oled_safe_pro_hud',
-    version: '4.0.0',
-    title: 'OLED Safe Pro HUD',
-    category: 'Pantalla y tacto',
-    description: 'Optimiza paneles OLED/AMOLED activando luz cálida nocturna opcional, desactivando AOD durante juego y preparando Pixel Shift ±2 px / 45 s.',
-    author: 'Price627-SAS',
-    requiresUid2000: true,
-    readOnlyFallback: true,
-    reversible: true,
-    thermalLevel: 'normal',
-    experimental: false,
-    preconditions: ['Panel OLED/AMOLED', 'Shizuku UID 2000'],
-    snapshotKeys: ['doze_always_on', 'disable_window_blurs'],
-    rollbackStrategy: 'Restaurar AOD y blur de ventanas al salir del perfil',
-    commands: [
-      'settings put secure doze_always_on 0',
-      'settings put global disable_window_blurs 1',
-    ],
-    tags: ['oled', 'burn-in', 'hud', 'amoled'],
-    sha256: 'e6a8adec57353c2bc5b1e05ef82ada18b60275e9784327315ba80f1b79197769',
-  },
-];
+export const STORE_MODULES: StoreModuleSpec[] = CATALOG_STORE_MODULES;
 
 export const DEFAULT_CONTEXTUAL_RULES: ContextualRule[] = [
   { id: 'ctx.power_connected_turbo', name: 'Cargador conectado → Equilibrado térmico', trigger: 'power_connected', enabled: false, actionProfileId: 'equilibrado', note: 'Evita sobrecalentamiento al conectar corriente.' },

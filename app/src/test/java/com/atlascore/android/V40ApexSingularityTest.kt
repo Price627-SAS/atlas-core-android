@@ -107,7 +107,7 @@ class V40ApexSingularityTest {
 
     @Test
     fun `store module catalog passes canonical sha256 verification and rejects tampering`() {
-        assertEquals(6, DefaultModuleCatalog.curatedModules.size)
+        assertEquals(48, DefaultModuleCatalog.curatedModules.size)
         DefaultModuleCatalog.curatedModules.forEach { mod ->
             val check = DefaultModuleCatalog.verifyModuleIntegrity(mod)
             assertTrue("Hash inválido para ${mod.id}: ${check.reason}", check.valid)

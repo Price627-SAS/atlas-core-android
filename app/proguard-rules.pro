@@ -37,6 +37,9 @@
 -keep class com.atlascore.android.core.system.** { *; }
 -keep class com.atlascore.android.core.security.KeystoreCrypto { *; }
 -keep class com.atlascore.android.ui.theme.** { *; }
+-keep class com.rosan.dhizuku.** { *; }
+-dontwarn com.rosan.dhizuku.**
+-keep class androidx.documentfile.** { *; }
 -keepattributes Signature, RuntimeVisibleAnnotations, AnnotationDefault
 -dontwarn com.google.mediapipe.**
 -dontwarn org.tensorflow.**

@@ -94,6 +94,16 @@ export function humanizeForBeginners(text: string, isBeginner: boolean): string 
     [/\bAAD\b/g, 'sello interno'],
     [/\bquantization|cuantizado\b/gi, 'optimizado'],
     [/\binferencia local\b/gi, 'inteligencia en tu teléfono'],
+    [/\bMANAGE_EXTERNAL_STORAGE\b/g, 'permiso de archivos'],
+    [/\bMediaStore\b/gi, 'galería y descargas'],
+    [/\bStorageStatsManager\b/gi, 'lectura de espacio usado'],
+    [/\bStorageManager\b/gi, 'gestor de espacio'],
+    [/\bSAF\b/g, 'selector de carpetas'],
+    [/\bDeviceOwner\s+IPC\b/gi, 'permiso avanzado de administrador'],
+    [/\bpm\s+(?:enable|disable-user(?:\s+--user\s+0)?)\b/gi, 'congelar o reactivar app'],
+    [/\bcmd\s+package\s+(?:unsuspend|suspend)\b/gi, 'pausar o reactivar app'],
+    [/\/storage\/emulated\/\d+\//gi, 'Almacenamiento interno/'],
+    [/\/data\/(?:data|user\/\d+)\//gi, 'Carpeta privada de app/'],
   ];
 
   for (const [regex, rep] of replacements) {
@@ -103,7 +113,7 @@ export function humanizeForBeginners(text: string, isBeginner: boolean): string 
 }
 
 export const BEGINNER_FORBIDDEN_JARGON_REGEX =
-  /\b(cmd|dumpsys|UID|Hz|ART|DNS|kill-all|WifiLock|runtime|fstrim|LMKd|zRAM|rollback|snapshot|schema|JSON|blur|OLED|SHA|ECDSA|hash|P-S-E-V-J|AES)\b|settings put|FLAG_|am force-stop|API key/gi;
+  /\b(cmd|dumpsys|UID|Hz|ART|DNS|kill-all|WifiLock|runtime|fstrim|LMKd|zRAM|rollback|snapshot|schema|JSON|blur|OLED|SHA|ECDSA|hash|P-S-E-V-J|AES|MediaStore|StorageManager|StorageStatsManager|MANAGE_EXTERNAL_STORAGE|SAF)\b|settings put|FLAG_|am force-stop|API key|\/storage\/emulated\/|\/data\/user\//gi;
 
 export function findBeginnerJargonLeaks(text: string): string[] {
   const matches = text.match(BEGINNER_FORBIDDEN_JARGON_REGEX);

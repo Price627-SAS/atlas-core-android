@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.2 (Apex Singularity): suite de optimización, seguridad y diagnóstico Android — HUD sin encimarse, Comprobar todo, benchmark real, guardas térmicas, Lilith IA y diario cifrado.",
+  "description": "Atlas Core v4.2.3 (Apex Singularity): suite de optimización, seguridad y diagnóstico Android — Lilith IA con proveedores y clave segura, limpiador por ruta segura, 48 complementos firmados, descongelación garantizada, 12 comprobaciones y test de rendimiento comparativo.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { humanizeForBeginners } from '../core/antiJargon';
+import { CATALOG_STORE_MODULES } from '../core/signedCatalogModules';
 import { AtlasRoute, NavSection } from '../types/atlas';
 
 interface GlobalSearchProps {
@@ -40,9 +41,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
     const items: SearchHit[] = [
       {
         id: 'nav-inicio',
-        title: 'Estado del teléfono y Comprobar todo',
-        meta: 'Panel · Salud y perfiles',
-        keywords: 'panel inicio cpu ram bateria perfiles temas comprobar todo',
+        title: 'Estado del teléfono, Comprobar todo y Test de rendimiento',
+        meta: 'Panel · Salud, comparación y perfiles',
+        keywords: 'panel inicio cpu ram bateria perfiles temas comprobar todo listo rendimiento benchmark',
         target: { section: 'inicio' },
       },
       {
@@ -54,9 +55,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-archivos',
-        title: 'Limpiar caché, duplicados y archivos grandes',
+        title: 'Limpiar caché, duplicados, carpeta real y papelera',
         meta: 'Limpiar · Archivos y papelera',
-        keywords: 'limpiar espacio basura caches duplicados repetidos grandes papelera',
+        keywords: 'limpiar espacio basura caches duplicados repetidos grandes papelera carpeta saf',
         target: { section: 'limpiar', limpiarTab: 'archivos' },
       },
       {
@@ -96,9 +97,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-permisos-apps',
-        title: 'Permisos por app, inicio automático y congelar apps',
+        title: 'Permisos por app, congeladas ahora y descongelar apps',
         meta: 'Lilith › Comprobaciones',
-        keywords: 'permisos por app inicio automatico congelar accesibilidad fondo',
+        keywords: 'permisos por app inicio automatico congelar descongelar accesibilidad fondo',
         target: { section: 'ia', iaSub: 'auditoria' },
       },
       {
@@ -110,23 +111,23 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-complementos',
-        title: 'Complementos comprobados y listas seguras',
+        title: `Tienda de complementos comprobados (${CATALOG_STORE_MODULES.length}) y listas seguras`,
         meta: 'Lilith › Complementos',
-        keywords: 'complementos modulos listas protegidas catalogo',
+        keywords: 'complementos modulos listas protegidas catalogo tienda',
         target: { section: 'ia', iaSub: 'modulos' },
       },
       {
         id: 'nav-telefono',
-        title: 'Temas Claro/Oscuro, permisos del sistema y copias',
+        title: 'Temas Claro/Oscuro, permisos del sistema (Shizuku/Dhizuku) y copias',
         meta: 'Lilith › Mi teléfono',
         keywords: 'mi telefono temas claro oscuro copias respaldo shizuku dhizuku adb fabricante honor',
         target: { section: 'ia', iaSub: 'sistema' },
       },
       {
         id: 'nav-lilith',
-        title: 'Hablar con Lilith IA y comandos por voz',
-        meta: 'Lilith',
-        keywords: 'lilith ia voz codigo 12 ayuda asistente',
+        title: 'Chat con Lilith IA, proveedores, clave segura y comandos por voz',
+        meta: 'Lilith · Chat y ajustes',
+        keywords: 'lilith ia voz codigo 12 ayuda asistente chat gemini groq clave api',
         target: { section: 'ia', iaSub: 'hub' },
       },
     ];
@@ -149,12 +150,21 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
         target: { section: 'inicio' },
       }),
     );
+    CATALOG_STORE_MODULES.forEach((m) =>
+      items.push({
+        id: `store_${m.id}`,
+        title: m.title,
+        meta: `Lilith › Tienda (${m.category})`,
+        keywords: `${m.title} ${m.beginnerSummary} ${m.category} ${m.tags.join(' ')}`,
+        target: { section: 'ia', iaSub: 'modulos' },
+      }),
+    );
     if (!isBeginner) {
       state.modules.forEach((m) =>
         items.push({
           id: `m_${m.id}`,
           title: m.title,
-          meta: `Lilith › Complementos · ${m.id}`,
+          meta: `Lilith › Complementos base · ${m.id}`,
           keywords: `${m.title} ${m.id} ${m.category}`,
           target: { section: 'ia', iaSub: 'modulos' },
         }),
@@ -169,7 +179,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return index.slice(0, 8);
+    if (!q) return index.slice(0, 10);
     return index
       .filter(
         (h) =>
@@ -177,7 +187,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
           h.meta.toLowerCase().includes(q) ||
           h.keywords.toLowerCase().includes(q),
       )
-      .slice(0, 12);
+      .slice(0, 14);
   }, [index, query]);
 
   if (!open) return null;
@@ -201,7 +211,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar funciones (ej. limpiar, pantalla, banco, memoria, permisos, diario)…"
+            placeholder="Buscar funciones, complementos o ajustes (ej. descongelar, rendimiento, batería)…"
             className="flex-1 bg-transparent text-sm outline-none"
           />
           <button

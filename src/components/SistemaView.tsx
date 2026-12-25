@@ -16,41 +16,19 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAtlas, resolveUseDark } from '../core/AtlasContext';
-import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
+import { OEM_COMPAT_MATRIX, OSS_SBOM, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
 import { APP_VERSION, checkLatestGitHubRelease, WebUpdateCheckResult } from '../core/updateChecker';
-import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
 import { humanizeForBeginners } from '../core/antiJargon';
 
-const PARITY_PREF_KEY = 'atlas_parity_expanded_v1';
-
 export function SistemaView() {
   const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
   const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos'>('temas');
-  const [parityExpanded, setParityExpanded] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(PARITY_PREF_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
   const [updateState, setUpdateState] = useState<WebUpdateCheckResult | { status: 'idle' } | { status: 'checking' }>({ status: 'idle' });
-
-  const toggleParityExpanded = () => {
-    setParityExpanded((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(PARITY_PREF_KEY, String(next));
-      } catch {
-        // Ignore storage error
-      }
-      return next;
-    });
-  };
 
   const handleCheckUpdates = async () => {
     setUpdateState({ status: 'checking' });
@@ -65,30 +43,6 @@ export function SistemaView() {
     } else if (res.status === 'error') {
       pushToast(res.message, 'warn');
     }
-  };
-
-  const exportParity = (format: 'json' | 'md' | 'csv') => {
-    const stamp = Date.now();
-    if (format === 'json') {
-      downloadTextFile(
-        `atlas-core-paridad-v${APP_VERSION}-${stamp}.json`,
-        JSON.stringify({ app: `Atlas Core v${APP_VERSION}`, exportedAt: new Date().toISOString(), parityMatrix: PARITY_MATRIX }, null, 2),
-        'application/json',
-      );
-    } else if (format === 'md') {
-      downloadTextFile(
-        `atlas-core-paridad-v${APP_VERSION}-${stamp}.md`,
-        parityMatrixToMarkdown(PARITY_MATRIX, APP_VERSION),
-        'text/markdown;charset=utf-8',
-      );
-    } else {
-      downloadTextFile(
-        `atlas-core-paridad-v${APP_VERSION}-${stamp}.csv`,
-        parityMatrixToCsv(PARITY_MATRIX),
-        'text/csv;charset=utf-8',
-      );
-    }
-    pushToast(`Tabla de paridad exportada en ${format.toUpperCase()} (sin datos sensibles).`, 'ok');
   };
 
   // Custom theme draft & QR payload
@@ -212,7 +166,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '4.2.2',
+        version: '4.2.3',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -365,7 +319,7 @@ export function SistemaView() {
                   <RotateCcw className="w-3.5 h-3.5" />
                   Restaurar tema de fábrica
                 </button>
-                <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.2.2</span>
+                <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.2.3</span>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

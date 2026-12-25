@@ -92,17 +92,104 @@ class AllowlistExecutor(
     )
     private val packageNameRegex = Regex("""^[a-zA-Z0-9._]+$""")
     private val coreAnimRuleIds = setOf("wl.anim_window", "wl.anim_transition", "wl.anim_animator")
-    private val protectedSystemPackages = setOf(
-        "android",
-        "com.android.systemui",
-        "com.android.server.telecom",
-        "com.android.phone",
-        "com.android.settings",
-        "com.google.android.marvin.talkback",
-        "moe.shizuku.privileged.api",
-        "com.atlascore.android",
-        "com.atlascore.android.debug"
-    )
+    private val protectedSystemPackages = ESSENTIAL_PROTECTED_PACKAGES
+
+    companion object {
+        val ESSENTIAL_PROTECTED_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.server.telecom",
+            "com.android.phone",
+            "com.android.settings",
+            "com.android.vending",
+            "com.google.android.gms",
+            "com.google.android.gsf",
+            "com.google.android.marvin.talkback",
+            "moe.shizuku.privileged.api",
+            "com.rosan.dhizuku",
+            "com.hihonor.systemmanager",
+            "com.huawei.systemmanager",
+            "com.atlascore.android",
+            "com.atlascore.android.debug",
+            // Mensajería esencial
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "org.telegram.messenger",
+            "org.telegram.plus",
+            "org.thoughtcrime.securesms",
+            "com.facebook.orca",
+            "com.discord",
+            "com.slack",
+            "com.microsoft.teams",
+            "com.viber.voip",
+            "jp.naver.line.android",
+            // Banca y pagos comunes
+            "com.nu.production",
+            "com.bbva.bbvacontigo",
+            "com.bancomer.mbanking",
+            "es.bancosantander.apps",
+            "mx.bancosantander.supermovil",
+            "es.lacaixa.mobile.android.newwapicon",
+            "com.citibanamex.banamexmobile",
+            "com.banorte.movil",
+            "com.hsbc.hsbcmexico",
+            "com.scotiabank.mexico",
+            "com.mercadopago.wallet",
+            "com.paypal.android.p2pmobile",
+            "com.revolut.revolut",
+            "com.transferwise.android",
+            "com.klar.app",
+            "com.stori.app",
+            "com.albo.app",
+            "com.bancoazteca.bazdigitalmovil"
+        )
+
+        private val bankingKeywordRegex = Regex(
+            """(bank|banco|bbva|santander|caixabank|banamex|banorte|hsbc|scotiabank|mercadopago|paypal|wallet|bizum|revolut|azteca|inbursa|banregio|bancoppel|nubank|binance|coinbase|stori|klar)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val messagingKeywordRegex = Regex(
+            """(whatsapp|telegram|signal|messenger|messages|mms|telecom|dialer)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun criticalProtectionReason(packageName: String, appLabel: String = ""): String? {
+            val pkg = packageName.trim().lowercase()
+            if (pkg in ESSENTIAL_PROTECTED_PACKAGES) {
+                return when {
+                    pkg.startsWith("com.atlascore.android") -> "Es la propia aplicación Atlas Core"
+                    pkg in setOf("moe.shizuku.privileged.api", "com.rosan.dhizuku") -> "Puente de permisos necesario para revertir cambios"
+                    messagingKeywordRegex.containsMatchIn(pkg) -> "Aplicación de mensajería protegida"
+                    bankingKeywordRegex.containsMatchIn(pkg) -> "Aplicación bancaria o de pagos protegida"
+                    else -> "Aplicación crítica del sistema o accesibilidad"
+                }
+            }
+            if (pkg.startsWith("com.android.") && pkg in setOf(
+                    "com.android.systemui",
+                    "com.android.settings",
+                    "com.android.phone",
+                    "com.android.server.telecom",
+                    "com.android.providers.telephony",
+                    "com.android.mms",
+                    "com.android.incallui",
+                    "com.android.keychain"
+                )
+            ) {
+                return "Aplicación crítica del sistema"
+            }
+            if (bankingKeywordRegex.containsMatchIn(pkg) || (appLabel.isNotBlank() && bankingKeywordRegex.containsMatchIn(appLabel))) {
+                return "Aplicación bancaria o de pagos protegida"
+            }
+            if (messagingKeywordRegex.containsMatchIn(pkg)) {
+                return "Aplicación de mensajería protegida"
+            }
+            return null
+        }
+
+        fun isCriticalProtectedPackage(packageName: String, appLabel: String = ""): Boolean =
+            criticalProtectionReason(packageName, appLabel) != null
+    }
 
     fun hasInjectionCharacters(raw: String): Boolean = injectionRegex.containsMatchIn(raw)
 
@@ -448,8 +535,17 @@ class AllowlistExecutor(
                     else false to "DPI fuera de rango seguro (160–640 o reset): \"$rest\"."
                 }
             }
-            "wl.freeze_pkg", "wl.unfreeze_pkg" -> {
-                if (packageNameRegex.matches(rest)) true to ""
+            "wl.freeze_pkg", "wl.suspend_pkg" -> {
+                when {
+                    !packageNameRegex.matches(rest) || "." !in rest ->
+                        false to "Nombre de paquete inválido: \"$rest\"."
+                    isCriticalProtectedPackage(rest) ->
+                        false to "Paquete crítico protegido (sistema/banca/mensajería/Atlas): \"$rest\"."
+                    else -> true to ""
+                }
+            }
+            "wl.unfreeze_pkg", "wl.unsuspend_pkg", "wl.pm_path" -> {
+                if (packageNameRegex.matches(rest) && "." in rest) true to ""
                 else false to "Nombre de paquete inválido: \"$rest\"."
             }
             "wl.appops_bg" -> {
