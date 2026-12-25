@@ -1,4 +1,4 @@
-name: Android CI (Atlas Core v4.2.4)
+name: Android CI (Atlas Core v4.2.5)
 
 on:
   push:
@@ -19,9 +19,9 @@ jobs:
 
     env:
       ATLAS_PACKAGE: com.atlascore.android
-      ATLAS_VERSION: "4.2.4"
-      ATLAS_VERSION_CODE: "4204"
-      RELEASE_ARTIFACT_NAME: atlas-core-v4.2.4-release-apk
+      ATLAS_VERSION: "4.2.5"
+      ATLAS_VERSION_CODE: "4205"
+      RELEASE_ARTIFACT_NAME: atlas-core-v4.2.5-release-apk
 
     steps:
       - name: Checkout repository
@@ -204,10 +204,10 @@ jobs:
       - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.2.4-release-apk
+          name: atlas-core-v4.2.5-release-apk
           path: |
-            dist/atlas-core-v4.2.4.apk
-            dist/atlas-core-v4.2.4.apk.sha256
+            dist/atlas-core-v4.2.5.apk
+            dist/atlas-core-v4.2.5.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -216,6 +216,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/atlas-core-v4.2.4.apk
-            dist/atlas-core-v4.2.4.apk.sha256
+            dist/atlas-core-v4.2.5.apk
+            dist/atlas-core-v4.2.5.apk.sha256
           generate_release_notes: true

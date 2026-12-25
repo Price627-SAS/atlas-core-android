@@ -126,7 +126,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             role: 'local',
             text: alertText,
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.4',
+            model: 'Lilith IA v4.2.5',
           },
         ],
       }));
@@ -153,7 +153,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
             : 'Tareas pesadas reanudadas. Seguiré vigilando la temperatura.',
           at: new Date().toISOString(),
-          model: 'Lilith IA v4.2.4',
+          model: 'Lilith IA v4.2.5',
         },
       ],
     }));
@@ -439,7 +439,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               <span aria-hidden="true">·</span>
               <span>Asistente privada en tu equipo</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">Atlas Core v4.2.4</span>
+              <span className="font-mono-tabular">Atlas Core v4.2.5</span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance">
               Hola, soy Lilith. ¿Revisamos cómo está tu equipo hoy?
@@ -1317,7 +1317,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           Espejo web honesto: los sensores y ajustes exclusivos del teléfono solo se ejecutan en la app Android.
         </p>
         <p className="font-medium text-[var(--ac-ink)]">
-          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.4
+          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.5
         </p>
       </footer>
 

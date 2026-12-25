@@ -22,8 +22,8 @@ export type WebUpdateCheckResult =
       message: string;
     };
 
-export const APP_VERSION = '4.2.4';
-export const APP_VERSION_CODE = 4204;
+export const APP_VERSION = '4.2.5';
+export const APP_VERSION_CODE = 4205;
 export const GITHUB_RELEASES_API =
   'https://api.github.com/repos/Price627-SAS/atlas-core-android/releases/latest';
 export const GITHUB_RELEASES_PAGE =

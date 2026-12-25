@@ -488,7 +488,7 @@ fun ApexUltraSessionControlsCard(
                 if (isBeginner) {
                     "Mejora la estabilidad del Wi-Fi y evita distracciones mientras juegas. Todo vuelve a su estado previo al salir."
                 } else {
-                    "Capacidades nativas v4.2.4 sin root con rollback automático al terminar la partida."
+                    "Capacidades nativas v4.2.5 sin root con rollback automático al terminar la partida."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted

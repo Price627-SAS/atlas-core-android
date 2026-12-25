@@ -274,6 +274,14 @@ class AllowlistExecutor(
                     return ValidationOutcome(true, "Autorizado por wl.pidof_systemui (solo lectura).", pidRule, clean)
                 }
             }
+            if (clean == "pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS" ||
+                clean == "pm grant com.atlascore.android.debug android.permission.WRITE_SECURE_SETTINGS"
+            ) {
+                val wssRule = allowlist.firstOrNull { it.id == "wl.pm_grant_wss" && it.enabled }
+                if (wssRule != null) {
+                    return ValidationOutcome(true, "Autorizado por wl.pm_grant_wss (solo Atlas Core).", wssRule, clean)
+                }
+            }
             return ValidationOutcome(
                 false,
                 "Protegido por Lista Negra: ${blocked.target} (${blocked.reason}).",

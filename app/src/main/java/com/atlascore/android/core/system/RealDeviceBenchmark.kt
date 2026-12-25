@@ -13,11 +13,11 @@ import kotlin.math.sqrt
  * - Real repeatable CPU/memory/IO benchmark with historical comparison & honest recommendations
  */
 enum class PanelCheckStatus(val beginnerLabel: String, val advancedLabel: String) {
-    VERIFIED_WITH_PROBE("Bien", "Verificado con sonda"),
-    APPLIED("Activo", "Aplicado"),
-    APPLIED_NO_PROBE("Revisar", "Sin sonda"),
+    VERIFIED_WITH_PROBE("Verificado", "Verificado con sonda"),
+    APPLIED("Aplicado", "Aplicado"),
+    APPLIED_NO_PROBE("Sin comprobar", "Sin sonda"),
     UNAVAILABLE("No disponible", "No disponible"),
-    FAILED("Requiere atención", "Falló / Bloqueado")
+    FAILED("Falló", "Falló")
 }
 
 data class PanelCheckItem(

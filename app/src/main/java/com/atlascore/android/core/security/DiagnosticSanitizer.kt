@@ -74,12 +74,12 @@ object DiagnosticSanitizer {
             out = out.replace(dns, REDACTED_DNS_LABEL, ignoreCase = true)
         }
         out = emailRegex.replace(out, "[CORREO_REDACTADO]")
-        out = googleKeyRegex.replace(out, "[CLAVE_REDACTADA]")
-        out = skKeyRegex.replace(out, "[CLAVE_REDACTADA]")
-        out = gskKeyRegex.replace(out, "[CLAVE_REDACTADA]")
-        out = bearerRegex.replace(out, "Bearer [CLAVE_REDACTADA]")
-        out = xGoogKeyHeaderRegex.replace(out) { m -> "${m.groupValues[1]}[CLAVE_REDACTADA]" }
-        out = queryKeyRegex.replace(out) { m -> "${m.groupValues[1]}[CLAVE_REDACTADA]" }
+        out = googleKeyRegex.replace(out, "[API_KEY_REDACTADA]")
+        out = skKeyRegex.replace(out, "[API_KEY_REDACTADA]")
+        out = gskKeyRegex.replace(out, "[API_KEY_REDACTADA]")
+        out = bearerRegex.replace(out, "Bearer [API_KEY_REDACTADA]")
+        out = xGoogKeyHeaderRegex.replace(out) { m -> "${m.groupValues[1]}[API_KEY_REDACTADA]" }
+        out = queryKeyRegex.replace(out) { m -> "${m.groupValues[1]}[API_KEY_REDACTADA]" }
         return out
     }
 }

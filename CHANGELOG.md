@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.5] — 2026-12-25 (versionCode 4205)
+Corrección de las 4 pruebas JUnit fallidas (CI run #53, `schemaVersion = 29` conservado, sin debilitar seguridad ni borrar funciones):
+- `RealDeviceBenchmark.kt`: restauradas las etiquetas honestas de `PanelCheckStatus` (`Verificado` / `Aplicado` / `Sin comprobar` / `No disponible` / `Falló`) alineadas con `ModuleDHudAndPanelTest` y el espejo web.
+- `DiagnosticSanitizer.kt`: unificado el marcador redactado a `[API_KEY_REDACTADA]` en paridad 1:1 con `SafeStartupTest` y `src/core/crypto.ts`.
+- `AllowlistExecutor.kt`: excepción exacta y estricta para `pm grant com.atlascore.android(.debug) android.permission.WRITE_SECURE_SETTINGS` vía `wl.pm_grant_wss`, manteniendo `bl.atlas` activo contra congelado, parada o desinstalación.
+- Pruebas y metadatos (`build.gradle.kts`, CI, `V420ExpressiveReleaseTest`, `V423UpgradeComprehensiveTest` y espejo web) actualizados a `4.2.5` (`4205`); firma ECDSA P-256 del catálogo (`4.2.3`) y secretos `RELEASE_*` intactos.
+
 ## [4.2.4] — 2026-12-25 (versionCode 4204)
 Corrección de compilación Kotlin (CI run #52, `schemaVersion = 29` conservado, sin borrar funciones):
 - `AtlasStorageCleaner.kt`: se pasó `isBeginner = true` en `DiagnosticSanitizer.redactFilePath` dentro de `CleanerFileItem.redactedPath` y se añadió `AtlasStorageCleaner.formatBytes(bytes: Long): String`.
