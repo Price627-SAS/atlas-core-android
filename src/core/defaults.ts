@@ -413,6 +413,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.2.4', code: 4204, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de compilación Kotlin (CI run #52, schemaVersion 29): AtlasStorageCleaner.redactedPath con isBeginner=true y helper formatBytes, texto de voz no nulo en AtlasCoreScaffold, RealPermissionState en AtlasViewModel y lectura segura de entry.keyPath.' },
   { channel: 'Beta' as const, version: '4.2.3', code: 4203, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Actualización integral v4.2.3 (versionCode 4203): chat interactivo de Lilith IA con conversaciones persistentes, proveedores reales y clave en memoria RAM web / Keystore Android; detección real Dhizuku; escaneo de almacenamiento seguro que protege fotos/documentos/bancos; catálogo firmado de 48 módulos reales en 11 categorías; corrección raíz de Congelar/Descongelar apps con lista destacada y recuperación desde Diario; hero Lilith vectorial y panel «Todo listo» de 12 comprobaciones con comparador histórico de rendimiento.' },
   { channel: 'Beta' as const, version: '4.2.2', code: 4202, date: '2026-12-24', sha256: 'Generado en CI (.sha256)', notes: 'Alineación de versión v4.2.2 (versionCode 4202): Módulos D + F (HUD sin encimarse, Comprobar todo, benchmark real y guardas térmicas) y barra flotante con Lilith.' },
   { channel: 'Beta' as const, version: '4.0.4', code: 4004, date: '2026-12-23', sha256: 'Generado en CI (.sha256)', notes: 'Auditoría P0 completa v4.0.4 (versionCode 4004): HUD independiente de densidad con safe-area insets y clamp estricto sin tapar el botón Buscar ni bloquear toques externos; DNS privado honesto activo ante cualquier hostname configurado; eliminación total de secretos fallback en crypto.ts (fail-closed / clave aleatoria por dispositivo); eliminación de server.ts y public/assets/aistudio con script Vite SPA puro; listas simples en modo principiante; workflow Android CI con aserción badging 4004/4.0.4 y secretos RELEASE_* intactos. schemaVersion permanece en 29.' },
@@ -508,7 +509,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
         at: new Date().toISOString(),
-        model: 'Lilith IA v4.2.3',
+        model: 'Lilith IA v4.2.4',
         provider: 'local',
       },
     ],
@@ -524,7 +525,7 @@ export function createInitialState(): AtlasState {
             role: 'local',
             text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.3',
+            model: 'Lilith IA v4.2.4',
             provider: 'local',
           },
         ],

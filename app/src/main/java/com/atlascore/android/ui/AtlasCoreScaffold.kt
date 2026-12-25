@@ -4105,7 +4105,7 @@ private fun IaScreen(vm: AtlasViewModel, onNavigateRoute: (AtlasRoute) -> Unit) 
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                voiceState.errorText ?: voiceState.statusText,
+                                voiceState.errorText ?: voiceState.statusText.orEmpty(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (!voiceState.errorText.isNullOrBlank()) ac.danger else ac.ink,
                                 modifier = Modifier.weight(1f)

@@ -28,8 +28,8 @@ class V423UpgradeComprehensiveTest {
     // 1. Metadata & Schema Invariant
     @Test
     fun version423PreservesSchemaVersion29() {
-        assertEquals("4.2.3", BuildConfig.VERSION_NAME)
-        assertEquals(4203, BuildConfig.VERSION_CODE)
+        assertEquals("4.2.4", BuildConfig.VERSION_NAME)
+        assertEquals(4204, BuildConfig.VERSION_CODE)
         val persisted = AtlasPersistedState()
         assertEquals(29, persisted.schemaVersion)
     }

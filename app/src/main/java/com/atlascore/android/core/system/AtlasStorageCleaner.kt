@@ -54,7 +54,7 @@ data class CleanerFileItem(
     val safUriString: String? = null,
     val mediaUriString: String? = null
 ) {
-    val redactedPath: String get() = DiagnosticSanitizer.redactFilePath(path)
+    val redactedPath: String get() = DiagnosticSanitizer.redactFilePath(path, isBeginner = true)
 }
 
 data class DuplicateFileGroup(
@@ -126,6 +126,17 @@ object AtlasStorageCleaner {
     const val OLD_DOWNLOAD_DAYS = 14L
     private const val TRASH_DIR_NAME = "atlas_trash_vault"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val kb = bytes / 1024.0
+        if (kb < 1.0) return "$bytes B"
+        val mb = kb / 1024.0
+        if (mb < 1.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
+        val gb = mb / 1024.0
+        if (gb < 1.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        return String.format(java.util.Locale.US, "%.2f GB", gb)
+    }
 
     private val personalDirs = listOf("/dcim/", "/pictures/", "/camera/", "/documents/", "/movies/", "/music/", "/whatsapp/media/", "/telegram/")
     private val protectedMediaExts = setOf("jpg", "jpeg", "png", "heic", "webp", "raw", "dng", "mp4", "mkv", "mov", "pdf", "docx", "xlsx", "pptx", "txt", "csv", "mp3", "m4a", "flac")

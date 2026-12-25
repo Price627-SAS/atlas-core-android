@@ -119,7 +119,7 @@ function AtlasShell() {
               Atlas Core
             </span>
             <span className="text-[10px] text-[var(--ac-ink-muted)] font-mono-tabular block leading-none mt-0.5">
-              v4.2.3 · Carbono
+              v4.2.4 · Carbono
             </span>
           </div>
         </div>
@@ -149,7 +149,7 @@ function AtlasShell() {
 
         <div className="p-4 border-t border-[var(--ac-border)] text-xs text-[var(--ac-ink-muted)] leading-snug rounded-b-[26px]">
           <p className="font-medium text-[var(--ac-ink)]">John (Arquitecto) · Lilith (IA)</p>
-          <p className="mt-0.5 font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">Price627-SAS · v4.2.3</p>
+          <p className="mt-0.5 font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">Price627-SAS · v4.2.4</p>
         </div>
       </aside>
 

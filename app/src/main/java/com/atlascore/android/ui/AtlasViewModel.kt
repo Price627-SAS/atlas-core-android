@@ -114,6 +114,7 @@ import com.atlascore.android.core.system.PanelCheckItem
 import com.atlascore.android.core.system.PanelCheckStatus
 import com.atlascore.android.core.system.RealBenchmarkResult
 import com.atlascore.android.core.system.RealDeviceBenchmark
+import com.atlascore.android.core.system.RealPermissionState
 import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
@@ -1795,7 +1796,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             // 7. Permisos sensibles
             val perms = OemPermissionGuides.probeCriticalPermissions(getApplication())
             _oemPermissions.value = perms
-            val missingPerms = perms.count { !it.granted }
+            val missingPerms = perms.count { it.state != RealPermissionState.GRANTED }
             results += PanelCheckItem(
                 id = "chk.oem_perms",
                 label = "Permisos del teléfono",
@@ -1806,7 +1807,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "Todos los permisos principales están concedidos."
                 },
-                techDetail = perms.joinToString { "${it.id}:${it.granted}" },
+                techDetail = perms.joinToString { "${it.id}:${it.state.name}" },
                 checkedWhat = "Permisos de archivos, superposición, batería y accesibilidad.",
                 fixActionLabel = if (missingPerms > 0) "Revisar permisos" else null,
                 fixRouteKey = "ROUTE_SISTEMA"
@@ -3167,8 +3168,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun rollbackEntry(entry: JournalEntry) {
         if (!entry.reversible || entry.rolledBack) return
         viewModelScope.launch(Dispatchers.IO) {
-            if (entry.keyPath.startsWith("app.freeze.")) {
-                val pkg = entry.keyPath.removePrefix("app.freeze.")
+            val kp = entry.keyPath
+            if (kp != null && kp.startsWith("app.freeze.")) {
+                val pkg = kp.removePrefix("app.freeze.")
                 val shouldFreeze = entry.beforeValue?.equals("congelada") == true
                 freezeOrUnfreezeApp(pkg, freeze = shouldFreeze, confirmed = true)
                 val updated = _journal.value.map { if (it.id == entry.id) it.copy(rolledBack = true, status = JournalStatus.ROLLED_BACK) else it }

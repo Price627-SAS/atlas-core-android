@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.4] — 2026-12-25 (versionCode 4204)
+Corrección de compilación Kotlin (CI run #52, `schemaVersion = 29` conservado, sin borrar funciones):
+- `AtlasStorageCleaner.kt`: se pasó `isBeginner = true` en `DiagnosticSanitizer.redactFilePath` dentro de `CleanerFileItem.redactedPath` y se añadió `AtlasStorageCleaner.formatBytes(bytes: Long): String`.
+- `AtlasCoreScaffold.kt`: asegurado argumento `String` no nulo en el aviso de voz de Lilith (`voiceState.statusText.orEmpty()`).
+- `AtlasViewModel.kt`: se importó `RealPermissionState` y se reemplazó `it.granted` por `it.state != RealPermissionState.GRANTED` / `it.state.name`; lectura segura de `entry.keyPath` con variable local inmutable antes de `startsWith`/`removePrefix`.
+- Espejo web, metadatos, pruebas de versión y CI sincronizados a `4.2.4` (`4204`), manteniendo intacta la firma ECDSA P-256 del catálogo (`4.2.3`) y los secretos `RELEASE_*`.
+
 ## [4.2.3] — 2026-12-25 (versionCode 4203)
 Actualización integral en APK Kotlin/Compose y espejo web (`schemaVersion = 29` conservado):
 - **Lilith IA interactiva y clave segura**: historial multiconversación persistente (crear, renombrar, borrar con confirmación), selector de proveedor y modelo (Local honesto, Gemini, Groq, compatible OpenAI con streaming SSE, reintentar, detener y copiar), confirmación previa de envío y resguardo seguro de la API key (Android Keystore AES-256-GCM en APK; memoria RAM de sesión en web).
