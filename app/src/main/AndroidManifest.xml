@@ -7,7 +7,6 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.rosan.dhizuku" />
         <package android:name="frb.axeron.manager" />
-        <package android:name="com.rosan.dhizuku" />
         <package android:name="com.activision.callofduty.shooter" />
         <package android:name="com.garena.game.codm" />
         <package android:name="com.tencent.ig" />

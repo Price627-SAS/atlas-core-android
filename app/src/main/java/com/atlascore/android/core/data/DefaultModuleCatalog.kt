@@ -5,7 +5,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 
 @Serializable
 data class StoreCatalogPayload(
@@ -14,7 +18,8 @@ data class StoreCatalogPayload(
     val updatedAt: String = "2026-12-24T00:00:00Z",
     val publisher: String = "Price627-SAS",
     val sourceUrl: String = DefaultModuleCatalog.OFFICIAL_CATALOG_URL,
-    val modules: List<StoreModuleSpec> = emptyList()
+    val modules: List<StoreModuleSpec> = emptyList(),
+    val signatureBase64: String? = null
 )
 
 data class ModuleValidationResult(
@@ -186,6 +191,41 @@ object DefaultModuleCatalog {
 
     fun parseCatalogJson(rawJson: String): Result<StoreCatalogPayload> = runCatching {
         json.decodeFromString<StoreCatalogPayload>(rawJson)
+    }
+
+    fun catalogSigningBytes(payload: StoreCatalogPayload): ByteArray {
+        val canonicalJson = json.encodeToString(payload.copy(signatureBase64 = null))
+        return canonicalJson.toByteArray(StandardCharsets.UTF_8)
+    }
+
+    fun isValidEd25519PublicKey(publicKeyBase64: String): Boolean {
+        val trimmed = publicKeyBase64.trim()
+        if (trimmed.isEmpty()) return false
+        return runCatching {
+            val bytes = Base64.getDecoder().decode(trimmed)
+            KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(bytes))
+            true
+        }.getOrDefault(false)
+    }
+
+    fun verifyCatalogSignature(
+        payload: StoreCatalogPayload,
+        trustedPublicKeys: Set<String>
+    ): Boolean {
+        val sigB64 = payload.signatureBase64?.trim().orEmpty()
+        if (sigB64.isEmpty() || trustedPublicKeys.isEmpty()) return false
+        val sigBytes = runCatching { Base64.getDecoder().decode(sigB64) }.getOrNull() ?: return false
+        val data = catalogSigningBytes(payload)
+        return trustedPublicKeys.any { keyB64 ->
+            runCatching {
+                val keyBytes = Base64.getDecoder().decode(keyB64.trim())
+                val pub = KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(keyBytes))
+                val verifier = Signature.getInstance("Ed25519")
+                verifier.initVerify(pub)
+                verifier.update(data)
+                verifier.verify(sigBytes)
+            }.getOrDefault(false)
+        }
     }
 
     private fun escapeJson(value: String): String = value

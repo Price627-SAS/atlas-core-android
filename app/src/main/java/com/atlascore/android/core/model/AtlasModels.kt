@@ -111,6 +111,36 @@ data class SessionBenchmark(
 }
 
 @Serializable
+data class DeviceBenchmarkRecord(
+    val id: String,
+    val timestampEpochMs: Long,
+    val cpuDurationMs: Long,
+    val cpuScoreOpsPerSec: Long,
+    val ioWriteReadMs: Long,
+    val networkTcpLatencyMs: Long? = null,
+    val before: DeviceSnapshot = DeviceSnapshot(),
+    val after: DeviceSnapshot = DeviceSnapshot()
+)
+
+@Serializable
+data class ThermalGuardConfig(
+    val systemThermalGuardEnabled: Boolean = true,
+    val systemWarnStatus: Int = 2,
+    val systemRollbackStatus: Int = 4,
+    val batteryGuardEnabled: Boolean = true,
+    val batteryCriticalCelsius: Float = 44.0f,
+    val coolingResumeCelsius: Float = 38.0f
+)
+
+@Serializable
+enum class JournalActor(val label: String) {
+    USER("Usuario"),
+    AUTOMATION("Automatización"),
+    AI_LOCAL("IA local"),
+    SYSTEM("Sistema")
+}
+
+@Serializable
 data class OemSettingEntry(
     val namespace: String,
     val key: String,
@@ -323,7 +353,8 @@ data class JournalEntry(
     val steps: List<JournalStepTrace>,
     val prevHash: String,
     val hash: String,
-    val encrypted: EncryptedEnvelope? = null
+    val encrypted: EncryptedEnvelope? = null,
+    val actor: JournalActor = JournalActor.USER
 )
 
 @Serializable
@@ -535,6 +566,8 @@ data class AiNeuralWeights(
     val wBattery: Float = 0.28f,
     val wRamPressure: Float = -0.22f,
     val wStoragePressure: Float = -0.15f,
+    val wCpuPerformance: Float = 0.18f,
+    val wNetworkLatency: Float = -0.18f,
     val wSuccessFeedback: Float = 0.40f,
     val wRollbackPenalty: Float = -0.45f,
     val bias: Float = 0.10f,
@@ -619,7 +652,8 @@ data class DeviceSnapshot(
     val lowPowerEnabled: Boolean? = null,
     val adaptiveBatteryEnabled: Boolean? = null,
     val dndZenMode: Int? = null,
-    val wmSizeSummary: String? = null
+    val wmSizeSummary: String? = null,
+    val systemThermalStatus: Int? = null
 )
 
 @Serializable
@@ -684,7 +718,8 @@ data class AtlasPersistedState(
     val sessionBenchmarks: List<SessionBenchmark> = emptyList(),
     val contextualRules: List<ContextualRule> = AtlasDefaults.defaultContextualRules,
     val heavyTasksPausedByThermal: Boolean = false,
-    val sensitiveSettingsHidden: Boolean = false
+    val sensitiveSettingsHidden: Boolean = false,
+    val thermalGuardConfig: ThermalGuardConfig = ThermalGuardConfig()
 )
 
 data class HealthDeduction(

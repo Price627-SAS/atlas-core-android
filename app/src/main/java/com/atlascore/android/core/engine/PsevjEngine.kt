@@ -3,6 +3,7 @@ package com.atlascore.android.core.engine
 import com.atlascore.android.core.model.AllowlistRule
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.BlacklistEntry
+import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.JournalEntry
 import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.JournalStepTrace
@@ -27,6 +28,7 @@ data class PsevjRequest(
     val moduleId: String,
     val command: String,
     val risk: RiskLevel,
+    val actor: JournalActor = JournalActor.USER,
     val keyPath: String? = null,
     val beforeValue: String? = null,
     val afterValue: String? = null,
@@ -132,7 +134,8 @@ class PsevjEngine(
                 diagnosticDetail = diagSummary,
                 steps = steps.toList(),
                 prevHash = prevHash,
-                hash = hash
+                hash = hash,
+                actor = request.actor
             )
         }
 

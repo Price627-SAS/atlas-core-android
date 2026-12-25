@@ -64,8 +64,9 @@ class MainActivity : ComponentActivity() {
                 )
             } else {
                 val raw = resolveAtlasPalette(persisted.themePreset, useDark)
-                if (!persisted.accentHex.isNullOrBlank()) {
-                    val customCol = ThemeEngine.parseHexColor(persisted.accentHex, raw.accent)
+                val customAccent = persisted.accentHex
+                if (!customAccent.isNullOrBlank()) {
+                    val customCol = ThemeEngine.parseHexColor(customAccent, raw.accent)
                     raw.copy(
                         accent = customCol,
                         accentSoft = customCol.copy(alpha = if (useDark) 0.18f else 0.14f)
@@ -102,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 activeProfileId = persisted.activeProfileId,
                 customAccentHex = persisted.accentHex
             ) {
-                if (startupError != null) {
+                val currentStartupError = startupError
+                if (currentStartupError != null) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(
                             modifier = Modifier
@@ -122,7 +124,7 @@ class MainActivity : ComponentActivity() {
                             )
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                startupError ?: "",
+                                currentStartupError,
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
