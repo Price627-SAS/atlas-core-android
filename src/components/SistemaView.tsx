@@ -166,7 +166,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '4.2.5',
+        version: APP_VERSION,
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -319,7 +319,7 @@ export function SistemaView() {
                   <RotateCcw className="w-3.5 h-3.5" />
                   Restaurar tema de fábrica
                 </button>
-                <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.2.5</span>
+                <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v{APP_VERSION}</span>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

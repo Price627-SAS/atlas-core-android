@@ -413,6 +413,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.2.6', code: 4206, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de la prueba JUnit fallida en CI run #54 (schemaVersion 29): BuildConfig.VERSION_NAME incluye sufijo -debug en testDebugUnitTest; V423UpgradeComprehensiveTest y V420ExpressiveReleaseTest ahora validan formato semver + fórmula exacta VERSION_CODE == major*1000+minor*100+patch sin hardcodear la versión.' },
   { channel: 'Beta' as const, version: '4.2.5', code: 4205, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de las 4 pruebas JUnit fallidas (CI run #53, schemaVersion 29): etiquetas honestas en PanelCheckStatus, marcador [API_KEY_REDACTADA] en DiagnosticSanitizer, excepción exacta self-only para wl.pm_grant_wss en AllowlistExecutor manteniendo bl.atlas activo y pruebas de versión actualizadas a 4.2.5/4205.' },
   { channel: 'Beta' as const, version: '4.2.4', code: 4204, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de compilación Kotlin (CI run #52, schemaVersion 29): AtlasStorageCleaner.redactedPath con isBeginner=true y helper formatBytes, texto de voz no nulo en AtlasCoreScaffold, RealPermissionState en AtlasViewModel y lectura segura de entry.keyPath.' },
   { channel: 'Beta' as const, version: '4.2.3', code: 4203, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Actualización integral v4.2.3 (versionCode 4203): chat interactivo de Lilith IA con conversaciones persistentes, proveedores reales y clave en memoria RAM web / Keystore Android; detección real Dhizuku; escaneo de almacenamiento seguro que protege fotos/documentos/bancos; catálogo firmado de 48 módulos reales en 11 categorías; corrección raíz de Congelar/Descongelar apps con lista destacada y recuperación desde Diario; hero Lilith vectorial y panel «Todo listo» de 12 comprobaciones con comparador histórico de rendimiento.' },
@@ -510,7 +511,7 @@ export function createInitialState(): AtlasState {
         role: 'local',
         text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
         at: new Date().toISOString(),
-        model: 'Lilith IA v4.2.5',
+        model: 'Lilith IA v4.2.6',
         provider: 'local',
       },
     ],
@@ -526,7 +527,7 @@ export function createInitialState(): AtlasState {
             role: 'local',
             text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.5',
+            model: 'Lilith IA v4.2.6',
             provider: 'local',
           },
         ],

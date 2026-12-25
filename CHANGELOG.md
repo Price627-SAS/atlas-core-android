@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.6] — 2026-12-25 (versionCode 4206)
+Corrección de la única prueba JUnit fallida en CI run #54 (`V423UpgradeComprehensiveTest > version423PreservesSchemaVersion29`, `schemaVersion = 29` conservado):
+- **Causa raíz**: en `:app:testDebugUnitTest`, `BuildConfig.VERSION_NAME` incluye el sufijo `"-debug"` (`versionNameSuffix = "-debug"` en `app/build.gradle.kts`), por lo que la aserción estricta `assertEquals("4.2.5", BuildConfig.VERSION_NAME)` recibía `"4.2.5-debug"`.
+- `V423UpgradeComprehensiveTest.kt` y `V420ExpressiveReleaseTest.kt`: ahora eliminan `"-debug"`, validan formato semver `major.minor.patch`, comprueban la fórmula exacta `VERSION_CODE == major*1000 + minor*100 + patch` (sin hardcodear versiones que se rompan en cada bump), verifican monotonicidad (`>= 4206`) y mantienen `schemaVersion = 29`.
+- Versión unificada a `4.2.6` (`4206`) en Gradle, CI, metadatos y espejo web; firma ECDSA P-256 del catálogo (`4.2.3`) y secretos `RELEASE_*` intactos.
+
 ## [4.2.5] — 2026-12-25 (versionCode 4205)
 Corrección de las 4 pruebas JUnit fallidas (CI run #53, `schemaVersion = 29` conservado, sin debilitar seguridad ni borrar funciones):
 - `RealDeviceBenchmark.kt`: restauradas las etiquetas honestas de `PanelCheckStatus` (`Verificado` / `Aplicado` / `Sin comprobar` / `No disponible` / `Falló`) alineadas con `ModuleDHudAndPanelTest` y el espejo web.

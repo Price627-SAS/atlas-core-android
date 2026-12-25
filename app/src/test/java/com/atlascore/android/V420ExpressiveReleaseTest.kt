@@ -19,8 +19,12 @@ import org.junit.Test
 class V420ExpressiveReleaseTest {
     @Test
     fun releaseMetadataMatchesV420() {
-        assertTrue(BuildConfig.VERSION_NAME.startsWith("4.2.5"))
-        assertEquals(4205, BuildConfig.VERSION_CODE)
+        val baseVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug")
+        val match = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(baseVersion)
+        assertTrue("VERSION_NAME inválido: ${BuildConfig.VERSION_NAME}", match != null)
+        val (maj, min, patch) = match!!.destructured
+        assertEquals(maj.toInt() * 1000 + min.toInt() * 100 + patch.toInt(), BuildConfig.VERSION_CODE)
+        assertTrue("VERSION_CODE debe ser >= 4206", BuildConfig.VERSION_CODE >= 4206)
     }
 
     @Test
