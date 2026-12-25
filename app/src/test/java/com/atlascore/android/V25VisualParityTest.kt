@@ -60,7 +60,7 @@ class V25VisualParityTest {
 
     @Test
     fun builtInProfilesIncludeElevenModesAndParityMatrixV25IsPresent() {
-        assertEquals(11, AtlasDefaults.builtInProfiles.size)
+        assertEquals(12, AtlasDefaults.builtInProfiles.size)
         assertTrue(AtlasDefaults.parityMatrixV28.isNotEmpty())
         assertTrue(AtlasDefaults.parityMatrixV28.any { it.phase == "v2.8 Honor/MagicOS" })
     }

@@ -126,7 +126,7 @@ class ModuleEGHOemDhizukuTest {
     fun oemPermissionStates_exposePlainAndTechnicalLabels() {
         assertEquals("Permitido", RealPermissionState.GRANTED.beginnerLabel)
         assertEquals("Pendiente", RealPermissionState.DENIED.beginnerLabel)
-        assertEquals("Revisar manual", RealPermissionState.NOT_VERIFIABLE.beginnerLabel)
+        assertEquals("No verificable", RealPermissionState.NOT_VERIFIABLE.beginnerLabel)
         assertTrue(RealPermissionState.NOT_VERIFIABLE.advancedLabel.contains("No verificable"))
     }
 

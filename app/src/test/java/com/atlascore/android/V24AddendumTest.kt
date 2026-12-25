@@ -41,7 +41,7 @@ class V24AddendumTest {
     @Test
     fun privacidadAndRendimientoProfilesArePresent() {
         val ids = AtlasDefaults.builtInProfiles.map { it.id }.toSet()
-        assertEquals(11, ids.size)
+        assertEquals(12, ids.size)
         assertTrue("privacidad" in ids)
         assertTrue("rendimiento" in ids)
     }

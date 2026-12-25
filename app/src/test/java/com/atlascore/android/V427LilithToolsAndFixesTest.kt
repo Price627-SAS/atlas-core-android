@@ -223,7 +223,7 @@ class V427LilithToolsAndFixesTest {
         assertEquals("Hola\n\n¿Cómo estás?", normalized[0].text)
         assertEquals("model", normalized[1].role)
         assertEquals("Todo bien", normalized[1].text)
-        assertNull(GeminiAgentClient.validateGeminiContents(normalized))
+        assertTrue(GeminiAgentClient.validateGeminiContents(normalized).isSuccess)
 
         val fnBody = GeminiAgentClient.buildGeminiFunctionResponseBody(
             systemInstruction = "Sistema",
