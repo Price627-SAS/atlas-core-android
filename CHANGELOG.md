@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.8] — 2026-12-25 (versionCode 4208)
+Reubicación ergonómica de **Accesos rápidos** en la parte superior del Panel (Android y espejo web):
+- **Accesos rápidos arriba y sin duplicar**: barra compacta con iconos + etiquetas cortas (Limpiar, Pantalla, Memoria, Modo Banco, Diario, Juegos, Módulos y Sistema) situada justo debajo del encabezado del Panel y antes de la tarjeta de Lilith / «Todo listo», visible sin hacer scroll; eliminadas las secciones duplicadas de abajo («Accesos rápidos» inferior y «Herramientas principales»). «Comprobar todo» no se repite dentro de Accesos rápidos.
+- Mantiene intactos `schemaVersion = 29`, el catálogo firmado ECDSA P-256 `4.2.3`, `revocationVersion = "4.2.3"`, los 4 secretos `RELEASE_*`, `gemini-3.5-flash-lite`, sin permiso de cámara y sin «Código 12».
+
 ## [4.2.7] — 2026-12-25 (versionCode 4207)
 Integración de extremo a extremo de **Lilith IA con herramientas internas**, confirmación proporcional al riesgo y 4 correcciones de raíz (`schemaVersion = 29` conservado, catálogo ECDSA P-256 `4.2.3` y secretos `RELEASE_*` intactos):
 - **Herramientas internas de Lilith (`LilithToolRegistry.kt` / `src/core/lilithTools.ts`)**: registro cerrado tipado de 11 funciones reales (`navigate_section`, `get_device_status`, `get_permissions_status`, `open_permission_settings`, `run_full_check`, `set_theme_preset`, `set_ux_mode`, `apply_profile`, `unfreeze_app`, `freeze_app`, `reset_lilith_preferences`), validación estricta de nombre y argumentos, bloqueo de paquetes críticos, sin comandos arbitrarios ni URLs libres.

@@ -1,6 +1,6 @@
 # Política de Privacidad — Atlas Core
 
-Última actualización: 2026-12-25 (v4.2.7)  
+Última actualización: 2026-12-25 (v4.2.8)  
 Responsable: **Price627-SAS** (`com.atlascore.android`)  
 Repositorio oficial: `https://github.com/Price627-SAS/atlas-core-android`
 

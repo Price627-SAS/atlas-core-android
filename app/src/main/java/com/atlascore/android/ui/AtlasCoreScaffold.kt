@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -819,23 +821,14 @@ private fun InicioScreen(
 
     val quickShortcuts = remember {
         listOf(
-            "Limpiar" to AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1),
-            "Pantalla" to AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA),
-            "Modo Banco" to AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS),
-            "Memoria" to AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0),
-            "Diario" to AtlasRoute(AtlasTab.DIARIO),
-            "Comprobar todo" to AtlasRoute(AtlasTab.INICIO)
-        )
-    }
-
-    val novedades = remember {
-        listOf(
-            Triple("Pantalla y letras", "Resolución, tamaño y modo descanso", AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
-            Triple("Apps y permisos", "Modo Banco, permisos por app y pausar", AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
-            Triple("Limpiar espacio y RAM", "Temporales, restos y memoria protegida", AtlasRoute(AtlasTab.LIMPIAR)),
-            Triple("Juegos y modo partida", "Fluidez y perfil por juego", AtlasRoute(AtlasTab.JUEGOS)),
-            Triple("Complementos", "Packs comprobados antes de activar", AtlasRoute(AtlasTab.MODULOS)),
-            Triple("Mi teléfono", "Temas, copias y permisos reales", AtlasRoute(AtlasTab.SISTEMA))
+            Triple("Limpiar", Icons.Rounded.CleaningServices, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
+            Triple("Pantalla", Icons.Rounded.Visibility, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+            Triple("Memoria", Icons.Rounded.Memory, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
+            Triple("Modo Banco", Icons.Rounded.Shield, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
+            Triple("Diario", Icons.Rounded.Restore, AtlasRoute(AtlasTab.DIARIO)),
+            Triple("Juegos", Icons.Rounded.SportsEsports, AtlasRoute(AtlasTab.JUEGOS)),
+            Triple("Módulos", Icons.Rounded.Extension, AtlasRoute(AtlasTab.MODULOS)),
+            Triple("Sistema", Icons.Rounded.Settings, AtlasRoute(AtlasTab.SISTEMA))
         )
     }
 
@@ -852,8 +845,70 @@ private fun InicioScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 4.dp, bottom = 56.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Accesos rápidos compactos arriba del Panel (visible sin scroll, sin repetir Comprobar todo)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Accesos rápidos",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ac.ink
+                    )
+                    Text(
+                        "Desliza →",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickShortcuts.forEach { (label, icon, target) ->
+                        Surface(
+                            modifier = Modifier
+                                .widthIn(min = 76.dp)
+                                .heightIn(min = 52.dp)
+                                .clickable { onNavigateRoute(target) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = ac.surface,
+                            border = BorderStroke(1.dp, ac.border)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = ac.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Hero Lilith IA (Avatar geométrico vectorial cian-menta, botones claros y estados de voz reales)
         item {
             Surface(
@@ -1171,40 +1226,6 @@ private fun InicioScreen(
                                             Text(fixLabel, fontSize = 11.sp, color = ac.accent)
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Accesos rápidos directos
-        item {
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Accesos rápidos",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ac.ink
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    quickShortcuts.chunked(3).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row.forEach { (label, target) ->
-                                OutlinedButton(
-                                    onClick = {
-                                        if (label == "Comprobar todo") vm.runTodoListo()
-                                        else onNavigateRoute(target)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(label, fontSize = 11.sp, color = ac.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -1962,33 +1983,6 @@ private fun InicioScreen(
                         Text(vm.oemProfile.recommendedNote, style = MaterialTheme.typography.labelSmall, color = ac.accent)
                     }
                 }
-            }
-        }
-
-        // 9. Herramientas principales por categoría
-        item {
-            Text(
-                "Herramientas principales",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ac.ink
-            )
-        }
-        items(novedades.chunked(2)) { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                pair.forEach { (title, desc, target) ->
-                    AtlasCard(
-                        modifier = Modifier.weight(1f),
-                        onClick = { onNavigateRoute(target) }
-                    ) {
-                        Text(AntiJargon.humanizeForBeginners(title, isBeginner), fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
-                        Text(AntiJargon.humanizeForBeginners(desc, isBeginner), style = MaterialTheme.typography.labelSmall, color = ac.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 

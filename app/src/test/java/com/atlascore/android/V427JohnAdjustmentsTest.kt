@@ -5,7 +5,7 @@ import com.atlascore.android.core.ai.LilithAdaptiveProfileEngine
 import com.atlascore.android.core.ai.LilithAdaptiveProfileState
 import com.atlascore.android.core.ai.LilithProfileBounds
 import com.atlascore.android.core.ai.LilithProfileSignals
-import com.atlascore.android.core.ai.LilithToolRegistry
+import com.atlascore.android.core.ai.LilithToolId
 import com.atlascore.android.core.model.AnimationScale
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.AtlasPersistedState
@@ -35,13 +35,13 @@ class V427JohnAdjustmentsTest {
                 content.contains("android.permission.CAMERA")
             )
         }
-        for (tool in LilithToolRegistry.allTools) {
+        for (tool in LilithToolId.entries) {
             assertFalse(
-                "Tool ${tool.id} should not mention Código 12",
+                "Tool ${tool.wireName} should not mention Código 12",
                 tool.plainDescription.contains("Código 12", ignoreCase = true)
             )
             assertFalse(
-                "Tool ${tool.id} should not mention chequeo inmediato",
+                "Tool ${tool.wireName} should not mention chequeo inmediato",
                 tool.plainDescription.contains("chequeo inmediato", ignoreCase = true)
             )
         }
@@ -134,5 +134,31 @@ class V427JohnAdjustmentsTest {
         assertEquals("Hace 1 día", AtlasStorageCleaner.ageLabel(now - 86_400_000L, now))
         assertEquals("Cachés", AtlasStorageCleaner.categoryLabel("cache"))
         assertEquals("Protegidos (No tocar)", AtlasStorageCleaner.categoryLabel("personal"))
+    }
+
+    @Test
+    fun quickShortcutsAppearOnceAtTopBeforeLilithAndWithoutDuplicateComprobarTodo() {
+        val candidates = listOf(
+            File("src/main/java/com/atlascore/android/ui/AtlasCoreScaffold.kt"),
+            File("app/src/main/java/com/atlascore/android/ui/AtlasCoreScaffold.kt")
+        )
+        val scaffoldFile = candidates.firstOrNull { it.exists() }
+        if (scaffoldFile != null) {
+            val content = scaffoldFile.readText()
+            val quickIdx = content.indexOf("\"Accesos rápidos\"")
+            val lilithIdx = content.indexOf("Lilith IA · Atlas Core v")
+            assertTrue("Accesos rápidos debe existir en AtlasCoreScaffold.kt", quickIdx >= 0)
+            assertTrue("Hero Lilith IA debe existir en AtlasCoreScaffold.kt", lilithIdx >= 0)
+            assertTrue("Accesos rápidos debe ir antes del hero Lilith IA", quickIdx < lilithIdx)
+            val occurrences = Regex("\"Accesos rápidos\"").findAll(content).count()
+            assertEquals("Accesos rápidos debe aparecer exactamente una vez", 1, occurrences)
+            assertFalse(
+                "Herramientas principales duplicadas no deben quedar abajo en InicioScreen",
+                content.contains("\"Herramientas principales\"")
+            )
+            val blockEnd = content.indexOf("// 1. Hero Lilith IA", quickIdx).coerceAtLeast(quickIdx)
+            val block = content.substring(quickIdx, blockEnd)
+            assertFalse("No debe repetirse Comprobar todo dentro de Accesos rápidos", block.contains("Comprobar todo"))
+        }
     }
 }

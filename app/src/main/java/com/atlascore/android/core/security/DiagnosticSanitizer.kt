@@ -10,8 +10,9 @@ object DiagnosticSanitizer {
     private val skKeyRegex = Regex("""sk-[0-9A-Za-z\-_]{12,}""")
     private val gskKeyRegex = Regex("""gsk_[0-9A-Za-z\-_]{12,}""")
     private val bearerRegex = Regex("""Bearer\s+[A-Za-z0-9\-_.~+/=]{10,}""", RegexOption.IGNORE_CASE)
-    private val xGoogKeyHeaderRegex = Regex("""(x-goog-api-key\s*[:=]\s*)([^\s,;]+)""", RegexOption.IGNORE_CASE)
-    private val queryKeyRegex = Regex("""([?&]key=)([^&\s]+)""", RegexOption.IGNORE_CASE)
+    private val xGoogKeyHeaderRegex = Regex("""(x-goog-api-key\s*[:=]\s*)([^\s,;"'}\]]+)""", RegexOption.IGNORE_CASE)
+    private val queryKeyRegex = Regex("""([?&]key=)([^&\s"'}\]]+)""", RegexOption.IGNORE_CASE)
+    private val unsafeControlCharsRegex = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]""")
 
     const val REDACTED_DNS_LABEL = "[DNS_PRIVADO_REDACTADO]"
 
@@ -81,5 +82,15 @@ object DiagnosticSanitizer {
         out = xGoogKeyHeaderRegex.replace(out) { m -> "${m.groupValues[1]}[API_KEY_REDACTADA]" }
         out = queryKeyRegex.replace(out) { m -> "${m.groupValues[1]}[API_KEY_REDACTADA]" }
         return out
+    }
+
+    /**
+     * Shared sanitizer for AI payloads, tool arguments, error details, and audit entries.
+     * Strips unsafe control characters (preserving tabs/newlines) and redacts secrets,
+     * emails, headers, and custom DNS hostnames without breaking JSON punctuation or URLs.
+     */
+    fun sanitize(raw: String, privateDnsHost: String? = null): String {
+        val cleaned = unsafeControlCharsRegex.replace(raw, "")
+        return redact(cleaned, privateDnsHost)
     }
 }

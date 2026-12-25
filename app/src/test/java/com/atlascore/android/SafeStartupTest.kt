@@ -33,4 +33,28 @@ class SafeStartupTest {
         val redacted = DiagnosticSanitizer.redact(raw, privateDnsHost = "No configurado")
         assertTrue(redacted.contains("No configurado"))
     }
+
+    @Test
+    fun diagnosticSanitizerSanitizeStripsControlCharsRedactsSecretsAndPreservesJsonAndUrls() {
+        val raw = "{\"pkg\":\"com.example\",\"err\":\"ok\u0000\u0007\u001B\",\"key\":\"AIzaSyAbCdEfGhIjKlMnOpQrStUv\",\"url\":\"https://api.example.com/v1?key=secret999&lang=es\",\"cite\":\"https://example.org/info\",\"hdr\":\"x-goog-api-key: secretHdrVal\",\"tok\":\"Bearer abcdef1234567890\",\"mail\":\"user@example.com\",\"dns\":\"priv.example.net\"}"
+        val sanitized = DiagnosticSanitizer.sanitize(raw, privateDnsHost = "priv.example.net")
+
+        assertFalse(sanitized.contains('\u0000'))
+        assertFalse(sanitized.contains('\u0007'))
+        assertFalse(sanitized.contains('\u001B'))
+        assertFalse(sanitized.contains("AIzaSyAbCdEfGhIjKlMnOpQrStUv"))
+        assertFalse(sanitized.contains("secret999"))
+        assertFalse(sanitized.contains("secretHdrVal"))
+        assertFalse(sanitized.contains("abcdef1234567890"))
+        assertFalse(sanitized.contains("user@example.com"))
+        assertFalse(sanitized.contains("priv.example.net"))
+
+        assertTrue(sanitized.startsWith("{\"pkg\":\"com.example\",\"err\":\"ok\""))
+        assertTrue(sanitized.endsWith("[DNS_PRIVADO_REDACTADO]\"}"))
+        assertTrue(sanitized.contains("\"url\":\"https://api.example.com/v1?key=[API_KEY_REDACTADA]&lang=es\""))
+        assertTrue(sanitized.contains("\"cite\":\"https://example.org/info\""))
+        assertTrue(sanitized.contains("\"hdr\":\"x-goog-api-key: [API_KEY_REDACTADA]\""))
+        assertTrue(sanitized.contains("\"tok\":\"Bearer [API_KEY_REDACTADA]\""))
+        assertTrue(sanitized.contains("\"mail\":\"[CORREO_REDACTADO]\""))
+    }
 }

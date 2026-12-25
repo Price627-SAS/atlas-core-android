@@ -3591,7 +3591,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             outcome = LilithExecutionOutcome.ERROR
             errorText = t.message ?: "Error al ejecutar la herramienta."
             summary = "No se pudo completar «${tool.displayTitle}»: $errorText"
-            resultJson = """{"status":"error","message":"${DiagnosticSanitizer.sanitize(errorText).replace("\"", "")}"}"""
+            val safeErr = DiagnosticSanitizer.sanitize(errorText)
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", " ")
+                .replace("\n", " ")
+            resultJson = """{"status":"error","message":"$safeErr"}"""
         }
 
         val entry = LilithToolRegistry.buildAuditEntry(

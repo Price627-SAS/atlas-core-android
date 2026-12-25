@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.7 (Apex Singularity): Lilith IA con control seguro por herramientas internas, confirmación por riesgo, búsqueda web con citas, Gemini 3.5 Flash Lite por defecto, limpiador seguro, 48 complementos firmados, descongelación garantizada y 12 comprobaciones honestas.",
+  "description": "Atlas Core v4.2.8 (Apex Singularity): accesos rápidos arriba del Panel sin scroll, Lilith IA con herramientas internas, Modo IA · Lilith con aprendizaje local, limpiador incremental agrupado, sin permiso de cámara ni Código 12.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

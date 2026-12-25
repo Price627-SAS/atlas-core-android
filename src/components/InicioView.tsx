@@ -21,6 +21,7 @@ import {
   PlayCircle,
   Plus,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -136,7 +137,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             role: 'local',
             text: alertText,
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.7',
+            model: 'Lilith IA v4.2.8',
           },
         ],
       }));
@@ -163,7 +164,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
             : 'Tareas pesadas reanudadas. Seguiré vigilando la temperatura.',
           at: new Date().toISOString(),
-          model: 'Lilith IA v4.2.7',
+          model: 'Lilith IA v4.2.8',
         },
       ],
     }));
@@ -444,9 +445,42 @@ export function InicioView({ onNavigate }: InicioViewProps) {
   };
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
+      {/* 0. Accesos rápidos arriba del Panel (visible sin scroll, compacto, sin repetir Comprobar todo) */}
+      <section className="space-y-2" aria-label="Accesos rápidos">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-bold text-[var(--ac-ink)]">Accesos rápidos</h2>
+          <span className="text-[11px] text-[var(--ac-ink-muted)]">Desliza para ver más</span>
+        </div>
+        <div className="flex overflow-x-auto gap-2 pb-1 lg:grid lg:grid-cols-8 lg:overflow-visible">
+          {[
+            { id: 'limpiar', label: 'Limpiar', icon: Trash2, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }) },
+            { id: 'pantalla', label: 'Pantalla', icon: Monitor, action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }) },
+            { id: 'memoria', label: 'Memoria', icon: MemoryStick, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }) },
+            { id: 'banco', label: 'Modo Banco', icon: ShieldCheck, action: () => onNavigate({ section: 'herramientas', category: 'apps' }) },
+            { id: 'diario', label: 'Diario', icon: BookLock, action: () => onNavigate({ section: 'ia', iaSub: 'diario' }) },
+            { id: 'juegos', label: 'Juegos', icon: Gamepad2, action: () => onNavigate({ section: 'juegos' }) },
+            { id: 'modulos', label: 'Módulos', icon: Blocks, action: () => onNavigate({ section: 'modulos' }) },
+            { id: 'sistema', label: 'Sistema', icon: Settings, action: () => onNavigate({ section: 'sistema' }) },
+          ].map((qa) => {
+            const Icon = qa.icon;
+            return (
+              <button
+                key={qa.id}
+                type="button"
+                onClick={qa.action}
+                className="shrink-0 min-w-[82px] lg:min-w-0 min-h-[48px] px-3 py-2 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] flex flex-col items-center justify-center gap-1 transition-colors ac-focus"
+              >
+                <Icon className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+                <span className="text-[11px] font-semibold text-[var(--ac-ink)] whitespace-nowrap leading-none">{qa.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 1. Hero Lilith IA Pulido (Avatar vectorial SVG + botones claros + Clima de hoy + estado de voz) */}
-      <section className="ac-hero-glow p-6 sm:p-8">
+      <section className="ac-hero-glow p-5 sm:p-7">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
           <LilithAvatar size="lg" listening={voiceHeroStatus?.kind === 'listening'} />
           <div className="min-w-0 flex-1 space-y-2.5">
@@ -458,7 +492,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               <span aria-hidden="true">·</span>
               <span>Asistente privada en tu equipo</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">Atlas Core v4.2.7</span>
+              <span className="font-mono-tabular">Atlas Core v4.2.8</span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance">
               Hola, soy Lilith. ¿Revisamos cómo está tu equipo hoy?
@@ -697,38 +731,6 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             )}
           </div>
         )}
-      </section>
-
-      {/* 2b. Accesos rápidos solicitados (Limpiar, Pantalla, Modo Banco, Memoria, Diario, Comprobar todo) */}
-      <section className="space-y-3" aria-label="Accesos rápidos">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold">Accesos rápidos</h2>
-          <span className="text-xs text-[var(--ac-ink-muted)]">Todo a la mano en un toque</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {[
-            { id: 'limpiar', label: 'Limpiar', desc: 'Espacio y restos', icon: Trash2, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }) },
-            { id: 'pantalla', label: 'Pantalla', desc: 'Resolución y panel', icon: Monitor, action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }) },
-            { id: 'banco', label: 'Modo Banco', desc: 'Proteger apps banco', icon: ShieldCheck, action: () => onNavigate({ section: 'herramientas', category: 'apps' }) },
-            { id: 'memoria', label: 'Memoria', desc: 'Liberar RAM segura', icon: MemoryStick, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }) },
-            { id: 'diario', label: 'Diario', desc: 'Historial y revertir', icon: BookLock, action: () => onNavigate({ section: 'ia', iaSub: 'diario' }) },
-            { id: 'comprobar', label: 'Comprobar todo', desc: 'Revisión guiada', icon: CheckCircle2, action: () => handleTodo() },
-          ].map((qa) => {
-            const Icon = qa.icon;
-            return (
-              <button
-                key={qa.id}
-                type="button"
-                onClick={qa.action}
-                className="ac-card-expressive p-3.5 text-left flex flex-col gap-1.5 hover:border-[var(--ac-accent)] transition-colors ac-focus"
-              >
-                <Icon className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-                <span className="text-sm font-semibold text-[var(--ac-ink)] leading-tight">{qa.label}</span>
-                <span className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{qa.desc}</span>
-              </button>
-            );
-          })}
-        </div>
       </section>
 
       {/* 3. Perfiles — un solo Activo, sin Hz ni 0.2x en Principiante */}
@@ -1482,7 +1484,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           Espejo web honesto: los sensores y ajustes exclusivos del teléfono solo se ejecutan en la app Android.
         </p>
         <p className="font-medium text-[var(--ac-ink)]">
-          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.7
+          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.8
         </p>
       </footer>
 

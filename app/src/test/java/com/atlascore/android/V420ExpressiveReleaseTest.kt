@@ -24,7 +24,7 @@ class V420ExpressiveReleaseTest {
         assertTrue("VERSION_NAME inválido: ${BuildConfig.VERSION_NAME}", match != null)
         val (maj, min, patch) = match!!.destructured
         assertEquals(maj.toInt() * 1000 + min.toInt() * 100 + patch.toInt(), BuildConfig.VERSION_CODE)
-        assertTrue("VERSION_CODE debe ser >= 4207", BuildConfig.VERSION_CODE >= 4207)
+        assertTrue("VERSION_CODE debe ser >= 4208", BuildConfig.VERSION_CODE >= 4208)
     }
 
     @Test

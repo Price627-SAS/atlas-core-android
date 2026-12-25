@@ -185,7 +185,7 @@ export function IaView({ subSection: controlledSub, onChangeSubSection, onNaviga
   }, [state.telemetry, state.journal.length]);
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v4.2.7 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.2.8 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 ThermalC: ${state.telemetry.tempC ?? 'No disponible'} (${thermal})
 Battery: ${state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'No disponible'} charging=${state.telemetry.charging ?? 'N/D'}
@@ -239,7 +239,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
           role: 'local',
           text: 'Nueva conversación lista. Pregúntame lo que necesites o pídeme «Clima de hoy».',
           at: now,
-          model: 'Lilith IA v4.2.7',
+          model: 'Lilith IA v4.2.8',
           provider: 'local',
         },
       ],
@@ -735,7 +735,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         role: 'local',
         text: localReply,
         at: new Date().toISOString(),
-        model: 'Lilith Local v4.2.7',
+        model: 'Lilith Local v4.2.8',
         provider: 'local',
         sourceKind: 'LOCAL_HONEST',
       };
@@ -1986,7 +1986,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
           Créditos: <strong className="text-[var(--ac-ink)]">John</strong> (Arquitecto) ·{' '}
           <strong className="text-[var(--ac-accent)]">Lilith</strong> (IA local y asistente)
         </span>
-        <span className="font-mono-tabular">Atlas Core v4.2.7</span>
+        <span className="font-mono-tabular">Atlas Core v4.2.8</span>
       </div>
     </div>
   );
