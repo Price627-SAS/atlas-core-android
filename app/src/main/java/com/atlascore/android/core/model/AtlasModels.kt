@@ -1,5 +1,7 @@
 package com.atlascore.android.core.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -656,8 +658,10 @@ data class DeviceSnapshot(
     val systemThermalStatus: Int? = null
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class AtlasPersistedState(
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val schemaVersion: Int = 29,
     val themePreset: ThemePreset = ThemePreset.CARBON,
     val darkModeOverride: Boolean? = true,
