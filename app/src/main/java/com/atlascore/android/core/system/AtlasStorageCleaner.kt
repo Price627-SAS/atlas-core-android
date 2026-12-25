@@ -478,7 +478,7 @@ object AtlasStorageCleaner {
             runCatching {
                 val treeUri = Uri.parse(uriStr)
                 val docRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching
-                walkSafTree(docRoot, depth = 0, maxDepth = 3, items = items, installedPackages = installedPackages, treeLabel = docRoot.name ?: "Carpeta SAF")
+                val safDeadlineMs = System.currentTimeMillis() + 20_000L; walkSafTree(docRoot, depth = 0, maxDepth = 3, items = items, installedPackages = installedPackages, treeLabel = docRoot.name ?: "Carpeta SAF", isCancelled = isCancelled, deadlineMs = safDeadlineMs, onSafProgress = { filesScanned = items.size; totalFoundBytes = items.values.sumOf { it.sizeBytes }; emitProgress("Revisando carpeta autorizada", docRoot.name ?: "SAF", 76, forceItems = true) }); if (!isCancelled() && System.currentTimeMillis() > safDeadlineMs) warnings += "Carpeta autorizada muy lenta: SAF se detuvo a los 20 s y se conservaron los resultados parciales."
                 totalFoundBytes = items.values.sumOf { it.sizeBytes }
                 filesScanned = items.size
             }.onFailure { warnings += "Carpeta autorizada no accesible (${it.javaClass.simpleName})." }
@@ -588,13 +588,13 @@ object AtlasStorageCleaner {
         maxDepth: Int,
         items: MutableMap<String, CleanerFileItem>,
         installedPackages: Set<String>,
-        treeLabel: String
+        treeLabel: String, isCancelled: () -> Boolean = { false }, deadlineMs: Long = Long.MAX_VALUE, onSafProgress: () -> Unit = {}
     ) {
-        if (depth > maxDepth || items.size > 650) return
-        val children = runCatching { node.listFiles() }.getOrNull() ?: return
-        for (child in children) {
+        if (depth > maxDepth || items.size > 650 || isCancelled() || System.currentTimeMillis() > deadlineMs) return
+        val children = runCatching { node.listFiles() }.getOrNull()?.take(400) ?: return
+        for (child in children) { if (isCancelled() || System.currentTimeMillis() > deadlineMs) return
             if (child.isDirectory) {
-                walkSafTree(child, depth + 1, maxDepth, items, installedPackages, treeLabel)
+                walkSafTree(child, depth + 1, maxDepth, items, installedPackages, treeLabel, isCancelled, deadlineMs, onSafProgress)
             } else if (child.isFile) {
                 val name = child.name ?: continue
                 val uriStr = child.uri.toString()
@@ -609,7 +609,7 @@ object AtlasStorageCleaner {
                     sourceLabel = "Carpeta: $treeLabel",
                     safUriString = uriStr
                 )
-                items[uriStr] = item.copy(id = "saf_${uriStr.hashCode()}")
+                items[uriStr] = item.copy(id = "saf_${uriStr.hashCode()}"); if (items.size % 10 == 0) onSafProgress()
             }
         }
     }
