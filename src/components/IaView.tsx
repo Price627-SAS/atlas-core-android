@@ -37,23 +37,46 @@ import {
   hasSessionApiKey,
   maskApiKey,
   redactSecretsFromText,
+  sendGeminiFunctionResponseTurn,
   sendRemoteAiChat,
   setSessionApiKey,
   testAiProviderConnection,
 } from '../core/aiProviders';
+import {
+  buildLilithAuditEntry,
+  buildPendingLilithProposal,
+  canRevertAuditEntry,
+  canSkipLilithConfirmation,
+  computeWebUxModeFromArg,
+  formatCurrentTimestampWithZone,
+  LILITH_RISK_META,
+  LILITH_SOURCE_LABELS,
+  LILITH_TOOL_REGISTRY,
+  LilithToolAuditEntry,
+  LilithToolRisk,
+  LilithUserDecision,
+  PendingLilithToolCall,
+  readPermissionsSummaryHonest,
+  sectionToAtlasRoute,
+  summarizeWebStateSnapshot,
+  validateLilithToolCall,
+} from '../core/lilithTools';
 import { humanizeForBeginners } from '../core/antiJargon';
 import {
   AiChatMessage,
   AiConversationThread,
   AiProviderKind,
   AtlasRoute,
+  AtlasState,
   AutonomyLevel,
   IaSubSection,
   LocalModelSpec,
   NavSection,
   OnlineAiConfig,
+  V4ThemePalette,
 } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import { LilithToolModal } from './LilithToolModal';
 import { ModulosView } from './ModulosView';
 import { SistemaView } from './SistemaView';
 import { DiarioView } from './DiarioView';
@@ -66,9 +89,9 @@ interface IaViewProps {
   onNavigate?: (target: NavSection | AtlasRoute) => void;
 }
 
-export function IaView({ subSection: controlledSub, onChangeSubSection }: IaViewProps = {}) {
+export function IaView({ subSection: controlledSub, onChangeSubSection, onNavigate }: IaViewProps = {}) {
   const { state, setState, pushToast } = useAtlas();
-  const [tab, setTab] = useState<'local' | 'runtime' | 'settings'>('local');
+  const [tab, setTab] = useState<'local' | 'actions' | 'runtime' | 'settings'>('local');
   const [internalSub, setInternalSub] = useState<IaSubSection>('hub');
   const subSection = controlledSub ?? internalSub;
   const setSubSection = (next: IaSubSection) => {
@@ -106,7 +129,18 @@ export function IaView({ subSection: controlledSub, onChangeSubSection }: IaView
   const [deleteThreadTarget, setDeleteThreadTarget] = useState<AiConversationThread | null>(null);
 
   // Chat input, attachment, voice, streaming
-  const [chatInput, setChatInput] = useState('');
+  const [chatInput, setChatInput] = useState(() => {
+    try {
+      const pending = window.sessionStorage.getItem('atlas.pendingLilithPrompt');
+      if (pending) {
+        window.sessionStorage.removeItem('atlas.pendingLilithPrompt');
+        return pending;
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  });
   const [attachedFile, setAttachedFile] = useState<{ name: string; content: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
@@ -129,6 +163,10 @@ export function IaView({ subSection: controlledSub, onChangeSubSection }: IaView
   const [includeSummaryInSend, setIncludeSummaryInSend] = useState(true);
   const [pendingRemoteSend, setPendingRemoteSend] = useState<{ text: string; attachedName?: string } | null>(null);
   const [downloadModelTarget, setDownloadModelTarget] = useState<LocalModelSpec | null>(null);
+  const [pendingToolCall, setPendingToolCall] = useState<PendingLilithToolCall | null>(null);
+  const [auditRiskFilter, setAuditRiskFilter] = useState<'ALL' | LilithToolRisk>('ALL');
+  const lilithLog = state.lilithActionLog ?? [];
+  const lowRiskOptIns = state.lilithLowRiskAutoApproveToolIds ?? [];
 
   const sessionKeyPresent = useMemo(
     () => (keyVersionTick >= 0 ? hasSessionApiKey(aiConfig.provider) : false),
@@ -147,7 +185,7 @@ export function IaView({ subSection: controlledSub, onChangeSubSection }: IaView
   }, [state.telemetry, state.journal.length]);
 
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v4.2.6 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.2.7 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 ThermalC: ${state.telemetry.tempC ?? 'No disponible'} (${thermal})
 Battery: ${state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'No disponible'} charging=${state.telemetry.charging ?? 'N/D'}
@@ -199,9 +237,9 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         {
           id: `welcome_${Date.now()}`,
           role: 'local',
-          text: 'Nueva conversación lista. Pregúntame lo que necesites o di «Código 12» para revisar tu equipo.',
+          text: 'Nueva conversación lista. Pregúntame lo que necesites o pídeme «Clima de hoy».',
           at: now,
-          model: 'Lilith IA v4.2.6',
+          model: 'Lilith IA v4.2.7',
           provider: 'local',
         },
       ],
@@ -286,8 +324,349 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         provider,
         model: preset.models[0],
         baseUrl: preset.defaultBaseUrl,
+        modelCustomized: false,
+        enableWebSearchGrounding: aiConfig.enableWebSearchGrounding !== false,
       },
     }));
+  };
+
+  const appendAuditEntry = (entry: LilithToolAuditEntry) => {
+    setState((prev) => ({
+      ...prev,
+      lilithActionLog: [entry, ...(prev.lilithActionLog ?? [])].slice(0, 120),
+    }));
+  };
+
+  const executeValidatedTool = async (
+    pending: PendingLilithToolCall,
+    decision: LilithUserDecision,
+    allowLowRiskFuture: boolean,
+  ) => {
+    const { tool, validatedArgs } = pending;
+    let beforeJson: string | undefined;
+    let afterJson: string | undefined;
+    let resultObj: Record<string, unknown> = { ok: true };
+    let resultSummary = '';
+
+    try {
+      if (allowLowRiskFuture && tool.risk === 'LOW' && !tool.readOnly) {
+        setState((prev) => ({
+          ...prev,
+          lilithLowRiskAutoApproveToolIds: Array.from(
+            new Set([...(prev.lilithLowRiskAutoApproveToolIds ?? []), tool.id]),
+          ),
+        }));
+      }
+
+      switch (tool.id) {
+        case 'navigate_section': {
+          const target = sectionToAtlasRoute(validatedArgs.section);
+          onNavigate?.(target);
+          resultSummary = `Navegación solicitada a «${validatedArgs.section}».`;
+          resultObj = { ok: true, navigatedTo: validatedArgs.section };
+          break;
+        }
+        case 'get_device_status': {
+          const snap = summarizeWebStateSnapshot(state);
+          resultSummary = `Estado consultado (${formatCurrentTimestampWithZone()}).`;
+          resultObj = { ok: true, snapshot: snap, timestamp: formatCurrentTimestampWithZone() };
+          break;
+        }
+        case 'get_permissions_status': {
+          const perms = readPermissionsSummaryHonest();
+          resultSummary = perms.headline;
+          resultObj = { ok: true, ...perms };
+          break;
+        }
+        case 'open_permission_settings': {
+          onNavigate?.({ section: 'sistema' });
+          resultSummary = `Guía abierta para el permiso «${validatedArgs.permission}».`;
+          resultObj = { ok: true, permission: validatedArgs.permission, note: 'Ajustes nativos solo disponibles en Android.' };
+          break;
+        }
+        case 'run_full_check': {
+          onNavigate?.({ section: 'inicio' });
+          resultSummary = 'Revisión completa de 12 puntos iniciada desde el Panel.';
+          resultObj = { ok: true, routedTo: 'panel_full_check' };
+          break;
+        }
+        case 'set_theme_preset': {
+          beforeJson = JSON.stringify({
+            v4Palette: state.v4Palette ?? 'apex_cyber',
+            darkModePreference: state.darkModePreference,
+          });
+          const nextPalette = (validatedArgs.palette as V4ThemePalette | undefined) ?? state.v4Palette ?? 'apex_cyber';
+          const nextDark =
+            validatedArgs.darkMode === 'light'
+              ? 'light'
+              : validatedArgs.darkMode === 'dark'
+                ? 'dark'
+                : validatedArgs.darkMode === 'system'
+                  ? 'auto'
+                  : state.darkModePreference;
+          setState((prev) => ({
+            ...prev,
+            v4Palette: nextPalette,
+            darkModePreference: nextDark,
+          }));
+          afterJson = JSON.stringify({ v4Palette: nextPalette, darkModePreference: nextDark });
+          resultSummary = `Tema actualizado (${nextPalette} / ${nextDark}).`;
+          resultObj = { ok: true, palette: nextPalette, darkMode: nextDark };
+          break;
+        }
+        case 'set_ux_mode': {
+          beforeJson = JSON.stringify({ uxMode: state.uxMode });
+          const nextUx = computeWebUxModeFromArg(validatedArgs.uxMode);
+          setState((prev) => ({ ...prev, uxMode: nextUx }));
+          afterJson = JSON.stringify({ uxMode: nextUx });
+          resultSummary = `Modo cambiado a ${nextUx}.`;
+          resultObj = { ok: true, uxMode: nextUx };
+          break;
+        }
+        case 'apply_profile': {
+          beforeJson = JSON.stringify({ activeProfileId: state.activeProfileId });
+          setState((prev) => ({ ...prev, activeProfileId: validatedArgs.profileId }));
+          afterJson = JSON.stringify({ activeProfileId: validatedArgs.profileId });
+          resultSummary = `Perfil cambiado a «${validatedArgs.profileId}».`;
+          resultObj = { ok: true, profileId: validatedArgs.profileId };
+          break;
+        }
+        case 'unfreeze_app': {
+          const pkg = validatedArgs.packageName;
+          const prevFrozen = (state.frozenAppRecords ?? []).find((r) => r.packageName === pkg);
+          beforeJson = JSON.stringify({ packageName: pkg, wasFrozen: Boolean(prevFrozen) });
+          setState((prev) => ({
+            ...prev,
+            frozenAppRecords: (prev.frozenAppRecords ?? []).filter((r) => r.packageName !== pkg),
+          }));
+          afterJson = JSON.stringify({ packageName: pkg, wasFrozen: false });
+          resultSummary = `«${pkg}» marcada como descongelada en el espejo web (ejecución real en Android).`;
+          resultObj = { ok: true, packageName: pkg, unfrozen: true };
+          break;
+        }
+        case 'freeze_app': {
+          const pkg = validatedArgs.packageName;
+          beforeJson = JSON.stringify({ packageName: pkg, wasFrozen: false });
+          setState((prev) => ({
+            ...prev,
+            frozenAppRecords: [
+              ...(prev.frozenAppRecords ?? []).filter((r) => r.packageName !== pkg),
+              {
+                packageName: pkg,
+                label: pkg,
+                frozenAtIso: new Date().toISOString(),
+                bridgeUsed: 'Espejo web (solo registro)',
+                method: 'lilith_tool_confirmed',
+                verified: false,
+              },
+            ],
+          }));
+          afterJson = JSON.stringify({ packageName: pkg, wasFrozen: true });
+          resultSummary = `«${pkg}» registrada como congelada en el espejo web (en Android usa PackageManager/Shizuku real).`;
+          resultObj = { ok: true, packageName: pkg, frozen: true };
+          break;
+        }
+        case 'reset_lilith_preferences': {
+          setState((prev) => ({ ...prev, lilithLowRiskAutoApproveToolIds: [] }));
+          resultSummary = 'Aprobaciones individuales de riesgo bajo restablecidas (irreversible).';
+          resultObj = { ok: true, cleared: true };
+          break;
+        }
+      }
+
+      const auditEntry = buildLilithAuditEntry({
+        tool,
+        args: validatedArgs,
+        decision,
+        outcome: 'OK',
+        resultSummary,
+        beforeStateJson: beforeJson,
+        afterStateJson: afterJson,
+      });
+      appendAuditEntry(auditEntry);
+      pushToast(`${tool.displayTitle}: ${resultSummary}`, 'ok');
+
+      // Send exact functionResponse back to Gemini if key is present
+      const key = getSessionApiKey('gemini');
+      if (aiConfig.provider === 'gemini' && key) {
+        try {
+          const followUp = await sendGeminiFunctionResponseTurn({
+            config: aiConfig,
+            apiKey: key,
+            history: activeThread.messages,
+            latestUserText: pending.originalUserPrompt,
+            systemInstruction: 'Resume claramente el resultado real devuelto por functionResponse en español llano.',
+            functionName: tool.id,
+            functionArgs: validatedArgs,
+            functionResult: resultObj,
+          });
+          updateThreadMessages(activeThread.id, (msgs) => [
+            ...msgs,
+            {
+              id: `tr_${Date.now()}`,
+              role: 'online',
+              text: followUp,
+              at: new Date().toISOString(),
+              model: aiConfig.model,
+              provider: 'gemini',
+              sourceKind: 'INTERNAL_TOOL',
+            },
+          ]);
+        } catch (err) {
+          updateThreadMessages(activeThread.id, (msgs) => [
+            ...msgs,
+            {
+              id: `tr_local_${Date.now()}`,
+              role: 'local',
+              text: `${resultSummary} (No se pudo enviar resumen adicional a Gemini: ${redactSecretsFromText(err instanceof Error ? err.message : 'error de red')})`,
+              at: new Date().toISOString(),
+              model: 'Herramienta interna',
+              sourceKind: 'INTERNAL_TOOL',
+            },
+          ]);
+        }
+      } else {
+        updateThreadMessages(activeThread.id, (msgs) => [
+          ...msgs,
+          {
+            id: `tr_local_${Date.now()}`,
+            role: 'local',
+            text: resultSummary,
+            at: new Date().toISOString(),
+            model: 'Herramienta interna',
+            sourceKind: 'INTERNAL_TOOL',
+          },
+        ]);
+      }
+    } catch (err) {
+      const msg = redactSecretsFromText(err instanceof Error ? err.message : 'Error al ejecutar la herramienta.');
+      appendAuditEntry(
+        buildLilithAuditEntry({
+          tool,
+          args: validatedArgs,
+          decision,
+          outcome: 'ERROR',
+          resultSummary: 'La ejecución falló.',
+          errorMessage: msg,
+        }),
+      );
+      pushToast(msg, 'danger');
+    }
+  };
+
+  const handleRejectToolCall = (reason: 'rejected' | 'timeout') => {
+    if (!pendingToolCall) return;
+    const target = pendingToolCall;
+    setPendingToolCall(null);
+    appendAuditEntry(
+      buildLilithAuditEntry({
+        tool: target.tool,
+        args: target.validatedArgs,
+        decision: reason === 'timeout' ? 'TIMED_OUT' : 'REJECTED',
+        outcome: 'CANCELLED',
+        resultSummary:
+          reason === 'timeout'
+            ? 'Acción denegada automáticamente por tiempo agotado.'
+            : 'Acción denegada por el usuario.',
+      }),
+    );
+    pushToast(
+      reason === 'timeout' ? 'Acción cancelada por tiempo agotado (no se ejecutó).' : 'Acción denegada (no se ejecutó).',
+      'info',
+    );
+  };
+
+  const handleRevertAuditEntry = (entry: LilithToolAuditEntry) => {
+    if (!canRevertAuditEntry(entry) || !entry.beforeStateJson) return;
+    try {
+      const before = JSON.parse(entry.beforeStateJson) as Record<string, unknown>;
+      const def = LILITH_TOOL_REGISTRY[entry.toolId as keyof typeof LILITH_TOOL_REGISTRY];
+      if (!def) return;
+      switch (entry.toolId) {
+        case 'set_theme_preset':
+          setState((prev) => ({
+            ...prev,
+            v4Palette: (before.v4Palette as V4ThemePalette) ?? prev.v4Palette,
+            darkModePreference: (before.darkModePreference as AtlasState['darkModePreference']) ?? prev.darkModePreference,
+          }));
+          break;
+        case 'set_ux_mode':
+          setState((prev) => ({
+            ...prev,
+            uxMode: computeWebUxModeFromArg(String(before.uxMode ?? 'principiante')),
+          }));
+          break;
+        case 'apply_profile':
+          setState((prev) => ({
+            ...prev,
+            activeProfileId: String(before.activeProfileId ?? prev.activeProfileId),
+          }));
+          break;
+        case 'freeze_app': {
+          const pkg = String(before.packageName ?? '');
+          setState((prev) => ({
+            ...prev,
+            frozenAppRecords: (prev.frozenAppRecords ?? []).filter((r) => r.packageName !== pkg),
+          }));
+          break;
+        }
+        case 'unfreeze_app': {
+          const pkg = String(before.packageName ?? '');
+          if (before.wasFrozen && pkg) {
+            setState((prev) => ({
+              ...prev,
+              frozenAppRecords: [
+                ...(prev.frozenAppRecords ?? []).filter((r) => r.packageName !== pkg),
+                {
+                  packageName: pkg,
+                  label: pkg,
+                  frozenAtIso: new Date().toISOString(),
+                  bridgeUsed: 'Reversión desde Diario de Lilith',
+                  method: 'lilith_revert',
+                  verified: false,
+                },
+              ],
+            }));
+          }
+          break;
+        }
+        default:
+          pushToast('Esta entrada no tiene reversión automática segura.', 'warn');
+          return;
+      }
+
+      const revertLog = buildLilithAuditEntry({
+        tool: def,
+        args: { revertedEntry: entry.id },
+        decision: 'APPROVED',
+        outcome: 'REVERTED',
+        resultSummary: `Revertida acción previa «${entry.toolLabel}» (${entry.id}).`,
+        beforeStateJson: entry.afterStateJson,
+        afterStateJson: entry.beforeStateJson,
+        revertedFromEntryId: entry.id,
+      });
+
+      setState((prev) => ({
+        ...prev,
+        lilithActionLog: [
+          revertLog,
+          ...(prev.lilithActionLog ?? []).map((item) =>
+            item.id === entry.id ? { ...item, reverted: true } : item,
+          ),
+        ].slice(0, 120),
+      }));
+      pushToast(`Revertida: ${entry.toolLabel}`, 'ok');
+    } catch {
+      pushToast('No se pudo leer el estado anterior para revertir.', 'danger');
+    }
+  };
+
+  const handleRevokeLowRiskTool = (toolId: string) => {
+    setState((prev) => ({
+      ...prev,
+      lilithLowRiskAutoApproveToolIds: (prev.lilithLowRiskAutoApproveToolIds ?? []).filter((id) => id !== toolId),
+    }));
+    pushToast('Aprobación individual revocada.', 'info');
   };
 
   const handleSaveSessionKey = () => {
@@ -356,8 +735,9 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         role: 'local',
         text: localReply,
         at: new Date().toISOString(),
-        model: 'Lilith Local v4.2.6',
+        model: 'Lilith Local v4.2.7',
         provider: 'local',
+        sourceKind: 'LOCAL_HONEST',
       };
       updateThreadMessages(threadId, (msgs) => [...msgs, userMsg, botMsg]);
       return;
@@ -388,6 +768,8 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         redactedSummary,
         includeTelemetrySummary: includeSummaryInSend,
         isBeginner,
+        enableFunctionTools: aiConfig.provider === 'gemini',
+        enableGoogleSearch: aiConfig.enableWebSearchGrounding !== false,
         signal: controller.signal,
         onDelta: (partial) => {
           updateThreadMessages(threadId, (msgs) =>
@@ -395,13 +777,58 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
           );
         },
       });
+      const fallbackText =
+        result.text ||
+        (result.functionCalls.length > 0
+          ? `Lilith propone usar «${result.functionCalls[0].name}». Revisa el diálogo de confirmación antes de ejecutar.`
+          : '');
       updateThreadMessages(threadId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, text: result.text, model: result.model, streaming: false, error: undefined }
+            ? {
+                ...m,
+                text: fallbackText,
+                model: result.model,
+                streaming: false,
+                error: undefined,
+                sourceKind: result.sourceKind,
+                citations: result.citations,
+                dataTimestampLabel: result.dataTimestampLabel,
+              }
             : m,
         ),
       );
+
+      // Process validated functionCall proposal (strict allowlist + risk confirmation!)
+      if (result.functionCalls.length > 0) {
+        const firstCall = result.functionCalls[0];
+        const validation = validateLilithToolCall(firstCall.name, firstCall.args);
+        if (!validation.valid) {
+          pushToast(validation.reason, 'danger');
+          const fallbackDef = LILITH_TOOL_REGISTRY.reset_lilith_preferences;
+          appendAuditEntry(
+            buildLilithAuditEntry({
+              tool: { ...fallbackDef, id: 'reset_lilith_preferences', displayTitle: firstCall.name },
+              args: {},
+              decision: 'BLOCKED',
+              outcome: 'ERROR',
+              resultSummary: 'Propuesta rechazada por validación estricta.',
+              errorMessage: validation.reason,
+            }),
+          );
+        } else {
+          const proposal = buildPendingLilithProposal(validation.tool, validation.args, combinedPrompt);
+          if (canSkipLilithConfirmation(validation.tool, lowRiskOptIns)) {
+            await executeValidatedTool(
+              proposal,
+              validation.tool.readOnly ? 'READ_ONLY' : 'AUTO_LOW_OPT_IN',
+              false,
+            );
+          } else {
+            setPendingToolCall(proposal);
+          }
+        }
+      }
     } catch (err) {
       const aborted = err instanceof DOMException && err.name === 'AbortError';
       const errMsg = aborted
@@ -467,7 +894,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
     }
   };
 
-  const handleVoiceCode12 = () => {
+  const handleVoiceInput = () => {
     const win = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
     const SpeechRecognitionAPI = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRecognitionAPI) {
@@ -493,7 +920,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
 
       recognition.onstart = () => {
         setIsListeningVoice(true);
-        setVoiceStatusText('Lilith escuchando (di «Código 12» u otra pregunta)…');
+        setVoiceStatusText('Lilith escuchando (pregunta lo que necesites, por ejemplo «Clima de hoy»)...');
       };
 
       recognition.onresult = (event) => {
@@ -693,6 +1120,7 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
             { id: 'local', label: 'Chat' },
+            { id: 'actions', label: `Acciones (${lilithLog.length})` },
             { id: 'settings', label: 'Ajustes y clave' },
             { id: 'runtime', label: isBeginner ? 'Motor local' : 'Runtimes locales' },
           ] as const).map((t) => (
@@ -966,13 +1394,37 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
                       </div>
                     )}
 
+                    {m.citations && m.citations.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-[var(--ac-border)] space-y-1">
+                        <p className="text-[10px] font-semibold text-[var(--ac-accent)]">
+                          Fuentes web {m.dataTimestampLabel ? `· ${m.dataTimestampLabel}` : ''}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {m.citations.map((cit) => (
+                            <a
+                              key={cit.url}
+                              href={cit.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[var(--ac-accent)] hover:underline truncate max-w-[240px]"
+                            >
+                              {cit.title}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                       <span
                         className={`text-[10px] font-mono-tabular ${
                           m.role === 'user' ? 'opacity-80' : 'text-[var(--ac-ink-muted)]'
                         }`}
                       >
-                        {m.role === 'user' ? 'Tú' : m.model || 'Lilith IA'} · {new Date(m.at).toLocaleTimeString()}
+                        {m.role === 'user' ? 'Tú' : m.model || 'Lilith IA'}
+                        {m.sourceKind && m.role !== 'user' ? ` · ${LILITH_SOURCE_LABELS[m.sourceKind]}` : ''}
+                        {' · '}
+                        {new Date(m.at).toLocaleTimeString()}
                       </span>
 
                       {m.role !== 'user' && m.text.trim().length > 0 && (
@@ -1050,14 +1502,14 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
                     handleSubmitChat(e);
                   }
                 }}
-                placeholder="Escribe tu pregunta (Shift+Enter para salto de línea) o di «Código 12»…"
+                placeholder="Escribe tu pregunta (Shift+Enter para salto de línea), p. ej. «Clima de hoy en Madrid»…"
                 className="w-full px-3.5 py-2.5 text-sm rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-bg)] resize-y ac-focus"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleVoiceCode12}
+                    onClick={handleVoiceInput}
                     aria-label="Hablar con Lilith"
                     className={`px-3 py-2 rounded-[12px] border min-h-[40px] inline-flex items-center gap-1.5 text-xs font-medium ac-focus ${
                       isListeningVoice
@@ -1161,7 +1613,11 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
                     onChange={(e) =>
                       setState((prev) => ({
                         ...prev,
-                        onlineAiConfig: { ...aiConfig, model: e.target.value },
+                        onlineAiConfig: {
+                          ...aiConfig,
+                          model: e.target.value,
+                          modelCustomized: true,
+                        },
                       }))
                     }
                     className="w-full px-3 py-2 text-xs rounded-[12px] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
@@ -1258,6 +1714,138 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
                   </p>
                 )}
               </div>
+
+              {aiConfig.provider === 'gemini' && (
+                <label className="flex items-start gap-2.5 text-xs text-[var(--ac-ink)] cursor-pointer pt-2 border-t border-[var(--ac-border)]">
+                  <input
+                    type="checkbox"
+                    checked={aiConfig.enableWebSearchGrounding !== false}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        onlineAiConfig: {
+                          ...aiConfig,
+                          enableWebSearchGrounding: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="mt-0.5 accent-[var(--ac-accent)]"
+                  />
+                  <span>
+                    Permitir búsqueda web con fuentes citadas para clima, noticias y datos actuales (cuando Gemini lo soporte).
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'actions' && (
+        <div className="ac-surface p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold">Diario de acciones de Lilith</h2>
+              <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+                Registro auditable de cada herramienta propuesta, decisión tuya, argumentos redactados y botón Revertir cuando sea seguro.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(['ALL', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map((rk) => (
+                <button
+                  key={rk}
+                  type="button"
+                  onClick={() => setAuditRiskFilter(rk)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ac-focus ${
+                    auditRiskFilter === rk
+                      ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border-[var(--ac-border-strong)]'
+                      : 'text-[var(--ac-ink-muted)] border-[var(--ac-border)]'
+                  }`}
+                >
+                  {rk === 'ALL' ? 'Todos' : LILITH_RISK_META[rk].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {lowRiskOptIns.length > 0 && (
+            <div className="p-3.5 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2">
+              <p className="text-xs font-semibold text-[var(--ac-ink)]">
+                Preferencias individuales activas (solo riesgo bajo, revocables)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {lowRiskOptIns.map((tid) => (
+                  <button
+                    key={tid}
+                    type="button"
+                    onClick={() => handleRevokeLowRiskTool(tid)}
+                    className="text-[11px] px-2.5 py-1 rounded-full border border-[var(--ac-danger)]/40 text-[var(--ac-danger)] hover:bg-[var(--ac-danger-soft)]"
+                  >
+                    Revocar: {tid}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {lilithLog.filter((e) => auditRiskFilter === 'ALL' || e.risk === auditRiskFilter).length === 0 ? (
+            <p className="text-xs text-[var(--ac-ink-muted)] py-6 text-center">
+              Aún no hay acciones de herramientas registradas por Lilith en este filtro.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {lilithLog
+                .filter((e) => auditRiskFilter === 'ALL' || e.risk === auditRiskFilter)
+                .map((entry) => {
+                  const rm = LILITH_RISK_META[entry.risk];
+                  const revertible = canRevertAuditEntry(entry);
+                  return (
+                    <div
+                      key={entry.id}
+                      className="p-3.5 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-1.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--ac-ink)]">{entry.toolLabel}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] px-2 py-0.5 rounded-full border border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                            Riesgo {rm.label}
+                          </span>
+                          <span className="text-[10px] font-mono-tabular text-[var(--ac-ink-muted)]">
+                            {new Date(entry.timestampIso).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[var(--ac-ink-muted)]">
+                        Decisión: <strong>{entry.userDecision}</strong> · Resultado: <strong>{entry.outcome}</strong>
+                      </p>
+                      <p className="text-[var(--ac-ink)]">{entry.resultSummary}</p>
+                      {entry.errorMessage && (
+                        <p className="text-[var(--ac-danger)]">{entry.errorMessage}</p>
+                      )}
+                      <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)] break-all">
+                        Args: {entry.argumentsRedactedJson}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[10px] text-[var(--ac-ink-muted)]">
+                          {entry.reverted
+                            ? 'Ya fue revertida.'
+                            : revertible
+                              ? 'Reversible con restauración exacta.'
+                              : 'Irreversible o sin cambios que revertir.'}
+                        </span>
+                        {revertible && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevertAuditEntry(entry)}
+                            className="ac-btn-secondary px-3 py-1 text-[11px] font-semibold min-h-[30px]"
+                          >
+                            Revertir
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           )}
         </div>
@@ -1381,12 +1969,24 @@ FrozenApps: ${(state.frozenAppRecords ?? []).length}`;
         }}
       />
 
+      <LilithToolModal
+        pending={pendingToolCall}
+        isBeginner={isBeginner}
+        onApprove={(allowLowRiskFuture) => {
+          if (!pendingToolCall) return;
+          const target = pendingToolCall;
+          setPendingToolCall(null);
+          void executeValidatedTool(target, 'APPROVED', allowLowRiskFuture);
+        }}
+        onReject={handleRejectToolCall}
+      />
+
       <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
         <span>
           Créditos: <strong className="text-[var(--ac-ink)]">John</strong> (Arquitecto) ·{' '}
           <strong className="text-[var(--ac-accent)]">Lilith</strong> (IA local y asistente)
         </span>
-        <span className="font-mono-tabular">Atlas Core v4.2.6</span>
+        <span className="font-mono-tabular">Atlas Core v4.2.7</span>
       </div>
     </div>
   );

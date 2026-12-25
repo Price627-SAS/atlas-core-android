@@ -75,57 +75,126 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
   const [lastProbeNote, setLastProbeNote] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [permissionState, setPermissionState] = useState<'idle' | 'partial' | 'denied' | 'scanned'>('idle');
+  const scanCacheRef = useRef<Map<string, { sizeBytes: number; lastModifiedMs: number; item: ScannedFileItem }>>(new Map());
   const [scanProgress, setScanProgress] = useState<{
     active: boolean;
     processed: number;
     total: number;
+    foundBytes: number;
     sourceLabel: string;
+    currentFolder: string;
   } | null>(null);
+
+  const getAgeLabel = (ms: number) => {
+    if (!ms || ms <= 0) return 'Fecha N/D';
+    const days = Math.floor(Math.max(0, Date.now() - ms) / 86_400_000);
+    if (days === 0) return 'Hoy';
+    if (days === 1) return 'Hace 1 día';
+    if (days < 30) return `Hace ${days} días`;
+    if (days < 365) return `Hace ${Math.floor(days / 30)} mes(es)`;
+    return `Hace ${Math.floor(days / 365)} año(s)`;
+  };
+
+  const getSafetyReason = (item: ScannedFileItem, safety: StorageSafetyClass) => {
+    if (safety === 'PERSONAL_PROTECTED') {
+      return 'No tocar: foto, documento, chat o archivo sensible protegido.';
+    }
+    if (safety === 'SAFE_CLEAN') {
+      if (item.category === 'cache') return 'Caché temporal recreable.';
+      if (item.category === 'temp') return 'Archivo temporal o registro antiguo.';
+      if (item.category === 'thumbnail') return 'Miniatura regenerable automáticamente.';
+      return 'Elemento temporal seguro para apartar.';
+    }
+    if (item.category === 'apk') return 'Instalador APK: revisa si aún lo necesitas.';
+    if (item.category === 'duplicate') return 'Posible repetido: conserva al menos una copia.';
+    if (item.category === 'large') return 'Archivo pesado: revísalo antes de confirmar.';
+    return 'Revísalo manualmente antes de limpiar.';
+  };
+
+  const categoryTitle = (cat: string) => {
+    const map: Record<string, string> = {
+      cache: 'Cachés',
+      temp: 'Temporales y registros',
+      thumbnail: 'Miniaturas',
+      leftover: 'Restos de apps',
+      apk: 'Instaladores APK',
+      download: 'Descargas antiguas',
+      large: 'Archivos grandes',
+      duplicate: 'Archivos repetidos',
+      personal: 'Protegidos (No tocar)',
+    };
+    return map[cat] ?? 'Otros archivos';
+  };
 
   const processPickedFiles = async (rawList: { file: File; path: string; originLabel: string }[], sourceLabel: string) => {
     cancelScanRef.current = false;
     setScanError(null);
-    setScanProgress({ active: true, processed: 0, total: rawList.length, sourceLabel });
+    setScanProgress({ active: true, processed: 0, total: rawList.length, foundBytes: 0, sourceLabel, currentFolder: sourceLabel });
 
     const scanned: ScannedFileItem[] = [];
+    let foundBytes = 0;
+    const BATCH_SIZE = 4;
     try {
-      for (let i = 0; i < rawList.length; i++) {
+      for (let start = 0; start < rawList.length; start += BATCH_SIZE) {
         if (cancelScanRef.current) {
           setScanProgress(null);
           setPermissionState(scanned.length > 0 ? 'partial' : 'idle');
           if (scanned.length > 0) {
-            setFiles(scanned);
+            setFiles([...scanned]);
             setSelectedIds([]);
           }
           pushToast(`Escaneo cancelado tras revisar ${scanned.length} archivo(s).`, 'warn');
           return;
         }
-        const { file: f, path: relPath, originLabel } = rawList[i];
-        let hashHex: string | undefined;
-        if (f.size > 0 && f.size <= 8 * 1024 * 1024 && globalThis.crypto?.subtle) {
-          try {
-            const buf = await f.arrayBuffer();
-            const digest = await globalThis.crypto.subtle.digest('SHA-256', buf);
-            hashHex = Array.from(new Uint8Array(digest))
-              .map((b) => b.toString(16).padStart(2, '0'))
-              .join('');
-          } catch {
-            hashHex = undefined;
-          }
+        const batch = rawList.slice(start, start + BATCH_SIZE);
+        const batchResults = await Promise.all(
+          batch.map(async ({ file: f, path: relPath, originLabel }, offset) => {
+            const cached = scanCacheRef.current.get(relPath);
+            if (cached && cached.sizeBytes === f.size && cached.lastModifiedMs === f.lastModified) {
+              return { ...cached.item, originLabel };
+            }
+            let hashHex: string | undefined;
+            if (f.size > 0 && f.size <= 8 * 1024 * 1024 && globalThis.crypto?.subtle) {
+              try {
+                const buf = await f.arrayBuffer();
+                const digest = await globalThis.crypto.subtle.digest('SHA-256', buf);
+                hashHex = Array.from(new Uint8Array(digest))
+                  .map((b) => b.toString(16).padStart(2, '0'))
+                  .join('');
+              } catch {
+                hashHex = undefined;
+              }
+            }
+            const item: ScannedFileItem = {
+              id: `f_${Date.now()}_${start + offset}`,
+              name: f.name,
+              path: relPath,
+              sizeBytes: f.size,
+              lastModifiedMs: f.lastModified,
+              category: classifyFileCategory(f.name, f.size, undefined, relPath),
+              safetyClass: classifyFileSafety(f.name, relPath),
+              originLabel,
+              hashHex,
+            };
+            scanCacheRef.current.set(relPath, { sizeBytes: f.size, lastModifiedMs: f.lastModified, item });
+            return item;
+          }),
+        );
+        for (const item of batchResults) {
+          scanned.push(item);
+          foundBytes += item.sizeBytes;
         }
-        scanned.push({
-          id: `f_${Date.now()}_${i}`,
-          name: f.name,
-          path: relPath,
-          sizeBytes: f.size,
-          lastModifiedMs: f.lastModified,
-          category: classifyFileCategory(f.name, f.size, undefined, relPath),
-          safetyClass: classifyFileSafety(f.name, relPath),
-          originLabel,
-          hashHex,
-        });
-        if (i % 10 === 0 || i === rawList.length - 1) {
-          setScanProgress({ active: true, processed: i + 1, total: rawList.length, sourceLabel });
+        const lastFolder = batch[batch.length - 1]?.path.split('/').slice(0, -1).join('/') || sourceLabel;
+        if (start % (BATCH_SIZE * 2) === 0 || start + BATCH_SIZE >= rawList.length) {
+          setFiles([...scanned]);
+          setScanProgress({
+            active: true,
+            processed: Math.min(rawList.length, start + batch.length),
+            total: rawList.length,
+            foundBytes,
+            sourceLabel,
+            currentFolder: lastFolder,
+          });
         }
       }
       setFiles(scanned);
@@ -136,7 +205,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
       if (scanned.length === 0) {
         pushToast('La carpeta seleccionada no contiene archivos para analizar.', 'info');
       } else {
-        pushToast(`Se analizaron ${scanned.length} archivo(s) reales localmente (no subidos a ningún servidor).`, 'ok');
+        pushToast(`Se analizaron ${scanned.length} archivo(s) reales localmente (índice incremental activo, nada subido).`, 'ok');
       }
     } catch (err) {
       setScanProgress(null);
@@ -175,7 +244,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
       const rootHandle = await picker({ mode: 'read' });
       const collected: { file: File; path: string; originLabel: string }[] = [];
       cancelScanRef.current = false;
-      setScanProgress({ active: true, processed: 0, total: 0, sourceLabel: rootHandle.name });
+      setScanProgress({ active: true, processed: 0, total: 0, foundBytes: 0, sourceLabel: rootHandle.name, currentFolder: rootHandle.name });
 
       const walk = async (dir: FileSystemDirectoryHandle, prefix: string, depth: number) => {
         if (cancelScanRef.current || depth > 6 || collected.length >= 1500) return;
@@ -192,7 +261,9 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                   active: true,
                   processed: collected.length,
                   total: collected.length,
+                  foundBytes: collected.reduce((a, b) => a + b.file.size, 0),
                   sourceLabel: rootHandle.name,
+                  currentFolder: prefix,
                 });
               }
             } catch {
@@ -423,10 +494,16 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
       {scanProgress?.active && (
         <div className="p-3.5 rounded-[14px] border border-[var(--ac-accent)]/40 bg-[var(--ac-accent-soft)] space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[var(--ac-ink)]">
-              Analizando «{scanProgress.sourceLabel}»… ({scanProgress.processed}
-              {scanProgress.total > 0 ? ` / ${scanProgress.total}` : ''})
-            </span>
+            <div className="space-y-0.5 min-w-0">
+              <span className="font-semibold text-[var(--ac-ink)] block truncate">
+                Analizando «{scanProgress.currentFolder}»… ({scanProgress.processed}
+                {scanProgress.total > 0 ? ` / ${scanProgress.total}` : ''}
+                {scanProgress.total > 0 ? ` · ${Math.min(100, Math.round((scanProgress.processed / scanProgress.total) * 100))}%` : ''})
+              </span>
+              <span className="text-[11px] text-[var(--ac-ink-muted)]">
+                Espacio encontrado hasta ahora: {formatBytesHuman(scanProgress.foundBytes)}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -556,44 +633,89 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
             </select>
           </div>
 
-          <ul className="divide-y divide-[var(--ac-border)] rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] max-h-72 overflow-y-auto">
-            {visibleFiles.map((f) => {
-              const safety = f.safetyClass ?? classifyFileSafety(f.name, f.path);
-              const safetyMeta = SAFETY_LABELS[safety];
-              const isProtected = safety === 'PERSONAL_PROTECTED';
-              const shownPath = redactCleanerPath(f.path, isBeginner);
+          <div className="space-y-3 max-h-96 overflow-y-auto pr-0.5">
+            {Array.from(
+              visibleFiles.reduce((map, item) => {
+                const list = map.get(item.category) ?? [];
+                list.push(item);
+                map.set(item.category, list);
+                return map;
+              }, new Map<string, ScannedFileItem[]>()),
+            ).map(([cat, groupList]) => {
+              const selectableIds = groupList
+                .filter((x) => (x.safetyClass ?? classifyFileSafety(x.name, x.path)) !== 'PERSONAL_PROTECTED')
+                .map((x) => x.id);
+              const allGroupSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
+              const groupBytes = groupList.reduce((acc, x) => acc + x.sizeBytes, 0);
               return (
-                <li key={f.id} className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs">
-                  <label className={`inline-flex items-start gap-2.5 min-w-0 ${isProtected ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}>
-                    {isProtected ? (
-                      <Lock className="w-4 h-4 text-[var(--ac-danger)] shrink-0 mt-0.5" aria-label="Archivo personal protegido" />
+                <div key={cat} className="rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] overflow-hidden">
+                  <div className="px-3 py-2 border-b border-[var(--ac-border)] flex items-center justify-between gap-2 bg-[var(--ac-surface)]">
+                    <span className="text-xs font-semibold text-[var(--ac-ink)]">
+                      {categoryTitle(cat)} ({groupList.length} · {formatBytesHuman(groupBytes)})
+                    </span>
+                    {selectableIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedIds((prev) =>
+                            allGroupSelected
+                              ? prev.filter((id) => !selectableIds.includes(id))
+                              : Array.from(new Set([...prev, ...selectableIds])),
+                          );
+                        }}
+                        className="text-[11px] font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
+                      >
+                        {allGroupSelected ? 'Quitar grupo' : 'Elegir grupo'}
+                      </button>
                     ) : (
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(f.id)}
-                        onChange={() => toggleSelected(f)}
-                        className="h-4 w-4 accent-[var(--ac-accent)] mt-0.5"
-                      />
+                      <span className="text-[10px] font-semibold text-[var(--ac-danger)]">Bloqueado</span>
                     )}
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-[var(--ac-ink)]">{f.name}</p>
-                      <p className="text-[10px] text-[var(--ac-ink-muted)] truncate">
-                        {shownPath} · {f.originLabel ?? 'Local'} · {new Date(f.lastModifiedMs).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </label>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${safetyMeta.badgeClass}`}>
-                      {safetyMeta.label}
-                    </span>
-                    <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
-                      {f.category} · {formatBytesHuman(f.sizeBytes)}
-                    </span>
                   </div>
-                </li>
+                  <ul className="divide-y divide-[var(--ac-border)]">
+                    {groupList.map((f) => {
+                      const safety = f.safetyClass ?? classifyFileSafety(f.name, f.path);
+                      const safetyMeta = SAFETY_LABELS[safety];
+                      const isProtected = safety === 'PERSONAL_PROTECTED';
+                      const shownPath = redactCleanerPath(f.path, isBeginner);
+                      return (
+                        <li key={f.id} className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs">
+                          <label className={`inline-flex items-start gap-2.5 min-w-0 ${isProtected ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}>
+                            {isProtected ? (
+                              <Lock className="w-4 h-4 text-[var(--ac-danger)] shrink-0 mt-0.5" aria-label="Archivo personal protegido" />
+                            ) : (
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.includes(f.id)}
+                                onChange={() => toggleSelected(f)}
+                                className="h-4 w-4 accent-[var(--ac-accent)] mt-0.5"
+                              />
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="truncate font-medium text-[var(--ac-ink)]">{f.name}</p>
+                              <p className="text-[10px] text-[var(--ac-ink-muted)] truncate">
+                                {shownPath} · {getAgeLabel(f.lastModifiedMs)}
+                              </p>
+                              <p className={`text-[10px] leading-snug ${isProtected ? 'text-[var(--ac-danger)]' : 'text-[var(--ac-ink-muted)]'}`}>
+                                {getSafetyReason(f, safety)}
+                              </p>
+                            </div>
+                          </label>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${safetyMeta.badgeClass}`}>
+                              {safety === 'PERSONAL_PROTECTED' ? 'No tocar' : safety === 'SAFE_CLEAN' ? 'Seguro' : 'Revisar'}
+                            </span>
+                            <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
+                              {formatBytesHuman(f.sizeBytes)}
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               );
             })}
-          </ul>
+          </div>
         </div>
       )}
 

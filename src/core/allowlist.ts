@@ -17,14 +17,44 @@ export function getThermalZone(tempC: number | null): ThermalZone {
 
 const PROTECTED_FORCE_STOP_PACKAGES = new Set([
   'com.atlascore.android',
+  'com.atlascore.android.debug',
   'moe.shizuku.privileged.api',
+  'com.rosan.dhizuku',
   'com.android.systemui',
   'com.android.server.telecom',
   'com.android.phone',
   'com.android.settings',
   'com.google.android.marvin.talkback',
+  'com.whatsapp',
+  'com.whatsapp.w4b',
+  'org.telegram.messenger',
+  'com.google.android.apps.messaging',
   'android',
 ]);
+
+export function isCriticalProtectedPackage(pkg: string): boolean {
+  const clean = pkg.trim().toLowerCase();
+  if (!clean) return true;
+  if (PROTECTED_FORCE_STOP_PACKAGES.has(clean)) return true;
+  if (
+    clean.startsWith('com.android.') ||
+    clean.startsWith('com.google.android.gms') ||
+    clean.startsWith('com.google.android.gsf') ||
+    clean.includes('bank') ||
+    clean.includes('banco') ||
+    clean.includes('bbva') ||
+    clean.includes('santander') ||
+    clean.includes('banamex') ||
+    clean.includes('paypal') ||
+    clean.includes('mercadopago') ||
+    clean.includes('nu.production') ||
+    clean.includes('revolut') ||
+    clean.includes('wallet')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function validateAllowlistCommand(
   command: string,

@@ -123,6 +123,7 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   { id: 'privacidad', name: 'Privacidad', description: '0.1x, DNS protegido y menor escaneo Wi-Fi.', isBuiltIn: true, target: { animationScale: '0.1', refreshMode: '60', wifiScanThrottling: true, warmLight: false } },
   { id: 'rendimiento', name: 'Rendimiento', description: 'Animaciones 0.0x y máxima respuesta térmica.', isBuiltIn: true, target: { animationScale: '0.0', refreshMode: '120', wifiScanThrottling: true, warmLight: false } },
   { id: 'personalizado', name: 'Personalizado', description: 'Respeta tu escala elegida (0.0x–1.0x).', isBuiltIn: true, target: { animationScale: '0.2', refreshMode: '120', wifiScanThrottling: true, warmLight: false } },
+  { id: 'modo_ia_lilith', name: 'Modo IA · Lilith', description: 'Ajuste automático seguro dentro de tus límites con aprendizaje local y reversión.', isBuiltIn: true, target: { animationScale: '0.2', refreshMode: '90', wifiScanThrottling: true, warmLight: false } },
 ];
 
 export function resolveTodoListoTarget(state: Pick<AtlasState, 'preferredAnimationScale' | 'activeProfileId' | 'profiles'>): AnimationScale {
@@ -413,6 +414,7 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
+  { channel: 'Beta' as const, version: '4.2.7', code: 4207, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Lilith IA con herramientas internas reales (11 funciones en allowlist cerrada, confirmación proporcional al riesgo con timeout 60s y doble confirmación crítica, diario auditable con Revertir), corrección autostart UNKNOWN/no verificable (3/3 verificables · 1 manual), Gemini 3.5 Flash Lite por defecto con migración automática, correcciones raíz de HTTP 400 y búsqueda web con citas y clima honesto. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.2.6', code: 4206, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de la prueba JUnit fallida en CI run #54 (schemaVersion 29): BuildConfig.VERSION_NAME incluye sufijo -debug en testDebugUnitTest; V423UpgradeComprehensiveTest y V420ExpressiveReleaseTest ahora validan formato semver + fórmula exacta VERSION_CODE == major*1000+minor*100+patch sin hardcodear la versión.' },
   { channel: 'Beta' as const, version: '4.2.5', code: 4205, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de las 4 pruebas JUnit fallidas (CI run #53, schemaVersion 29): etiquetas honestas en PanelCheckStatus, marcador [API_KEY_REDACTADA] en DiagnosticSanitizer, excepción exacta self-only para wl.pm_grant_wss en AllowlistExecutor manteniendo bl.atlas activo y pruebas de versión actualizadas a 4.2.5/4205.' },
   { channel: 'Beta' as const, version: '4.2.4', code: 4204, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de compilación Kotlin (CI run #52, schemaVersion 29): AtlasStorageCleaner.redactedPath con isBeginner=true y helper formatBytes, texto de voz no nulo en AtlasCoreScaffold, RealPermissionState en AtlasViewModel y lectura segura de entry.keyPath.' },
@@ -509,9 +511,9 @@ export function createInitialState(): AtlasState {
       {
         id: 'welcome-local',
         role: 'local',
-        text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
+        text: 'Hola, soy Lilith, tu asistente de inteligencia en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme, escribirme o pedirme «Clima de hoy» o una revisión de tu equipo.',
         at: new Date().toISOString(),
-        model: 'Lilith IA v4.2.6',
+        model: 'Lilith IA v4.2.7',
         provider: 'local',
       },
     ],
@@ -525,9 +527,9 @@ export function createInitialState(): AtlasState {
           {
             id: 'welcome-local',
             role: 'local',
-            text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
+            text: 'Hola, soy Lilith, tu asistente de inteligencia en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme, escribirme o pedirme «Clima de hoy» o una revisión de tu equipo.',
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.6',
+            model: 'Lilith IA v4.2.7',
             provider: 'local',
           },
         ],

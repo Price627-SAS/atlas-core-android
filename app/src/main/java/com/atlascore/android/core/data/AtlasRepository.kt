@@ -37,9 +37,34 @@ class AtlasRepository(private val context: Context) {
             val existingIds = state.blacklist.map { it.id }.toSet()
             state.blacklist + AtlasDefaults.factoryBlacklist.filter { it.id !in existingIds }
         }
+        val migratedModel = migrateGeminiModelIfNeeded(
+            provider = state.onlineAiConfig.providerKind,
+            currentModel = state.onlineAiConfig.modelName,
+            customized = state.onlineAiConfig.modelCustomized
+        )
+        val migratedLegacyModelField = migrateGeminiModelIfNeeded(
+            provider = com.atlascore.android.core.model.AiProviderKind.GEMINI,
+            currentModel = state.aiModelName,
+            customized = state.onlineAiConfig.modelCustomized
+        )
+        val migratedOnline = state.onlineAiConfig.copy(
+            modelName = migratedModel
+        )
+        val migratedEndpoint = if (state.aiApiEndpoint.contains("gemini-2.5-flash") ||
+            state.aiApiEndpoint.contains("gemini-2.0-flash") ||
+            state.aiApiEndpoint.contains("gemini-1.5-flash") ||
+            state.aiApiEndpoint.contains("/gemini-pro:")
+        ) {
+            "https://generativelanguage.googleapis.com/v1beta/models/$migratedLegacyModelField:generateContent"
+        } else {
+            state.aiApiEndpoint
+        }
         val migrated = state.copy(
             allowlist = mergedAllowlist,
-            blacklist = mergedBlacklist
+            blacklist = mergedBlacklist,
+            onlineAiConfig = migratedOnline,
+            aiModelName = migratedLegacyModelField,
+            aiApiEndpoint = migratedEndpoint
         )
         return when {
             migrated.schemaVersion < 26 -> migrated.copy(
@@ -49,6 +74,31 @@ class AtlasRepository(private val context: Context) {
             )
             migrated.schemaVersion < 29 -> migrated.copy(schemaVersion = 29)
             else -> migrated
+        }
+    }
+
+    companion object {
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+        private val DEPRECATED_INVALID_GEMINI_MODELS = setOf(
+            "gemini-1.5-flash", "gemini-1.5-pro", "gemini-pro",
+            "gemini-2.0-flash", "gemini-2.0-pro", "gemini-2.0-flash-thinking"
+        )
+        private val LEGACY_AUTO_MIGRATE_DEFAULTS = setOf(
+            "", "gemini-2.5-flash"
+        )
+
+        fun migrateGeminiModelIfNeeded(
+            provider: com.atlascore.android.core.model.AiProviderKind,
+            currentModel: String,
+            customized: Boolean
+        ): String {
+            if (provider != com.atlascore.android.core.model.AiProviderKind.GEMINI) {
+                return currentModel.trim().ifBlank { provider.defaultModel }
+            }
+            val clean = currentModel.trim().removePrefix("models/")
+            if (clean in DEPRECATED_INVALID_GEMINI_MODELS) return DEFAULT_GEMINI_MODEL
+            if (!customized && clean in LEGACY_AUTO_MIGRATE_DEFAULTS) return DEFAULT_GEMINI_MODEL
+            return clean.ifBlank { DEFAULT_GEMINI_MODEL }
         }
     }
 

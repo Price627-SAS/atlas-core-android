@@ -1104,12 +1104,11 @@ export function SistemaView() {
                 </div>
               </div>
               <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                Inteligencia artificial que opera íntegramente en tu dispositivo, sin dependencias de la nube ni recolección de datos.
-                Reconoce comandos por voz («Código 12»), asiste en la supervisión de batería y temperatura, y traduce detalles complejos a lenguaje claro.
+                Reconoce comandos por voz, consulta «Clima de hoy» (cuando hay búsqueda web), asiste en la supervisión de batería y temperatura, y traduce detalles complejos a lenguaje claro.
               </p>
               <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap gap-2 text-[11px] font-mono-tabular">
-                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Voz Código 12</span>
-                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">100% Local / On-Device</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Clima de hoy</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Local + IA opcional</span>
                 <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Filtro anti-jerga</span>
               </div>
             </div>

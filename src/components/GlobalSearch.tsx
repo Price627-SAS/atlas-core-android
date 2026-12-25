@@ -127,7 +127,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
         id: 'nav-lilith',
         title: 'Chat con Lilith IA, proveedores, clave segura y comandos por voz',
         meta: 'Lilith · Chat y ajustes',
-        keywords: 'lilith ia voz codigo 12 ayuda asistente chat gemini groq clave api',
+        keywords: 'lilith ia voz clima hoy ayuda asistente chat gemini groq clave api',
         target: { section: 'ia', iaSub: 'hub' },
       },
     ];

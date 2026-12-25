@@ -11,12 +11,26 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atlascore.android.BuildConfig
+import android.Manifest
+import android.content.pm.PackageManager
 import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.ApexAiAgent
 import com.atlascore.android.core.ai.AtlasVoiceController
 import com.atlascore.android.core.ai.AtlasVoiceState
 import com.atlascore.android.core.ai.GeminiAgentClient
+import com.atlascore.android.core.ai.LilithAdaptiveProfileEngine
+import com.atlascore.android.core.ai.LILITH_AI_PROFILE_ID
+import com.atlascore.android.core.ai.LilithCitation
+import com.atlascore.android.core.ai.LilithExecutionOutcome
+import com.atlascore.android.core.ai.LilithProfileSignals
+import com.atlascore.android.core.ai.LilithSourceKind
+import com.atlascore.android.core.ai.LilithToolAuditEntry
+import com.atlascore.android.core.ai.LilithToolId
+import com.atlascore.android.core.ai.LilithToolRegistry
+import com.atlascore.android.core.ai.LilithUserDecision
 import com.atlascore.android.core.ai.LocalAiEngine
+import com.atlascore.android.core.ai.PendingLilithToolCall
+import com.atlascore.android.core.ai.ToolValidationResult
 import com.atlascore.android.core.automation.ApexSessionCoordinator
 import com.atlascore.android.core.automation.NotificationPolicyController
 import com.atlascore.android.core.data.AtlasRepository
@@ -323,6 +337,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _cleanerScanProgress = MutableStateFlow<String?>(null)
     val cleanerScanProgress: StateFlow<String?> = _cleanerScanProgress.asStateFlow()
 
+    private val _cleanerScanProgressDetail = MutableStateFlow<com.atlascore.android.core.system.StorageScanProgress?>(null)
+    val cleanerScanProgressDetail: StateFlow<com.atlascore.android.core.system.StorageScanProgress?> = _cleanerScanProgressDetail.asStateFlow()
+
+    private val _wmDensitySummary = MutableStateFlow<String?>(null)
+    val wmDensitySummary: StateFlow<String?> = _wmDensitySummary.asStateFlow()
+
     private val _cleanerWarnings = MutableStateFlow<List<String>>(emptyList())
     val cleanerWarnings: StateFlow<List<String>> = _cleanerWarnings.asStateFlow()
 
@@ -349,6 +369,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _appFreezeGuidance = MutableStateFlow<Pair<String, String>?>(null)
     val appFreezeGuidance: StateFlow<Pair<String, String>?> = _appFreezeGuidance.asStateFlow()
+
+    // --- v4.2.7 StateFlows: Lilith internal tool confirmation & navigation ---
+    private val _pendingLilithToolCall = MutableStateFlow<PendingLilithToolCall?>(null)
+    val pendingLilithToolCall: StateFlow<PendingLilithToolCall?> = _pendingLilithToolCall.asStateFlow()
+
+    private val _pendingLilithNavigationKey = MutableStateFlow<String?>(null)
+    val pendingLilithNavigationKey: StateFlow<String?> = _pendingLilithNavigationKey.asStateFlow()
+
+    private var pendingToolHistoryBeforeCall: List<AiChatMessage> = emptyList()
+    private var pendingToolApiKey: String = ""
+    private var pendingToolConfig: OnlineAiConfig? = null
+    private var pendingToolStepCount: Int = 0
+
+    fun consumePendingLilithNavigationKey() {
+        _pendingLilithNavigationKey.value = null
+    }
 
     init {
         // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
@@ -1793,23 +1829,23 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _panelCheckItems.value = results.toList()
             _panelCheckProgress.value = results.size to total
 
-            // 7. Permisos sensibles
+            // 7. Permisos sensibles (honesto: UNKNOWN/no verificable nunca se cuenta como denegado)
             val perms = OemPermissionGuides.probeCriticalPermissions(getApplication())
             _oemPermissions.value = perms
-            val missingPerms = perms.count { it.state != RealPermissionState.GRANTED }
+            val permSummary = OemPermissionGuides.summarizePermissions(perms)
             results += PanelCheckItem(
                 id = "chk.oem_perms",
                 label = "Permisos del teléfono",
-                status = if (missingPerms > 0) PanelCheckStatus.APPLIED_NO_PROBE else PanelCheckStatus.VERIFIED_WITH_PROBE,
-                valueText = "${perms.size - missingPerms}/${perms.size} listos",
-                plainSummary = if (missingPerms > 0) {
-                    "Faltan $missingPerms permiso(s) opcionales para funciones completas."
-                } else {
-                    "Todos los permisos principales están concedidos."
-                },
-                techDetail = perms.joinToString { "${it.id}:${it.state.name}" },
+                status = if (permSummary.deniedCount > 0) PanelCheckStatus.APPLIED_NO_PROBE else PanelCheckStatus.VERIFIED_WITH_PROBE,
+                valueText = permSummary.valueText,
+                plainSummary = permSummary.plainSummary,
+                techDetail = permSummary.techSummary,
                 checkedWhat = "Permisos de archivos, superposición, batería y accesibilidad.",
-                fixActionLabel = if (missingPerms > 0) "Revisar permisos" else null,
+                fixActionLabel = when {
+                    permSummary.deniedCount > 0 -> "Revisar permisos"
+                    permSummary.unknownCount > 0 -> "Ver guía manual"
+                    else -> null
+                },
                 fixRouteKey = "ROUTE_SISTEMA"
             )
             _panelCheckItems.value = results.toList()
@@ -1985,6 +2021,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     // --- Profiles ---
 
     fun applyProfile(profileId: String) {
+        if (profileId == LILITH_AI_PROFILE_ID && !persistedState.value.lilithAdaptiveProfile.authorizedByUser) {
+            _statusMessage.value = "Autoriza «Modo IA · Lilith» desde su tarjeta en Perfiles para revisar los límites seguros."
+            return
+        }
         viewModelScope.launch {
             val profile = (AtlasDefaults.builtInProfiles + persistedState.value.customProfiles)
                 .firstOrNull { it.id == profileId } ?: return@launch
@@ -2002,6 +2042,188 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _statusMessage.value = "Perfil «${profile.name}» seleccionado (solo lectura sin Shizuku)."
             }
+        }
+    }
+
+    private fun buildCurrentLilithSignals(snap: DeviceSnapshot): LilithProfileSignals {
+        val ramPct = if (snap.ramTotalMb > 0L) ((snap.ramUsedMb * 100L) / snap.ramTotalMb).toInt().coerceIn(0, 100) else null
+        return LilithProfileSignals(
+            tempC = if (snap.tempCelsius > 0f) snap.tempCelsius else null,
+            ramUsedPct = ramPct,
+            cpuLoadPct = null,
+            batteryPct = snap.batteryPct.takeIf { it in 0..100 },
+            charging = snap.charging,
+            batteryDrainPerHourPct = null,
+            networkLabel = snap.networkTransport.takeIf { it.isNotBlank() && it != "Desconocido" },
+            usagePattern = null
+        )
+    }
+
+    fun enableLilithAdaptiveProfile(authorized: Boolean) {
+        if (!authorized) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            val curState = persistedState.value
+            val prevProfileId = curState.activeProfileId.takeIf { it != LILITH_AI_PROFILE_ID } ?: "equilibrado"
+            val currentScaleStr = AnimationScale.entries
+                .minByOrNull { kotlin.math.abs(it.floatValue - snap.windowAnimationScale) }?.value ?: "0.2"
+            val activated = curState.lilithAdaptiveProfile.copy(
+                enabled = true,
+                authorizedByUser = true,
+                previousProfileId = prevProfileId,
+                currentScale = currentScaleStr,
+                currentHz = "${snap.refreshRateHz.toInt()} Hz",
+                lastReason = "Autorizado por el usuario dentro de límites seguros."
+            )
+            val signals = buildCurrentLilithSignals(snap)
+            val decision = LilithAdaptiveProfileEngine.evaluate(activated, signals)
+            val nextAdaptive = if (decision.shouldAdjust) {
+                LilithAdaptiveProfileEngine.recordAppliedAdjustment(activated, decision, signals)
+            } else {
+                activated.copy(lastReason = decision.reason, unavailableSensors = decision.unavailableSignals)
+            }
+            repository.update {
+                it.copy(
+                    activeProfileId = LILITH_AI_PROFILE_ID,
+                    savedExitAnimationScale = it.savedExitAnimationScale
+                        ?: String.format(Locale.US, "%.1f", snap.windowAnimationScale),
+                    lilithAdaptiveProfile = nextAdaptive
+                )
+            }
+            if (decision.shouldAdjust && snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
+                applyAnimationScale(decision.targetScale, targetProfileId = LILITH_AI_PROFILE_ID)
+            }
+            val entry = JournalEntry(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                timestampIso = Instant.now().toString(),
+                action = "Activar Modo IA · Lilith",
+                moduleId = "atlas.profiles",
+                command = "lilith.adaptive.enable",
+                risk = RiskLevel.SEGURO,
+                status = JournalStatus.OK,
+                probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
+                reversible = true,
+                keyPath = "profile.lilith_adaptive",
+                beforeValue = prevProfileId,
+                afterValue = LILITH_AI_PROFILE_ID,
+                diagnosticDetail = nextAdaptive.lastReason,
+                steps = emptyList(),
+                prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                hash = ""
+            )
+            _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            _statusMessage.value = "Modo IA · Lilith activo: ${nextAdaptive.lastReason}"
+        }
+    }
+
+    fun disableLilithAdaptiveProfile() {
+        viewModelScope.launch {
+            val cur = persistedState.value.lilithAdaptiveProfile
+            val restoreId = cur.previousProfileId.ifBlank { "equilibrado" }
+            val disabled = LilithAdaptiveProfileEngine.disableAndRestore(cur)
+            repository.update {
+                it.copy(
+                    activeProfileId = restoreId,
+                    lilithAdaptiveProfile = disabled
+                )
+            }
+            val targetProfile = (AtlasDefaults.builtInProfiles + persistedState.value.customProfiles)
+                .firstOrNull { it.id == restoreId }
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            if (targetProfile != null && snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
+                applyAnimationScale(targetProfile.animationScale, targetProfileId = restoreId)
+            }
+            val entry = JournalEntry(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                timestampIso = Instant.now().toString(),
+                action = "Apagar Modo IA · Lilith y restaurar «$restoreId»",
+                moduleId = "atlas.profiles",
+                command = "lilith.adaptive.disable",
+                risk = RiskLevel.SEGURO,
+                status = JournalStatus.OK,
+                probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
+                reversible = true,
+                keyPath = "profile.lilith_adaptive",
+                beforeValue = LILITH_AI_PROFILE_ID,
+                afterValue = restoreId,
+                diagnosticDetail = disabled.lastReason,
+                steps = emptyList(),
+                prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                hash = ""
+            )
+            _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            _statusMessage.value = disabled.lastReason
+        }
+    }
+
+    fun evaluateLilithAdaptiveProfileNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cur = persistedState.value.lilithAdaptiveProfile
+            if (!cur.enabled || !cur.authorizedByUser) {
+                _statusMessage.value = "Activa y autoriza primero «Modo IA · Lilith»."
+                return@launch
+            }
+            val sz = shizukuBridge.queryStatus()
+            val snap = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = snap
+            val signals = buildCurrentLilithSignals(snap)
+            val evaluated = if (cur.history.any { it.outcome == "pending" }) {
+                LilithAdaptiveProfileEngine.evaluateLastOutcome(cur, signals)
+            } else null
+            val baseState = evaluated?.updatedState ?: cur
+            val decision = LilithAdaptiveProfileEngine.evaluate(baseState, signals)
+            val nextState = if (decision.shouldAdjust) {
+                LilithAdaptiveProfileEngine.recordAppliedAdjustment(baseState, decision, signals)
+            } else {
+                baseState.copy(lastReason = evaluated?.deltaSummary ?: decision.reason, unavailableSensors = decision.unavailableSignals)
+            }
+            repository.update { it.copy(lilithAdaptiveProfile = nextState) }
+            if (snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
+                val targetScale = AnimationScale.entries.firstOrNull { it.value == nextState.currentScale }
+                if (targetScale != null && (decision.shouldAdjust || evaluated?.shouldRollback == true)) {
+                    applyAnimationScale(targetScale, targetProfileId = LILITH_AI_PROFILE_ID)
+                }
+            }
+            _statusMessage.value = nextState.lastReason
+        }
+    }
+
+    fun revertLastLilithAdaptiveAdjustment() {
+        viewModelScope.launch {
+            val cur = persistedState.value.lilithAdaptiveProfile
+            val latest = cur.history.firstOrNull() ?: run {
+                _statusMessage.value = "No hay ajustes previos de Lilith para revertir."
+                return@launch
+            }
+            val updatedHistory = cur.history.mapIndexed { idx, rec ->
+                if (idx == 0) rec.copy(outcome = "reverted_manual", outcomeDetail = "Revertido manualmente por el usuario.") else rec
+            }
+            val next = cur.copy(
+                currentScale = latest.previousScale,
+                currentHz = latest.previousHz,
+                lastReason = "Último ajuste revertido manualmente (${latest.previousScale}x · ${latest.previousHz}).",
+                history = updatedHistory
+            )
+            repository.update { it.copy(lilithAdaptiveProfile = next) }
+            val targetScale = AnimationScale.entries.firstOrNull { it.value == latest.previousScale }
+            val sz = shizukuBridge.queryStatus()
+            if (targetScale != null && inspector.captureSnapshotSafe(sz).snapshot.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
+                applyAnimationScale(targetScale, targetProfileId = LILITH_AI_PROFILE_ID)
+            }
+            _statusMessage.value = next.lastReason
+        }
+    }
+
+    fun clearLilithAdaptiveLearning() {
+        viewModelScope.launch {
+            val next = LilithAdaptiveProfileEngine.clearLearning(persistedState.value.lilithAdaptiveProfile)
+            repository.update { it.copy(lilithAdaptiveProfile = next) }
+            _statusMessage.value = next.lastReason
         }
     }
 
@@ -2340,6 +2562,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val readRes = shizukuBridge.executeValidatedCommand(listOf("wm", "density"))
+            val parsedDensity = Regex("""Override density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(readRes.stdout)?.groupValues?.get(1)
+                ?: Regex("""Physical density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(readRes.stdout)?.groupValues?.get(1)
+            if (readRes.exitCode == 0 && !parsedDensity.isNullOrBlank()) {
+                _wmDensitySummary.value = "$parsedDensity dpi"
+            }
             val verified = readRes.exitCode == 0 && (
                 (target == "reset" && !readRes.stdout.contains("Override density", ignoreCase = true)) ||
                     (target != "reset" && readRes.stdout.contains(target, ignoreCase = true))
@@ -2850,7 +3077,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val storedKey = aiKeyStore.loadKey(cfg.providerKind.name)
 
             if (storedKey.isNullOrBlank()) {
-                // Honest local mode: never pretends to be remote Gemini/ChatGPT
+                // Honest local mode: never pretends to be remote Gemini/ChatGPT and never invents live weather
                 val userMsg = AiChatMessage(
                     id = "u_${UUID.randomUUID().toString().take(8)}",
                     role = "user",
@@ -2858,22 +3085,42 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     timestampIso = Instant.now().toString(),
                     attachmentName = attachmentName
                 )
-                val localReply = LocalAiEngine.respondToChat(
-                    userText = combined,
-                    snap = _snapshot.value,
-                    weights = st.aiWeights,
-                    autonomy = st.aiAutonomy,
-                    history = st.snapshotHistory
+                val hasLoc = hasLocationPermission()
+                val liveDecision = LilithToolRegistry.evaluateLiveQuery(
+                    userPrompt = combined,
+                    hasGeminiSearchGrounding = false,
+                    hasLocationPermission = hasLoc
                 )
-                val honestSuffix = "\n\n(Modo local sin clave remota: para usar ${cfg.providerKind.displayName}, toca Ajustes de Lilith arriba a la derecha, elige tu proveedor y guarda tu clave personal)."
-                val assistantMsg = localReply.assistantMessage.copy(
-                    text = localReply.assistantMessage.text + honestSuffix,
-                    providerLabel = "Modo local del teléfono",
-                    modelLabel = "Atlas Neural"
-                )
+                val assistantMsg = if (liveDecision.honestFallbackMessage != null) {
+                    AiChatMessage(
+                        id = "a_${UUID.randomUUID().toString().take(8)}",
+                        role = "assistant",
+                        text = liveDecision.honestFallbackMessage,
+                        timestampIso = Instant.now().toString(),
+                        providerLabel = "Modo local del teléfono",
+                        modelLabel = "Atlas Neural",
+                        sourceKind = LilithSourceKind.LOCAL_HONEST,
+                        dataTimestampLabel = LilithToolRegistry.formatCurrentTimestampWithZone()
+                    )
+                } else {
+                    val localReply = LocalAiEngine.respondToChat(
+                        userText = combined,
+                        snap = _snapshot.value,
+                        weights = st.aiWeights,
+                        autonomy = st.aiAutonomy,
+                        history = st.snapshotHistory
+                    )
+                    val honestSuffix = "\n\n(Modo local sin clave remota: para usar ${cfg.providerKind.displayName}, toca Ajustes de Lilith arriba a la derecha, elige tu proveedor y guarda tu clave personal)."
+                    if (localReply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
+                    else if (localReply.delegatedProfileId != null) applyProfile(localReply.delegatedProfileId)
+                    localReply.assistantMessage.copy(
+                        text = localReply.assistantMessage.text + honestSuffix,
+                        providerLabel = "Modo local del teléfono",
+                        modelLabel = "Atlas Neural",
+                        sourceKind = LilithSourceKind.LOCAL_HONEST
+                    )
+                }
                 appendMessagesToActiveThread(userMsg, assistantMsg)
-                if (localReply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
-                else if (localReply.delegatedProfileId != null) applyProfile(localReply.delegatedProfileId)
                 return@launch
             }
 
@@ -2950,6 +3197,173 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             appendMessagesToActiveThread(userMsg)
             val threadHistory = activeConversation()?.messages.orEmpty()
 
+            if (cfg.providerKind == AiProviderKind.GEMINI) {
+                val hasLoc = hasLocationPermission()
+                val liveDecision = LilithToolRegistry.evaluateLiveQuery(
+                    userPrompt = prompt,
+                    hasGeminiSearchGrounding = cfg.enableWebSearchGrounding,
+                    hasLocationPermission = hasLoc
+                )
+                if (liveDecision.isWeatherQuery && !cfg.enableWebSearchGrounding) {
+                    _aiStreamingText.value = null
+                    _aiSending.value = false
+                    appendMessagesToActiveThread(
+                        AiChatMessage(
+                            id = "a_${UUID.randomUUID().toString().take(8)}",
+                            role = "assistant",
+                            text = liveDecision.honestFallbackMessage
+                                ?: "No tengo búsqueda web activa para consultar el clima en vivo.",
+                            timestampIso = Instant.now().toString(),
+                            providerLabel = "Gemini",
+                            modelLabel = cfg.modelName,
+                            sourceKind = LilithSourceKind.LOCAL_HONEST,
+                            dataTimestampLabel = LilithToolRegistry.formatCurrentTimestampWithZone()
+                        )
+                    )
+                    return@launch
+                }
+                if (liveDecision.isWeatherQuery && liveDecision.extractedCity == null && !hasLoc) {
+                    _aiStreamingText.value = null
+                    _aiSending.value = false
+                    appendMessagesToActiveThread(
+                        AiChatMessage(
+                            id = "a_${UUID.randomUUID().toString().take(8)}",
+                            role = "assistant",
+                            text = liveDecision.honestFallbackMessage
+                                ?: "No tengo permiso de ubicación ni ciudad indicada. Dime la ciudad exacta para consultar el clima.",
+                            timestampIso = Instant.now().toString(),
+                            providerLabel = "Gemini",
+                            modelLabel = cfg.modelName,
+                            sourceKind = LilithSourceKind.LOCAL_HONEST
+                        )
+                    )
+                    return@launch
+                }
+
+                val structured = GeminiAgentClient.sendStructuredGeminiTurn(
+                    apiKey = apiKey,
+                    modelName = cfg.modelName,
+                    history = threadHistory,
+                    snapshot = if (cfg.sendDeviceSummary) _snapshot.value else null,
+                    includeTelemetry = cfg.sendDeviceSummary,
+                    enableFunctionTools = true,
+                    enableGoogleSearch = cfg.enableWebSearchGrounding
+                )
+
+                _aiStreamingText.value = null
+                _aiSending.value = false
+
+                structured.fold(
+                    onSuccess = { outcome ->
+                        val firstCall = outcome.functionCalls.firstOrNull()
+                        if (firstCall != null) {
+                            when (val check = LilithToolRegistry.validateToolCall(firstCall.name, firstCall.args)) {
+                                is ToolValidationResult.Invalid -> {
+                                    val blockedEntry = LilithToolAuditEntry(
+                                        id = "lt_${UUID.randomUUID().toString().take(10)}",
+                                        timestampIso = Instant.now().toString(),
+                                        toolId = firstCall.name.take(64),
+                                        toolLabel = "Llamada bloqueada",
+                                        risk = com.atlascore.android.core.ai.LilithToolRisk.CRITICAL,
+                                        argumentsRedactedJson = "{}",
+                                        userDecision = LilithUserDecision.BLOCKED,
+                                        outcome = LilithExecutionOutcome.ERROR,
+                                        resultSummary = "Bloqueada antes de ejecutar",
+                                        errorMessage = check.reason,
+                                        reversible = false,
+                                        reverted = false,
+                                        revertExplanation = "No se ejecutó ningún cambio."
+                                    )
+                                    appendLilithAuditEntry(blockedEntry)
+                                    appendMessagesToActiveThread(
+                                        AiChatMessage(
+                                            id = "e_${UUID.randomUUID().toString().take(8)}",
+                                            role = "assistant",
+                                            text = "Bloqueé la acción solicitada por seguridad: ${check.reason}",
+                                            timestampIso = Instant.now().toString(),
+                                            providerLabel = cfg.providerKind.displayName,
+                                            modelLabel = outcome.modelUsed,
+                                            sourceKind = LilithSourceKind.INTERNAL_TOOL,
+                                            errorMessage = check.reason
+                                        )
+                                    )
+                                }
+                                is ToolValidationResult.Valid -> {
+                                    val optInSet = persistedState.value.lilithLowRiskAutoApproveToolIds
+                                    pendingToolHistoryBeforeCall = threadHistory
+                                    pendingToolApiKey = apiKey
+                                    pendingToolConfig = cfg.copy(modelName = outcome.modelUsed)
+                                    pendingToolStepCount = 1
+
+                                    if (LilithToolRegistry.canSkipConfirmation(check.tool, optInSet)) {
+                                        val decision = if (check.tool.readOnly) {
+                                            LilithUserDecision.READ_ONLY
+                                        } else {
+                                            LilithUserDecision.AUTO_LOW_OPT_IN
+                                        }
+                                        executeValidatedLilithTool(
+                                            tool = check.tool,
+                                            args = check.args,
+                                            redactedArgsJson = check.redactedArgsJson,
+                                            decision = decision,
+                                            functionName = firstCall.name
+                                        )
+                                    } else {
+                                        if (outcome.text.isNotBlank()) {
+                                            appendMessagesToActiveThread(
+                                                AiChatMessage(
+                                                    id = "a_${UUID.randomUUID().toString().take(8)}",
+                                                    role = "assistant",
+                                                    text = outcome.text,
+                                                    timestampIso = Instant.now().toString(),
+                                                    providerLabel = cfg.providerKind.displayName,
+                                                    modelLabel = outcome.modelUsed,
+                                                    sourceKind = LilithSourceKind.INTERNAL_TOOL
+                                                )
+                                            )
+                                        }
+                                        _pendingLilithToolCall.value = LilithToolRegistry.buildHumanProposal(
+                                            tool = check.tool,
+                                            args = check.args,
+                                            originalPrompt = prompt
+                                        ).copy(modelFunctionCallName = firstCall.name)
+                                    }
+                                }
+                            }
+                        } else {
+                            appendMessagesToActiveThread(
+                                AiChatMessage(
+                                    id = "a_${UUID.randomUUID().toString().take(8)}",
+                                    role = "assistant",
+                                    text = outcome.text,
+                                    timestampIso = Instant.now().toString(),
+                                    providerLabel = cfg.providerKind.displayName,
+                                    modelLabel = outcome.modelUsed,
+                                    sourceKind = outcome.sourceKind,
+                                    citations = outcome.citations,
+                                    dataTimestampLabel = outcome.dataTimestampLabel
+                                )
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        val errText = err.message ?: "No se pudo obtener respuesta."
+                        appendMessagesToActiveThread(
+                            AiChatMessage(
+                                id = "e_${UUID.randomUUID().toString().take(8)}",
+                                role = "assistant",
+                                text = errText,
+                                timestampIso = Instant.now().toString(),
+                                providerLabel = cfg.providerKind.displayName,
+                                modelLabel = cfg.modelName,
+                                errorMessage = errText
+                            )
+                        )
+                    }
+                )
+                return@launch
+            }
+
             val result = GeminiAgentClient.sendConversation(
                 provider = cfg.providerKind,
                 apiKey = apiKey,
@@ -2975,7 +3389,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         text = reply,
                         timestampIso = Instant.now().toString(),
                         providerLabel = cfg.providerKind.displayName,
-                        modelLabel = cfg.modelName
+                        modelLabel = cfg.modelName,
+                        sourceKind = LilithSourceKind.MODEL_KNOWLEDGE
                     )
                 },
                 onFailure = { err ->
@@ -2992,6 +3407,335 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
             appendMessagesToActiveThread(assistantMsg)
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        val ctx = getApplication<Application>()
+        return ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private suspend fun appendLilithAuditEntry(entry: LilithToolAuditEntry) {
+        repository.update { cur ->
+            cur.copy(lilithActionLog = (listOf(entry) + cur.lilithActionLog).take(120))
+        }
+    }
+
+    fun approvePendingLilithToolCall(optInLowRisk: Boolean = false) {
+        val pending = _pendingLilithToolCall.value ?: return
+        if (LilithToolRegistry.isConfirmationExpired(pending, System.currentTimeMillis())) {
+            rejectPendingLilithToolCall(timedOut = true)
+            return
+        }
+        _pendingLilithToolCall.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            if (optInLowRisk && pending.tool.risk == com.atlascore.android.core.ai.LilithToolRisk.LOW && !pending.tool.readOnly) {
+                repository.update { cur ->
+                    cur.copy(lilithLowRiskAutoApproveToolIds = cur.lilithLowRiskAutoApproveToolIds + pending.tool.wireName)
+                }
+            }
+            executeValidatedLilithTool(
+                tool = pending.tool,
+                args = pending.validatedArgs,
+                redactedArgsJson = pending.redactedArgsJson,
+                decision = LilithUserDecision.APPROVED,
+                functionName = pending.modelFunctionCallName
+            )
+        }
+    }
+
+    fun rejectPendingLilithToolCall(timedOut: Boolean = false) {
+        val pending = _pendingLilithToolCall.value ?: return
+        _pendingLilithToolCall.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val decision = if (timedOut) LilithUserDecision.TIMED_OUT else LilithUserDecision.REJECTED
+            val msg = if (timedOut) {
+                "Confirmación expirada tras 60 s: se canceló «${pending.tool.displayTitle}» por seguridad (sin cambios)."
+            } else {
+                "Acción «${pending.tool.displayTitle}» cancelada por el usuario (sin cambios)."
+            }
+            val audit = LilithToolRegistry.buildAuditEntry(
+                tool = pending.tool,
+                args = pending.validatedArgs,
+                decision = decision,
+                outcome = LilithExecutionOutcome.CANCELLED,
+                resultSummary = msg
+            )
+            appendLilithAuditEntry(audit)
+            sendLilithFunctionResponse(
+                functionName = pending.modelFunctionCallName,
+                functionArgsJson = pending.redactedArgsJson,
+                resultJson = """{"status":"cancelled","reason":"${if (timedOut) "timeout_denied" else "user_rejected"}"}""",
+                fallbackText = msg
+            )
+        }
+    }
+
+    private suspend fun executeValidatedLilithTool(
+        tool: LilithToolId,
+        args: Map<String, String>,
+        redactedArgsJson: String,
+        decision: LilithUserDecision,
+        functionName: String
+    ) {
+        val curState = persistedState.value
+        var beforeJson: String? = null
+        var afterJson: String? = null
+        var outcome = LilithExecutionOutcome.OK
+        var summary: String
+        var errorText: String? = null
+        var resultJson: String
+
+        try {
+            when (tool) {
+                LilithToolId.NAVIGATE_SECTION -> {
+                    val section = args["section"].orEmpty()
+                    _pendingLilithNavigationKey.value = section
+                    summary = "Sección «$section» abierta en Atlas Core."
+                    resultJson = """{"status":"ok","section":"$section"}"""
+                }
+                LilithToolId.GET_DEVICE_STATUS -> {
+                    val s = _snapshot.value
+                    summary = "Batería ${s.batteryPct}% (${if (s.charging) "cargando" else "sin cargar"}), ${s.tempCelsius} °C, RAM ${s.ramUsedMb}/${s.ramTotalMb} MB, red: ${s.networkTransport}."
+                    resultJson = """{"status":"ok","batteryPct":${s.batteryPct},"charging":${s.charging},"tempC":${s.tempCelsius},"ramUsedMb":${s.ramUsedMb},"ramTotalMb":${s.ramTotalMb},"network":"${s.networkTransport.replace("\"", "")}"}"""
+                }
+                LilithToolId.GET_PERMISSIONS_STATUS -> {
+                    val perms = OemPermissionGuides.probeCriticalPermissions(getApplication())
+                    _oemPermissions.value = perms
+                    val ps = OemPermissionGuides.summarizePermissions(perms)
+                    summary = ps.plainSummary
+                    resultJson = """{"status":"ok","granted":${ps.grantedCount},"denied":${ps.deniedCount},"unknown":${ps.unknownCount},"verifiable":${ps.verifiableCount},"summary":"${ps.valueText.replace("\"", "")}"}"""
+                }
+                LilithToolId.OPEN_PERMISSION_SETTINGS -> {
+                    val permKey = args["permission"].orEmpty().uppercase()
+                    val permId = CriticalPermissionId.entries.firstOrNull { it.name == permKey }
+                        ?: throw IllegalArgumentException("Permiso desconocido: $permKey")
+                    openOemPermission(permId)
+                    summary = "Ajustes oficiales abiertos para permiso «${permId.name.lowercase()}»."
+                    resultJson = """{"status":"ok","opened":"${permId.name.lowercase()}"}"""
+                }
+                LilithToolId.RUN_FULL_CHECK -> {
+                    runTodoListo()
+                    summary = "Comprobación completa de 12 puntos iniciada."
+                    resultJson = """{"status":"ok","started":true}"""
+                }
+                LilithToolId.SET_THEME_PRESET -> {
+                    val prevPalette = curState.v4Palette.name.lowercase()
+                    val prevDark = when (curState.darkModeOverride) {
+                        true -> "dark"
+                        false -> "light"
+                        null -> "system"
+                    }
+                    beforeJson = """{"palette":"$prevPalette","darkMode":"$prevDark"}"""
+                    val nextPalette = args["palette"]?.uppercase()?.let { pName ->
+                        V4ThemePalette.entries.firstOrNull { it.name == pName }
+                    }
+                    val nextDark = when (args["darkMode"]) {
+                        "dark" -> true
+                        "light" -> false
+                        "system" -> null
+                        else -> curState.darkModeOverride
+                    }
+                    if (nextPalette != null) setV4Palette(nextPalette)
+                    if (args.containsKey("darkMode")) setDarkModeOverride(nextDark)
+                    afterJson = """{"palette":"${(nextPalette ?: curState.v4Palette).name.lowercase()}","darkMode":"${args["darkMode"] ?: prevDark}"}"""
+                    summary = "Tema actualizado correctamente."
+                    resultJson = """{"status":"ok","applied":$afterJson}"""
+                }
+                LilithToolId.SET_UX_MODE -> {
+                    val prevMode = curState.uxMode.name.lowercase()
+                    beforeJson = """{"uxMode":"$prevMode"}"""
+                    val nextMode = if (args["uxMode"] == "avanzado") UxMode.AVANZADO else UxMode.PRINCIPIANTE
+                    setUxMode(nextMode)
+                    afterJson = """{"uxMode":"${nextMode.name.lowercase()}"}"""
+                    summary = "Modo de interfaz cambiado a ${nextMode.name.lowercase()}."
+                    resultJson = """{"status":"ok","uxMode":"${nextMode.name.lowercase()}"}"""
+                }
+                LilithToolId.APPLY_PROFILE -> {
+                    val prevProfile = curState.activeProfileId
+                    val targetProfile = args["profileId"].orEmpty()
+                    beforeJson = """{"profileId":"$prevProfile"}"""
+                    applyProfile(targetProfile)
+                    afterJson = """{"profileId":"$targetProfile"}"""
+                    summary = "Perfil «$targetProfile» aplicado (anterior: «$prevProfile»)."
+                    resultJson = """{"status":"ok","profileId":"$targetProfile","previousProfileId":"$prevProfile"}"""
+                }
+                LilithToolId.UNFREEZE_APP -> {
+                    val pkg = args["packageName"].orEmpty()
+                    beforeJson = """{"packageName":"$pkg","frozen":true}"""
+                    freezeOrUnfreezeApp(pkg, freeze = false, confirmed = true)
+                    afterJson = """{"packageName":"$pkg","frozen":false}"""
+                    summary = "Descongelación real iniciada para «$pkg» con verificación."
+                    resultJson = """{"status":"ok","packageName":"$pkg","action":"unfreeze"}"""
+                }
+                LilithToolId.FREEZE_APP -> {
+                    val pkg = args["packageName"].orEmpty()
+                    if (AllowlistExecutor.isCriticalProtectedPackage(pkg)) {
+                        throw SecurityException("Bloqueado: paquete crítico protegido ($pkg).")
+                    }
+                    beforeJson = """{"packageName":"$pkg","frozen":false}"""
+                    freezeOrUnfreezeApp(pkg, freeze = true, confirmed = true)
+                    afterJson = """{"packageName":"$pkg","frozen":true}"""
+                    summary = "Congelación real iniciada para «$pkg» (puedes revertirla desde el diario)."
+                    resultJson = """{"status":"ok","packageName":"$pkg","action":"freeze"}"""
+                }
+                LilithToolId.RESET_LILITH_PREFERENCES -> {
+                    val clearedCount = curState.lilithLowRiskAutoApproveToolIds.size
+                    repository.update { it.copy(lilithLowRiskAutoApproveToolIds = emptySet()) }
+                    summary = "Aprobaciones individuales de riesgo bajo limpiadas ($clearedCount eliminadas). Claves, diario y respaldos intactos."
+                    resultJson = """{"status":"ok","clearedApprovals":$clearedCount}"""
+                }
+            }
+        } catch (t: Throwable) {
+            outcome = LilithExecutionOutcome.ERROR
+            errorText = t.message ?: "Error al ejecutar la herramienta."
+            summary = "No se pudo completar «${tool.displayTitle}»: $errorText"
+            resultJson = """{"status":"error","message":"${DiagnosticSanitizer.sanitize(errorText).replace("\"", "")}"}"""
+        }
+
+        val entry = LilithToolRegistry.buildAuditEntry(
+            tool = tool,
+            args = args,
+            decision = decision,
+            outcome = outcome,
+            resultSummary = summary,
+            errorMessage = errorText,
+            beforeStateJson = beforeJson,
+            afterStateJson = afterJson
+        )
+        appendLilithAuditEntry(entry)
+        sendLilithFunctionResponse(
+            functionName = functionName,
+            functionArgsJson = redactedArgsJson,
+            resultJson = resultJson,
+            fallbackText = summary
+        )
+    }
+
+    private suspend fun sendLilithFunctionResponse(
+        functionName: String,
+        functionArgsJson: String,
+        resultJson: String,
+        fallbackText: String
+    ) {
+        val cfg = pendingToolConfig ?: persistedState.value.onlineAiConfig
+        val key = pendingToolApiKey.ifBlank { aiKeyStore.loadKey(cfg.providerKind.name).orEmpty() }
+        if (cfg.providerKind != AiProviderKind.GEMINI || key.isBlank() || pendingToolStepCount > LilithToolRegistry.MAX_TOOL_LOOP_STEPS) {
+            appendMessagesToActiveThread(
+                AiChatMessage(
+                    id = "a_${UUID.randomUUID().toString().take(8)}",
+                    role = "assistant",
+                    text = fallbackText,
+                    timestampIso = Instant.now().toString(),
+                    providerLabel = cfg.providerKind.displayName,
+                    modelLabel = cfg.modelName,
+                    sourceKind = LilithSourceKind.INTERNAL_TOOL
+                )
+            )
+            return
+        }
+
+        _aiSending.value = true
+        val followUp = GeminiAgentClient.sendGeminiFunctionResponseTurn(
+            apiKey = key,
+            modelName = cfg.modelName,
+            historyBeforeCall = pendingToolHistoryBeforeCall,
+            snapshot = if (cfg.sendDeviceSummary) _snapshot.value else null,
+            includeTelemetry = cfg.sendDeviceSummary,
+            functionName = functionName,
+            functionArgsJson = functionArgsJson,
+            functionResultJsonObject = resultJson
+        )
+        _aiSending.value = false
+
+        val replyText = followUp.getOrElse { fallbackText }
+        appendMessagesToActiveThread(
+            AiChatMessage(
+                id = "a_${UUID.randomUUID().toString().take(8)}",
+                role = "assistant",
+                text = replyText,
+                timestampIso = Instant.now().toString(),
+                providerLabel = cfg.providerKind.displayName,
+                modelLabel = cfg.modelName,
+                sourceKind = LilithSourceKind.INTERNAL_TOOL
+            )
+        )
+    }
+
+    fun revertLilithAuditEntry(entryId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val target = persistedState.value.lilithActionLog.firstOrNull { it.id == entryId } ?: return@launch
+            if (!target.reversible || target.reverted || target.beforeStateJson.isNullOrBlank()) {
+                _statusMessage.value = "Esta acción no puede revertirse automáticamente."
+                return@launch
+            }
+            val before = target.beforeStateJson
+            runCatching {
+                val obj = json.parseToJsonElement(before) as? kotlinx.serialization.json.JsonObject
+                    ?: throw IllegalStateException("Snapshot previo inválido.")
+                when (target.toolId) {
+                    LilithToolId.SET_THEME_PRESET.wireName -> {
+                        val pal = obj["palette"]?.toString()?.trim('"')?.uppercase()
+                        val dm = obj["darkMode"]?.toString()?.trim('"')
+                        pal?.let { pn -> V4ThemePalette.entries.firstOrNull { it.name == pn }?.let { setV4Palette(it) } }
+                        setDarkModeOverride(when (dm) { "dark" -> true; "light" -> false; else -> null })
+                    }
+                    LilithToolId.SET_UX_MODE.wireName -> {
+                        val um = obj["uxMode"]?.toString()?.trim('"')
+                        setUxMode(if (um == "avanzado") UxMode.AVANZADO else UxMode.PRINCIPIANTE)
+                    }
+                    LilithToolId.APPLY_PROFILE.wireName -> {
+                        val prof = obj["profileId"]?.toString()?.trim('"').orEmpty()
+                        if (prof.isNotBlank()) applyProfile(prof)
+                    }
+                    LilithToolId.FREEZE_APP.wireName -> {
+                        val pkg = obj["packageName"]?.toString()?.trim('"').orEmpty()
+                        if (pkg.isNotBlank()) freezeOrUnfreezeApp(pkg, freeze = false, confirmed = true)
+                    }
+                    LilithToolId.UNFREEZE_APP.wireName -> {
+                        val pkg = obj["packageName"]?.toString()?.trim('"').orEmpty()
+                        if (pkg.isNotBlank() && !AllowlistExecutor.isCriticalProtectedPackage(pkg)) {
+                            freezeOrUnfreezeApp(pkg, freeze = true, confirmed = true)
+                        }
+                    }
+                    else -> throw IllegalStateException("Reversión no soportada para ${target.toolId}.")
+                }
+            }.onSuccess {
+                val revertEntry = LilithToolAuditEntry(
+                    id = "lt_${UUID.randomUUID().toString().take(10)}",
+                    timestampIso = Instant.now().toString(),
+                    toolId = target.toolId,
+                    toolLabel = "Revertida: ${target.toolLabel}",
+                    risk = target.risk,
+                    argumentsRedactedJson = before,
+                    userDecision = LilithUserDecision.APPROVED,
+                    outcome = LilithExecutionOutcome.REVERTED,
+                    resultSummary = "Se restauró el estado previo de «${target.toolLabel}».",
+                    reversible = false,
+                    reverted = false,
+                    revertExplanation = "Reversión aplicada.",
+                    revertedFromEntryId = target.id
+                )
+                repository.update { cur ->
+                    val marked = cur.lilithActionLog.map {
+                        if (it.id == target.id) it.copy(reverted = true, outcome = LilithExecutionOutcome.REVERTED) else it
+                    }
+                    cur.copy(lilithActionLog = (listOf(revertEntry) + marked).take(120))
+                }
+                _statusMessage.value = "Acción de Lilith revertida."
+            }.onFailure { err ->
+                _statusMessage.value = "No se pudo revertir: ${err.message}"
+            }
+        }
+    }
+
+    fun revokeLilithLowRiskTool(toolWireName: String) {
+        viewModelScope.launch {
+            repository.update { cur ->
+                cur.copy(lilithLowRiskAutoApproveToolIds = cur.lilithLowRiskAutoApproveToolIds - toolWireName)
+            }
+            _statusMessage.value = "Aprobación automática desactivada para «$toolWireName»."
         }
     }
 
@@ -3021,16 +3765,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun updateOnlineAiConfig(config: OnlineAiConfig) {
         viewModelScope.launch(Dispatchers.IO) {
             val hasKey = aiKeyStore.hasKey(config.providerKind.name)
+            val resolvedModel = AtlasRepository.migrateGeminiModelIfNeeded(
+                provider = config.providerKind,
+                currentModel = config.modelName,
+                customized = config.modelCustomized
+            )
             repository.update {
                 it.copy(
                     onlineAiConfig = config.copy(
                         provider = config.providerKind.displayName,
+                        modelName = resolvedModel,
                         keyConfiguredInKeystore = hasKey
                     )
                 )
             }
             refreshAiConfiguredProvidersInternal()
-            _statusMessage.value = "Ajustes de Lilith guardados (${config.providerKind.displayName})."
+            _statusMessage.value = "Ajustes de Lilith guardados (${config.providerKind.displayName} · $resolvedModel)."
         }
     }
 
@@ -4111,7 +4861,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     installedPackages = _installedPackages.value,
                     safTreeUris = persistedState.value.cleanerSafTreeUris,
                     isCancelled = { storageScanCancelFlag.get() },
-                    onProgress = { stepText -> _cleanerScanProgress.value = stepText }
+                    onProgress = { stepText -> _cleanerScanProgress.value = stepText },
+                    onProgressDetail = { detail ->
+                        _cleanerScanProgressDetail.value = detail
+                        if (detail.partialItems.isNotEmpty()) {
+                            _cleanerItems.value = detail.partialItems
+                        }
+                    }
                 )
                 _storageOverview.value = report.overview
                 _cleanerItems.value = report.items
@@ -4133,6 +4889,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _cleanerScanning.value = false
                 _cleanerScanProgress.value = null
+                _cleanerScanProgressDetail.value = null
             }
         }
     }
@@ -4248,6 +5005,28 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val outcome = AtlasStorageCleaner.emptyTrashForever(getApplication(), doubleConfirmed)
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            if (doubleConfirmed && outcome.movedToTrashCount >= 0) {
+                val entry = JournalEntry(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                    timestampIso = Instant.now().toString(),
+                    action = "Vaciar papelera definitivamente (irreversible)",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    command = "trash:empty_forever",
+                    risk = RiskLevel.RIESGO,
+                    status = JournalStatus.OK,
+                    probeStatus = outcome.probeStatus,
+                    reversible = false,
+                    keyPath = "storage.trash.purge",
+                    beforeValue = "papelera con elementos",
+                    afterValue = "vaciada",
+                    diagnosticDetail = outcome.message,
+                    steps = emptyList(),
+                    prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                    hash = ""
+                )
+                _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            }
             _statusMessage.value = outcome.message
         }
     }

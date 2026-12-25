@@ -18,8 +18,8 @@ enum class CriticalPermissionId {
 
 enum class RealPermissionState(val beginnerLabel: String, val advancedLabel: String) {
     GRANTED("Permitido", "Concedido (sonda real)"),
-    DENIED("Pendiente", "No concedido (sonda real)"),
-    NOT_VERIFIABLE("Revisar manual", "No verificable por API")
+    DENIED("Pendiente", "DENIED — No concedido (sonda real)"),
+    NOT_VERIFIABLE("No verificable", "UNKNOWN — No verificable por API")
 }
 
 data class OemPermissionCheckResult(
@@ -30,6 +30,18 @@ data class OemPermissionCheckResult(
     val state: RealPermissionState,
     val manualFallback: String,
     val techHint: String
+)
+
+data class OemPermissionSummary(
+    val totalCount: Int,
+    val verifiableCount: Int,
+    val grantedCount: Int,
+    val deniedCount: Int,
+    val unknownCount: Int,
+    val allVerifiableGranted: Boolean,
+    val valueText: String,
+    val plainSummary: String,
+    val techSummary: String
 )
 
 /**
@@ -109,6 +121,51 @@ object OemPermissionGuides {
                 manualFallback = "Ajustes → Accesibilidad → Atlas Core.",
                 techHint = "Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES"
             )
+        )
+    }
+
+    /**
+     * Honest permission summary separating verifiable states (GRANTED / DENIED)
+     * from non-verifiable states (NOT_VERIFIABLE / UNKNOWN such as OEM autostart).
+     * Never counts UNKNOWN as denied.
+     */
+    fun summarizePermissions(perms: List<OemPermissionCheckResult>): OemPermissionSummary {
+        val granted = perms.count { it.state == RealPermissionState.GRANTED }
+        val denied = perms.count { it.state == RealPermissionState.DENIED }
+        val unknown = perms.count { it.state == RealPermissionState.NOT_VERIFIABLE }
+        val verifiable = granted + denied
+        val allVerifiableGranted = verifiable > 0 && denied == 0
+
+        val valueText = when {
+            verifiable == 0 && unknown > 0 -> "$unknown no verificable(s)"
+            unknown > 0 -> "$granted/$verifiable verificables · $unknown manual"
+            else -> "$granted/$verifiable verificables"
+        }
+
+        val plainSummary = when {
+            denied == 0 && unknown > 0 ->
+                "Los $verifiable permisos verificables están permitidos. $unknown permiso(s) (como inicio automático) no se puede comprobar automáticamente en Android y puedes revisarlo manualmente."
+            denied == 0 ->
+                "Todos los permisos verificables ($granted/$verifiable) están concedidos."
+            unknown > 0 ->
+                "$granted/$verifiable permisos verificables concedidos · $denied pendiente(s). Además, $unknown no se puede verificar por API (revísalo manualmente en ajustes del fabricante)."
+            else ->
+                "$granted/$verifiable permisos verificables concedidos · $denied pendiente(s)."
+        }
+
+        val techSummary = "granted=$granted denied=$denied unknown=$unknown verifiable=$verifiable total=${perms.size} | " +
+            perms.joinToString { "${it.id}:${if (it.state == RealPermissionState.NOT_VERIFIABLE) "UNKNOWN" else it.state.name}" }
+
+        return OemPermissionSummary(
+            totalCount = perms.size,
+            verifiableCount = verifiable,
+            grantedCount = granted,
+            deniedCount = denied,
+            unknownCount = unknown,
+            allVerifiableGranted = allVerifiableGranted,
+            valueText = valueText,
+            plainSummary = plainSummary,
+            techSummary = techSummary
         )
     }
 

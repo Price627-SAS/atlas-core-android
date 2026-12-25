@@ -312,13 +312,13 @@ export async function runRealSystemChecks(
   // 7. Permisos sensibles
   if (delayMs > 0) await pause(delayMs);
   const riskyPermsCount = state.packages.filter(
-    (p) => !p.critical && p.permissions.some((perm) => /fondo|ubicaci|cámara|micrófono|accesibilidad/i.test(perm)),
+    (p) => !p.critical && p.permissions.some((perm) => /fondo|ubicaci|micrófono|accesibilidad/i.test(perm)),
   ).length;
   push(
     {
       id: 'chk.sensitive_perms',
       label: 'Permisos sensibles',
-      checkedWhat: 'Apps con acceso en segundo plano a ubicación, cámara, micrófono o accesibilidad.',
+      checkedWhat: 'Apps con acceso en segundo plano a ubicación, micrófono o accesibilidad.',
       status: riskyPermsCount > 0 ? 'APPLIED_NO_PROBE' : 'VERIFIED_WITH_PROBE',
       valueText: `${riskyPermsCount} app(s) con permiso delicado`,
       plainSummary:

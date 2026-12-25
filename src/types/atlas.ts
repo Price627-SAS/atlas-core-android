@@ -348,6 +348,9 @@ export interface AiChatMessage {
   attachedFileName?: string;
   error?: string;
   streaming?: boolean;
+  sourceKind?: 'INTERNAL_TOOL' | 'WEB_SEARCH' | 'MODEL_KNOWLEDGE' | 'LOCAL_HONEST';
+  citations?: { title: string; url: string }[];
+  dataTimestampLabel?: string;
 }
 
 export interface AiConversationThread {
@@ -362,6 +365,8 @@ export interface OnlineAiConfig {
   provider: AiProviderKind;
   model: string;
   baseUrl: string;
+  modelCustomized?: boolean;
+  enableWebSearchGrounding?: boolean;
 }
 
 export interface FrozenAppRecord {
@@ -451,6 +456,9 @@ export interface AtlasState {
   sessionBenchmarks?: SessionBenchmark[];
   contextualRules?: ContextualRule[];
   heavyTasksPausedByThermal?: boolean;
+  lilithActionLog?: import('../core/lilithTools').LilithToolAuditEntry[];
+  lilithLowRiskAutoApproveToolIds?: string[];
+  lilithAdaptiveProfile?: import('../core/lilithAdaptiveProfile').LilithAdaptiveProfileState;
 }
 
 export type V4ThemePalette = 'apex_cyber' | 'emerald_pulse' | 'solar_flare' | 'monochrome_pro';

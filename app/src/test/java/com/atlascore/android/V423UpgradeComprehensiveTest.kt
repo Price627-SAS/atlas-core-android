@@ -31,13 +31,13 @@ class V423UpgradeComprehensiveTest {
         val baseVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug")
         val match = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(baseVersion)
         assertNotNull(
-            "VERSION_NAME debe ser semver (ej. 4.2.6 o 4.2.6-debug), recibido: ${BuildConfig.VERSION_NAME}",
+            "VERSION_NAME debe ser semver (ej. 4.2.7 o 4.2.7-debug), recibido: ${BuildConfig.VERSION_NAME}",
             match
         )
         val (maj, min, patch) = match!!.destructured
         val expectedCode = maj.toInt() * 1000 + min.toInt() * 100 + patch.toInt()
         assertEquals(expectedCode, BuildConfig.VERSION_CODE)
-        assertTrue("VERSION_CODE debe ser >= 4206", BuildConfig.VERSION_CODE >= 4206)
+        assertTrue("VERSION_CODE debe ser >= 4207", BuildConfig.VERSION_CODE >= 4207)
         val persisted = AtlasPersistedState()
         assertEquals(29, persisted.schemaVersion)
     }

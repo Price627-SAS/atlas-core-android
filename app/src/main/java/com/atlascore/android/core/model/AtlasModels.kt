@@ -618,7 +618,7 @@ enum class AiProviderKind(
     val defaultModel: String,
     val defaultBaseUrl: String
 ) {
-    GEMINI("Gemini (Google AI)", "gemini-2.5-flash", "https://generativelanguage.googleapis.com"),
+    GEMINI("Gemini (Google AI)", "gemini-3.5-flash-lite", "https://generativelanguage.googleapis.com"),
     GROQ("Groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1"),
     OPENAI_COMPATIBLE("Compatible OpenAI", "gpt-4o-mini", "https://api.openai.com/v1")
 }
@@ -633,7 +633,10 @@ data class AiChatMessage(
     val providerLabel: String? = null,
     val modelLabel: String? = null,
     val errorMessage: String? = null,
-    val attachmentName: String? = null
+    val attachmentName: String? = null,
+    val sourceKind: com.atlascore.android.core.ai.LilithSourceKind? = null,
+    val citations: List<com.atlascore.android.core.ai.LilithCitation> = emptyList(),
+    val dataTimestampLabel: String? = null
 )
 
 @Serializable
@@ -657,9 +660,11 @@ data class AiRuntimeSpec(
 
 @Serializable
 data class OnlineAiConfig(
-    val provider: String = "Gemini",
+    val provider: String = "Gemini (Google AI)",
     val providerKind: AiProviderKind = AiProviderKind.GEMINI,
-    val modelName: String = "gemini-2.5-flash",
+    val modelName: String = "gemini-3.5-flash-lite",
+    val modelCustomized: Boolean = false,
+    val enableWebSearchGrounding: Boolean = true,
     val endpointHint: String = "https://generativelanguage.googleapis.com",
     val customBaseUrl: String = "https://api.openai.com/v1",
     val keyConfiguredInKeystore: Boolean = false,
@@ -778,8 +783,8 @@ data class AtlasPersistedState(
     val oledBlackEnabled: Boolean = false,
     val adaptiveAccentEnabled: Boolean = true,
     val aiAutonomyMode: AgentAutonomyMode = AgentAutonomyMode.PILOTO_INTELIGENTE,
-    val aiApiEndpoint: String = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-    val aiModelName: String = "gemini-2.5-flash",
+    val aiApiEndpoint: String = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+    val aiModelName: String = "gemini-3.5-flash-lite",
     val localLlmModelPath: String? = null,
     val installedStoreModuleIds: Set<String> = emptySet(),
     val sessionBenchmarks: List<SessionBenchmark> = emptyList(),
@@ -792,7 +797,10 @@ data class AtlasPersistedState(
     val lastCatalogSyncIso: String = "",
     val lastCatalogVersion: String = "4.2.3",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),
-    val realBenchmarkHistory: List<RealBenchmarkHistoryEntry> = emptyList()
+    val realBenchmarkHistory: List<RealBenchmarkHistoryEntry> = emptyList(),
+    val lilithActionLog: List<com.atlascore.android.core.ai.LilithToolAuditEntry> = emptyList(),
+    val lilithLowRiskAutoApproveToolIds: Set<String> = emptySet(),
+    val lilithAdaptiveProfile: com.atlascore.android.core.ai.LilithAdaptiveProfileState = com.atlascore.android.core.ai.LilithAdaptiveProfileState()
 )
 
 data class HealthDeduction(
@@ -1041,7 +1049,8 @@ object AtlasDefaults {
         AtlasProfile("noche", "Noche", "0.1x, descanso visual cálido y bajo consumo.", AnimationScale.X01, true, dndEnabled = true, warmLightEnabled = true),
         AtlasProfile("privacidad", "Privacidad", "0.1x, DNS protegido y menor escaneo Wi-Fi.", AnimationScale.X01, true),
         AtlasProfile("rendimiento", "Rendimiento", "Animaciones 0.0x y máxima respuesta térmica.", AnimationScale.X00, true, targetHzLabel = "120 Hz"),
-        AtlasProfile("personalizado", "Personalizado", "Respeta tu escala elegida (0.0x–1.0x).", AnimationScale.X02, true)
+        AtlasProfile("personalizado", "Personalizado", "Respeta tu escala elegida (0.0x–1.0x).", AnimationScale.X02, true),
+        AtlasProfile("modo_ia_lilith", "Modo IA · Lilith", "Ajuste automático seguro dentro de tus límites con aprendizaje local y reversión.", AnimationScale.X02, true, targetHzLabel = "90 Hz")
     )
 
     val defaultGames = listOf(

@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.2.7] — 2026-12-25 (versionCode 4207)
+Integración de extremo a extremo de **Lilith IA con herramientas internas**, confirmación proporcional al riesgo y 4 correcciones de raíz (`schemaVersion = 29` conservado, catálogo ECDSA P-256 `4.2.3` y secretos `RELEASE_*` intactos):
+- **Herramientas internas de Lilith (`LilithToolRegistry.kt` / `src/core/lilithTools.ts`)**: registro cerrado tipado de 11 funciones reales (`navigate_section`, `get_device_status`, `get_permissions_status`, `open_permission_settings`, `run_full_check`, `set_theme_preset`, `set_ux_mode`, `apply_profile`, `unfreeze_app`, `freeze_app`, `reset_lilith_preferences`), validación estricta de nombre y argumentos, bloqueo de paquetes críticos, sin comandos arbitrarios ni URLs libres.
+- **Confirmación proporcional al riesgo y diario auditable**: `LOW` (lectura sin mutación u opt-in revocable por herramienta individual, apagado por defecto), `MEDIUM`/`HIGH` (diálogo con consecuencias, args redactados y timeout 60 s = denegar), `CRITICAL` (doble confirmación obligatoria). Diario de acciones de Lilith con filtros por riesgo, botón `Revertir cambio` (solo cuando es seguro y existe snapshot previo) y revocación de aprobaciones individuales.
+- **Corrección autostart (`3/4` falso negativo)**: `OemPermissionGuides.summarizePermissions()` separa `GRANTED`/`DENIED` de `NOT_VERIFIABLE` (`UNKNOWN`), evitando contar inicio automático como denegado (`3/3 verificables · 1 manual`).
+- **Modelo Gemini por defecto y migración**: cambiado a `gemini-3.5-flash-lite` con `migrateGeminiModelIfNeeded()` (migra el default anterior `gemini-2.5-flash` y modelos obsoletos `gemini-1.5-*`/`2.0-*`/`gemini-pro`, respetando elecciones manuales válidas).
+- **Correcciones HTTP 400 de Gemini**: normalización estricta (`contents[0].role = "user"`, fusión de turnos consecutivos del mismo rol, eliminación de partes vacías/errores/caracteres de control), `systemInstruction` camelCase, `functionResponse` como objeto JSON, limpieza del prefijo `models/` y fallback único no ciego solo cuando 400 rechaza combinar herramientas.
+- **Búsqueda web con citas y clima honesto**: etiqueta de origen (`Herramienta interna` / `Búsqueda web` / `Conocimiento del modelo` / `Modo local honesto`), enlaces clicables seguros (`https://`/`http://`), fecha/hora con zona horaria y compuerta honesta para clima/datos en vivo sin inventar información.
+
 ## [4.2.6] — 2026-12-25 (versionCode 4206)
 Corrección de la única prueba JUnit fallida en CI run #54 (`V423UpgradeComprehensiveTest > version423PreservesSchemaVersion29`, `schemaVersion = 29` conservado):
 - **Causa raíz**: en `:app:testDebugUnitTest`, `BuildConfig.VERSION_NAME` incluye el sufijo `"-debug"` (`versionNameSuffix = "-debug"` en `app/build.gradle.kts`), por lo que la aserción estricta `assertEquals("4.2.5", BuildConfig.VERSION_NAME)` recibía `"4.2.5-debug"`.

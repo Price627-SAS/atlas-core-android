@@ -106,6 +106,23 @@ data class StorageOverviewReport(
     val externalVolumesCount: Int
 )
 
+data class StorageScanProgress(
+    val phase: String,
+    val currentFolder: String,
+    val percent: Int,
+    val filesScanned: Int,
+    val foundBytes: Long,
+    val partialItems: List<CleanerFileItem> = emptyList()
+)
+
+@Serializable
+data class ScanIndexEntry(
+    val path: String,
+    val sizeBytes: Long,
+    val lastModifiedMs: Long,
+    val cachedItem: CleanerFileItem
+)
+
 data class StorageScanReport(
     val overview: StorageOverviewReport,
     val items: List<CleanerFileItem>,
@@ -125,7 +142,73 @@ object AtlasStorageCleaner {
     const val LARGE_FILE_THRESHOLD_BYTES = 10L * 1024L * 1024L
     const val OLD_DOWNLOAD_DAYS = 14L
     private const val TRASH_DIR_NAME = "atlas_trash_vault"
+    private const val SCAN_INDEX_FILE = "atlas_scan_index.json"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    fun isEntryCacheValid(entry: ScanIndexEntry, sizeBytes: Long, lastModifiedMs: Long): Boolean =
+        entry.sizeBytes == sizeBytes && entry.lastModifiedMs == lastModifiedMs
+
+    fun safetyReason(item: CleanerFileItem): String = when (item.safetyClass) {
+        StorageSafetyClass.PERSONAL_PROTECTED ->
+            "No tocar: contiene fotos, documentos, chats o archivos sensibles protegidos por seguridad."
+        StorageSafetyClass.SAFE_CLEAN -> when (item.category) {
+            "cache" -> "Caché temporal recreable: la app vuelve a generarla si la necesita."
+            "temp" -> "Archivo temporal o registro antiguo que ya no se requiere."
+            "thumbnail" -> "Miniatura en caché de vista previa; se regenera sola."
+            "leftover" -> "Resto huérfano de una app que ya no está instalada."
+            else -> "Elemento temporal seguro para apartar en la papelera."
+        }
+        StorageSafetyClass.MANUAL_REVIEW -> when (item.category) {
+            "apk" -> "Instalador APK: revisa si aún lo necesitas antes de borrarlo."
+            "download" -> "Descarga antigua (+$OLD_DOWNLOAD_DAYS días): comprueba que no la necesites."
+            "large" -> "Archivo grande: revísalo antes de confirmar limpieza."
+            "duplicate" -> "Posible copia repetida: conserva al menos una copia."
+            else -> "Archivo de uso general: revísalo manualmente antes de limpiar."
+        }
+    }
+
+    fun ageLabel(lastModifiedMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (lastModifiedMs <= 0L) return "Fecha N/D"
+        val diffMs = (nowMs - lastModifiedMs).coerceAtLeast(0L)
+        val days = diffMs / 86_400_000L
+        return when {
+            days == 0L -> "Hoy"
+            days == 1L -> "Hace 1 día"
+            days < 30L -> "Hace $days días"
+            days < 365L -> "Hace ${days / 30L} mes(es)"
+            else -> "Hace ${days / 365L} año(s)"
+        }
+    }
+
+    fun categoryLabel(category: String): String = when (category) {
+        "cache" -> "Cachés"
+        "temp" -> "Temporales y registros"
+        "thumbnail" -> "Miniaturas"
+        "leftover" -> "Restos de apps quitadas"
+        "apk" -> "Instaladores APK"
+        "download" -> "Descargas antiguas"
+        "large" -> "Archivos grandes"
+        "duplicate" -> "Archivos repetidos"
+        "personal" -> "Protegidos (No tocar)"
+        else -> "Otros archivos"
+    }
+
+    private fun loadScanIndex(context: Context): Map<String, ScanIndexEntry> {
+        val file = File(context.filesDir, SCAN_INDEX_FILE)
+        if (!file.exists()) return emptyMap()
+        return runCatching {
+            val list = json.decodeFromString<List<ScanIndexEntry>>(file.readText())
+            list.associateBy { it.path }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveScanIndex(context: Context, entries: Map<String, ScanIndexEntry>) {
+        runCatching {
+            val file = File(context.filesDir, SCAN_INDEX_FILE)
+            val trimmed = entries.values.take(1500)
+            file.writeText(json.encodeToString(trimmed))
+        }
+    }
 
     fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return "0 B"
@@ -205,41 +288,94 @@ object AtlasStorageCleaner {
         installedPackages: Set<String>,
         safTreeUris: List<String> = emptyList(),
         isCancelled: () -> Boolean = { false },
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        onProgressDetail: (StorageScanProgress) -> Unit = {}
     ): StorageScanReport {
         val overview = inspectStorageOverview(context)
         val warnings = mutableListOf<String>()
         val items = linkedMapOf<String, CleanerFileItem>()
         val leftovers = mutableListOf<CleanerFileItem>()
+        val scanCache = loadScanIndex(context)
+        val nextCache = linkedMapOf<String, ScanIndexEntry>()
+        var filesScanned = 0
+        var totalFoundBytes = 0L
+
+        fun emitProgress(phase: String, folder: String, pct: Int, forceItems: Boolean = false) {
+            onProgress("$phase · $folder ($pct%)")
+            if (forceItems || filesScanned % 20 == 0) {
+                onProgressDetail(
+                    StorageScanProgress(
+                        phase = phase,
+                        currentFolder = folder,
+                        percent = pct.coerceIn(0, 100),
+                        filesScanned = filesScanned,
+                        foundBytes = totalFoundBytes,
+                        partialItems = items.values.sortedByDescending { it.sizeBytes }.take(80)
+                    )
+                )
+            }
+        }
+
+        fun classifyCachedOrFresh(
+            fullPath: String,
+            fileName: String,
+            sizeBytes: Long,
+            lastModifiedMs: Long,
+            inCacheDir: Boolean,
+            sourceLabel: String
+        ): CleanerFileItem {
+            val cached = scanCache[fullPath]
+            if (cached != null && isEntryCacheValid(cached, sizeBytes, lastModifiedMs)) {
+                nextCache[fullPath] = cached
+                return cached.cachedItem.copy(sourceLabel = sourceLabel)
+            }
+            val fresh = classifyStoragePath(
+                fullPath = fullPath,
+                fileName = fileName,
+                sizeBytes = sizeBytes,
+                lastModifiedMs = lastModifiedMs,
+                inCacheDir = inCacheDir,
+                installedPackages = installedPackages,
+                sourceLabel = sourceLabel
+            )
+            nextCache[fullPath] = ScanIndexEntry(fullPath, sizeBytes, lastModifiedMs, fresh)
+            return fresh
+        }
 
         if (overview.accessLevel == StorageAccessLevel.APP_ONLY) {
             warnings += "Sin permiso general de almacenamiento: solo se inspeccionaron cachés propios de Atlas y carpetas compartidas autorizadas."
         }
 
         // 1. Always-accessible app directories
-        onProgress("Analizando cachés propios de Atlas Core…")
+        emitProgress("Revisando cachés de Atlas", "Espacio interno", 10, forceItems = true)
         val ownRoots = listOfNotNull(context.cacheDir, context.externalCacheDir, context.filesDir).distinctBy { it.absolutePath }
         for (root in ownRoots) {
             if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
             if (!root.exists()) continue
             val isCache = root == context.cacheDir || root == context.externalCacheDir
             root.walkTopDown().maxDepth(4)
-                .filter { it.isFile && !it.absolutePath.contains("/$TRASH_DIR_NAME/") && !it.absolutePath.contains("/$LEGACY_TRASH_NAME/") }
+                .filter { it.isFile && !it.absolutePath.contains("/$TRASH_DIR_NAME/") && !it.absolutePath.contains("/$LEGACY_TRASH_NAME/") && it.name != SCAN_INDEX_FILE }
                 .take(350)
                 .forEach { file ->
+                    if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
                     val pkgGuess = if (file.absolutePath.contains("app_leftovers_audit")) file.nameWithoutExtension else null
-                    val classified = classifyStoragePath(
+                    val classified = classifyCachedOrFresh(
                         fullPath = file.absolutePath,
                         fileName = file.name,
                         sizeBytes = file.length(),
                         lastModifiedMs = file.lastModified(),
                         inCacheDir = isCache,
-                        installedPackages = installedPackages,
                         sourceLabel = if (isCache) "Caché temporal Atlas" else "Archivos locales Atlas"
                     )
-                    items[classified.path] = classified
+                    if (items.put(classified.path, classified) == null) {
+                        totalFoundBytes += classified.sizeBytes
+                    }
+                    filesScanned++
                     if (classified.category == "leftover" || (pkgGuess != null && pkgGuess.contains(".") && pkgGuess !in installedPackages)) {
                         leftovers += classified.copy(category = "leftover", packageOwner = pkgGuess)
+                    }
+                    if (filesScanned % 25 == 0) {
+                        emitProgress("Revisando cachés de Atlas", root.name, 20)
                     }
                 }
         }
@@ -250,7 +386,7 @@ object AtlasStorageCleaner {
             (extRoot != null && runCatching { extRoot.canRead() && (extRoot.listFiles()?.isNotEmpty() == true) }.getOrDefault(false))
 
         if (hasDirectFs && extRoot != null && !isCancelled()) {
-            onProgress("Analizando almacenamiento interno y descargas…")
+            emitProgress("Analizando carpetas", "Almacenamiento interno", 35, forceItems = true)
             val scanSubdirs = listOf(
                 File(extRoot, "Download") to "Descargas",
                 File(extRoot, "Pictures/.thumbnails") to "Miniaturas",
@@ -259,30 +395,36 @@ object AtlasStorageCleaner {
                 File(extRoot, "Temp") to "Temporales",
                 File(extRoot, "logs") to "Registros"
             )
-            for ((dir, srcLabel) in scanSubdirs) {
+            scanSubdirs.forEachIndexed { idx, (dir, srcLabel) ->
                 if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
-                if (!dir.exists() || !dir.isDirectory) continue
+                if (!dir.exists() || !dir.isDirectory) return@forEachIndexed
+                val pct = 35 + ((idx + 1) * 20 / scanSubdirs.size)
+                emitProgress("Analizando carpetas", srcLabel, pct, forceItems = true)
                 runCatching {
                     dir.walkTopDown().maxDepth(3)
                         .filter { it.isFile }
                         .take(300)
                         .forEach { file ->
-                            val item = classifyStoragePath(
+                            if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
+                            val item = classifyCachedOrFresh(
                                 fullPath = file.absolutePath,
                                 fileName = file.name,
                                 sizeBytes = file.length(),
                                 lastModifiedMs = file.lastModified(),
                                 inCacheDir = srcLabel.startsWith("Miniaturas") || srcLabel in setOf("Temporales", "Registros"),
-                                installedPackages = installedPackages,
                                 sourceLabel = srcLabel
                             )
-                            items.putIfAbsent(item.path, item)
+                            if (items.putIfAbsent(item.path, item) == null) {
+                                totalFoundBytes += item.sizeBytes
+                            }
+                            filesScanned++
+                            if (filesScanned % 25 == 0) emitProgress("Analizando carpetas", srcLabel, pct)
                         }
                 }.onFailure { warnings += "No se pudo leer $srcLabel: ${it.javaClass.simpleName}" }
             }
 
             // 2b. Android/data & Android/obb uninstalled leftovers check (honest MagicOS handling)
-            onProgress("Buscando restos de apps desinstaladas…")
+            emitProgress("Buscando restos de apps", "Android/data y obb", 62, forceItems = true)
             for (androidSub in listOf("Android/data", "Android/obb")) {
                 val subDir = File(extRoot, androidSub)
                 if (!subDir.exists()) continue
@@ -295,15 +437,13 @@ object AtlasStorageCleaner {
                         .forEach { orphanDir ->
                             if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
                             var orphanBytes = 0L
-                            var firstFile: File? = null
                             runCatching {
                                 orphanDir.walkTopDown().maxDepth(4).filter { it.isFile }.take(120).forEach { f ->
-                                    if (firstFile == null) firstFile = f
                                     orphanBytes += f.length()
+                                    filesScanned++
                                 }
                             }
                             if (orphanBytes > 0L) {
-                                val target = firstFile ?: orphanDir
                                 val leftoverItem = CleanerFileItem(
                                     id = "left_${orphanDir.name}",
                                     name = "Restos: ${orphanDir.name}",
@@ -316,7 +456,9 @@ object AtlasStorageCleaner {
                                     packageOwner = orphanDir.name
                                 )
                                 leftovers += leftoverItem
-                                items[leftoverItem.path] = leftoverItem
+                                if (items.put(leftoverItem.path, leftoverItem) == null) {
+                                    totalFoundBytes += leftoverItem.sizeBytes
+                                }
                             }
                         }
                 }
@@ -325,25 +467,27 @@ object AtlasStorageCleaner {
             warnings += "Almacenamiento compartido bloqueado sin permiso de archivos: concede «Acceso a archivos» o elige una carpeta."
         }
 
-        // 3. SAF persisted trees (e.g. Descargas, Documentos, subcarpetas Android/data autorizadas en MagicOS)
+        // 3. SAF persisted trees
         val persistedSafUris = runCatching {
             (safTreeUris + context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }).distinct()
         }.getOrDefault(safTreeUris)
 
         for (uriStr in persistedSafUris) {
             if (isCancelled()) return buildReport(overview, items, leftovers, warnings, canceled = true)
-            onProgress("Revisando carpeta autorizada…")
+            emitProgress("Revisando carpeta autorizada", "SAF", 72, forceItems = true)
             runCatching {
                 val treeUri = Uri.parse(uriStr)
                 val docRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching
                 walkSafTree(docRoot, depth = 0, maxDepth = 3, items = items, installedPackages = installedPackages, treeLabel = docRoot.name ?: "Carpeta SAF")
+                totalFoundBytes = items.values.sumOf { it.sizeBytes }
+                filesScanned = items.size
             }.onFailure { warnings += "Carpeta autorizada no accesible (${it.javaClass.simpleName})." }
         }
 
-        // 4. MediaStore large files / APKs / Downloads when Media permission or legacy READ exists (never marked SAFE_CLEAN for personal media!)
+        // 4. MediaStore large files / APKs / Downloads
         val canReadMedia = overview.accessLevel != StorageAccessLevel.APP_ONLY
         if (canReadMedia && !isCancelled()) {
-            onProgress("Revisando archivos grandes vía MediaStore…")
+            emitProgress("Revisando archivos grandes", "MediaStore", 80, forceItems = true)
             runCatching {
                 val collection = MediaStore.Files.getContentUri("external")
                 val projection = arrayOf(
@@ -385,27 +529,57 @@ object AtlasStorageCleaner {
                             mediaUriString = contentUri
                         )
                         items[item.path] = item
+                        totalFoundBytes += item.sizeBytes
+                        filesScanned++
                         count++
                     }
                 }
             }.onFailure { warnings += "MediaStore limitado (${it.javaClass.simpleName})." }
         }
 
-        // Compute hashes lazily only for candidates with same size (avoids heavy I/O on large disks)
-        onProgress("Buscando archivos duplicados…")
+        // 5. Bounded-concurrency SHA-256 hashing ONLY for uncached same-size duplicate candidates
+        emitProgress("Buscando duplicados", "Índice rápido", 90, forceItems = true)
         val allList = items.values.toList()
-        val sameSizeGroups = allList.filter { it.sizeBytes in 1024L..(32L * 1024L * 1024L) }
+        val sameSizeCandidates = allList
+            .filter { it.sizeBytes in 1024L..(32L * 1024L * 1024L) && it.sha256.isNullOrBlank() }
             .groupBy { it.sizeBytes }
             .filter { it.value.size > 1 }
-        sameSizeGroups.values.flatten().take(80).forEach { candidate ->
-            val file = File(candidate.path)
-            if (file.exists() && file.isFile) {
-                val hash = sha256OfFile(file)
-                if (hash != null) items[candidate.path] = candidate.copy(sha256 = hash)
+            .values.flatten()
+            .take(80)
+
+        if (sameSizeCandidates.isNotEmpty() && !isCancelled()) {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val futures = sameSizeCandidates.map { candidate ->
+                    pool.submit<Pair<String, String?>> {
+                        if (isCancelled()) return@submit candidate.path to null
+                        val file = File(candidate.path)
+                        val hash = if (file.exists() && file.isFile) sha256OfFile(file) else null
+                        candidate.path to hash
+                    }
+                }
+                for (f in futures) {
+                    if (isCancelled()) break
+                    val (path, hash) = runCatching { f.get() }.getOrDefault("" to null)
+                    if (hash != null) {
+                        val updated = items[path]?.copy(sha256 = hash)
+                        if (updated != null) {
+                            items[path] = updated
+                            val existingCache = nextCache[path]
+                            if (existingCache != null) {
+                                nextCache[path] = existingCache.copy(cachedItem = updated)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
             }
         }
 
-        return buildReport(overview, items, leftovers, warnings, canceled = false)
+        saveScanIndex(context, nextCache)
+        emitProgress("Escaneo completado", "Listo", 100, forceItems = true)
+        return buildReport(overview, items, leftovers, warnings, canceled = isCancelled())
     }
 
     private fun walkSafTree(

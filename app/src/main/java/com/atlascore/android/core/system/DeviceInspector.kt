@@ -307,7 +307,6 @@ class DeviceInspector(private val context: Context) {
             val pm = context.packageManager
             val trackedByPkg = trackedFrozen.associateBy { it.packageName }
             val dangerousPerms = setOf(
-                Manifest.permission.CAMERA,
                 Manifest.permission.RECORD_AUDIO,
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_BACKGROUND_LOCATION,

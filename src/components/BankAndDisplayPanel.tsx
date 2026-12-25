@@ -418,6 +418,14 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
                 {displayState.resolutionOverride ?? 'Nativa'}
               </span>
             </div>
+            <div className="px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-[11px] space-y-0.5">
+              <p className="font-semibold text-[var(--ac-ok)]">
+                Aplicado ahora: Solo en Android (sin lectura nativa en navegador)
+              </p>
+              <p className="text-[var(--ac-ink-muted)]">
+                Seleccionado (vista previa): <strong className="text-[var(--ac-ink)]">{displayState.resolutionOverride ?? 'De fábrica'}</strong>
+              </p>
+            </div>
             <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
               Sube o baja la resolución sin modificar el tamaño de letras ni iconos (DPI). En el navegador funciona solo como vista previa honesta.
             </p>
@@ -502,6 +510,14 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
               <span className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
                 {displayState.dpiOverride !== null ? `${displayState.dpiOverride} DPI` : 'Nativo'}
               </span>
+            </div>
+            <div className="px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-[11px] space-y-0.5">
+              <p className="font-semibold text-[var(--ac-ok)]">
+                Aplicado ahora: Solo en Android (sin lectura nativa en navegador)
+              </p>
+              <p className="text-[var(--ac-ink-muted)]">
+                Seleccionado (vista previa): <strong className="text-[var(--ac-ink)]">{displayState.dpiOverride !== null ? `${displayState.dpiOverride} dpi` : 'De fábrica'}</strong>
+              </p>
             </div>
             <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
               Solo en Android cambia la densidad real. Cambiar el tamaño (DPI) jamás altera la resolución ni Modo Banco.

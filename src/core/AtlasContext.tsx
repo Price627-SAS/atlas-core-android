@@ -10,7 +10,8 @@ import {
   ThemeConfig,
   ToolSettings,
 } from '../types/atlas';
-import { createInitialState, resolveTodoListoTarget } from './defaults';
+import { createInitialState, DEFAULT_PROFILES, resolveTodoListoTarget } from './defaults';
+import { createInitialLilithAdaptiveState, LILITH_AI_PROFILE_ID } from './lilithAdaptiveProfile';
 import { encryptJournalEntry, GENESIS_HASH, sha256Hex } from './crypto';
 import { getThermalZone, validateAllowlistCommand } from './allowlist';
 import { humanizeForBeginners } from './antiJargon';
@@ -225,10 +226,22 @@ function loadPersistedState(): AtlasState {
       };
     }
     const rawOnline = (parsed.onlineAiConfig ?? base.onlineAiConfig) as unknown as Record<string, unknown>;
+    const rawProvider = (typeof rawOnline?.provider === 'string' ? rawOnline.provider : 'local') as NonNullable<AtlasState['onlineAiConfig']>['provider'];
+    const rawModel = typeof rawOnline?.model === 'string' ? rawOnline.model : 'atlas-neural-local';
+    const rawCustomized = rawOnline?.modelCustomized === true;
+    const isDeprecatedGemini =
+      rawProvider === 'gemini' &&
+      ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro', 'gemini-2.0-flash', 'gemini-2.0-pro', 'gemini-2.0-flash-thinking'].includes(rawModel.trim());
+    const migratedModel =
+      rawProvider === 'gemini' && (isDeprecatedGemini || (!rawCustomized && (rawModel === '' || rawModel === 'gemini-2.5-flash')))
+        ? 'gemini-3.5-flash-lite'
+        : rawModel;
     const sanitizedOnlineConfig = {
-      provider: (typeof rawOnline?.provider === 'string' ? rawOnline.provider : 'local') as NonNullable<AtlasState['onlineAiConfig']>['provider'],
-      model: typeof rawOnline?.model === 'string' ? rawOnline.model : 'atlas-neural-local',
+      provider: rawProvider,
+      model: migratedModel,
       baseUrl: typeof rawOnline?.baseUrl === 'string' ? rawOnline.baseUrl : '',
+      modelCustomized: rawCustomized,
+      enableWebSearchGrounding: rawOnline?.enableWebSearchGrounding !== false,
     };
 
     return {
@@ -241,6 +254,25 @@ function loadPersistedState(): AtlasState {
           ? parsed.aiConversations
           : base.aiConversations,
       frozenAppRecords: Array.isArray(parsed.frozenAppRecords) ? parsed.frozenAppRecords : [],
+      lilithActionLog: Array.isArray(parsed.lilithActionLog) ? parsed.lilithActionLog : [],
+      lilithLowRiskAutoApproveToolIds: Array.isArray(parsed.lilithLowRiskAutoApproveToolIds)
+        ? parsed.lilithLowRiskAutoApproveToolIds
+        : [],
+      profiles: Array.isArray(parsed.profiles)
+        ? (parsed.profiles.some((p) => p.id === LILITH_AI_PROFILE_ID)
+            ? parsed.profiles
+            : [...parsed.profiles, ...DEFAULT_PROFILES.filter((p) => p.id === LILITH_AI_PROFILE_ID)])
+        : base.profiles,
+      lilithAdaptiveProfile: parsed.lilithAdaptiveProfile
+        ? {
+            ...createInitialLilithAdaptiveState(),
+            ...parsed.lilithAdaptiveProfile,
+            bounds: {
+              ...createInitialLilithAdaptiveState().bounds,
+              ...(parsed.lilithAdaptiveProfile.bounds ?? {}),
+            },
+          }
+        : createInitialLilithAdaptiveState(),
       theme: { ...base.theme, ...(parsed.theme ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       telemetry: { ...base.telemetry, ...(parsed.telemetry ?? {}) },
@@ -292,6 +324,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
               provider: state.onlineAiConfig.provider,
               model: state.onlineAiConfig.model,
               baseUrl: state.onlineAiConfig.baseUrl,
+              modelCustomized: Boolean(state.onlineAiConfig.modelCustomized),
+              enableWebSearchGrounding: state.onlineAiConfig.enableWebSearchGrounding !== false,
             },
           }
         : state;
@@ -1006,7 +1040,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.6).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.7).', 'info');
   }, [pushToast]);
 
   return (

@@ -127,7 +127,11 @@ export function OemAndDhizukuPanel() {
                     {isBeginner ? perm.titleBeginner : perm.titleAdvanced}
                   </h3>
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-[var(--ac-border)] text-[var(--ac-ink-muted)] shrink-0">
-                    Solo APK
+                    {perm.id === 'autostart'
+                      ? isBeginner
+                        ? 'No verificable'
+                        : 'UNKNOWN (API OEM)'
+                      : 'Solo APK'}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">{perm.plainReason}</p>

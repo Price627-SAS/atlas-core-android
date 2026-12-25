@@ -1,13 +1,50 @@
 /**
  * Atlas Core — Motor de proveedores de Lilith IA (modo local honesto + Gemini/Groq/OpenAI compatibles).
- * REGLA ESTRICTA DE PRIVACIDAD WEB:
- * Las claves API NUNCA se guardan en localStorage, sessionStorage, cookies, logs ni URLs.
- * En el navegador viven exclusivamente en memoria RAM de sesión (Map en runtime) y se borran al recargar.
- * En la app Android se cifran con Android Keystore (AES-256-GCM).
+ *
+ * v4.2.7:
+ * - Modelo predeterminado Gemini: `gemini-3.5-flash-lite` con migración segura de defaults antiguos.
+ * - Corrección raíz de HTTP 400 intermitente: sanitización de texto, eliminación de turnos vacíos,
+ *   descarte de turnos iniciales `model` (el primero debe ser `user`), fusión de roles consecutivos,
+ *   formato exacto `systemInstruction` y `functionResponse`, y cero reintento ciego ante 400.
+ * - Soporte para function calling (`functionDeclarations` / `functionCall` / `functionResponse`)
+ *   y búsqueda web (`google_search`) con fuentes citadas y fecha/hora/zona horaria.
+ * - REGLA ESTRICTA DE PRIVACIDAD WEB: las claves API viven únicamente en RAM de sesión.
  */
 
 import { AiChatMessage, AiProviderKind, OnlineAiConfig } from '../types/atlas';
 import { humanizeForBeginners } from './antiJargon';
+import {
+  buildGeminiFunctionDeclarations,
+  evaluateLiveQuery,
+  formatCurrentTimestampWithZone,
+  LilithCitation,
+  LilithSourceKind,
+} from './lilithTools';
+
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
+const DEPRECATED_INVALID_GEMINI_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-pro',
+  'gemini-2.0-flash-thinking',
+]);
+
+const LEGACY_AUTO_MIGRATE_DEFAULTS = new Set(['', 'gemini-2.5-flash']);
+
+export function migrateGeminiModelIfNeeded(
+  provider: AiProviderKind,
+  currentModel: string,
+  customized = false,
+): string {
+  if (provider !== 'gemini') return currentModel.trim() || AI_PROVIDER_PRESETS[provider].models[0];
+  const clean = currentModel.trim().replace(/^models\//, '');
+  if (DEPRECATED_INVALID_GEMINI_MODELS.has(clean)) return GEMINI_DEFAULT_MODEL;
+  if (!customized && LEGACY_AUTO_MIGRATE_DEFAULTS.has(clean)) return GEMINI_DEFAULT_MODEL;
+  return clean || GEMINI_DEFAULT_MODEL;
+}
 
 export interface AiProviderPreset {
   id: AiProviderKind;
@@ -28,7 +65,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderKind, AiProviderPreset> = {
     defaultBaseUrl: '',
     models: ['atlas-neural-local'],
     requiresKey: false,
-    noteBeginner: 'Funciona dentro de tu dispositivo sin enviar nada afuera. No inventa respuestas de internet.',
+    noteBeginner: 'Funciona dentro de tu dispositivo sin enviar nada afuera. No inventa clima ni datos de internet.',
     noteAdvanced: 'Motor de reglas y diagnóstico local (sin llamadas HTTP externas ni envío de claves).',
   },
   gemini: {
@@ -36,10 +73,10 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderKind, AiProviderPreset> = {
     label: 'Google Gemini',
     shortLabel: 'Gemini',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+    models: ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-helium'],
     requiresKey: true,
-    noteBeginner: 'Conecta con tu clave personal de Google Gemini. Solo se usa en esta sesión.',
-    noteAdvanced: 'API REST Gemini v1beta con streaming SSE cuando está disponible. Clave solo en RAM de sesión.',
+    noteBeginner: 'Conecta con tu clave personal de Google Gemini (predeterminado: gemini-3.5-flash-lite).',
+    noteAdvanced: 'API REST Gemini v1beta con functionDeclarations, google_search grounding y validación anti-400.',
   },
   groq: {
     id: 'groq',
@@ -101,10 +138,229 @@ export function maskApiKey(key: string): string {
 
 export function redactSecretsFromText(text: string): string {
   return text
-    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[CLAVE_GEMINI_REDACTADA]')
-    .replace(/gsk_[0-9A-Za-z]{16,}/g, '[CLAVE_GROQ_REDACTADA]')
-    .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[CLAVE_API_REDACTADA]')
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[API_KEY_REDACTADA]')
+    .replace(/gsk_[0-9A-Za-z]{16,}/g, '[API_KEY_REDACTADA]')
+    .replace(/sk-[0-9A-Za-z_-]{16,}/g, '[API_KEY_REDACTADA]')
     .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer [REDACTADO]');
+}
+
+function stripControlChars(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 9 || c === 10 || c >= 32) out += s[i];
+  }
+  return out;
+}
+
+export interface NormalizedGeminiTurn {
+  role: 'user' | 'model';
+  parts: { text: string }[];
+}
+
+/**
+ * Sanitizes history to eliminate the classic Gemini HTTP 400 errors:
+ * - removes empty/whitespace parts & error messages
+ * - strips control characters
+ * - drops leading `model` turns (Gemini requires first content role to be `user`)
+ * - merges consecutive same-role turns so roles strictly alternate `user` / `model`
+ */
+export function normalizeGeminiContents(
+  history: Pick<AiChatMessage, 'role' | 'text' | 'error'>[],
+  latestUserText?: string,
+): NormalizedGeminiTurn[] {
+  const raw: { role: 'user' | 'model'; text: string }[] = [];
+  for (const msg of history.slice(-16)) {
+    if (msg.error) continue;
+    const cleaned = stripControlChars(msg.text ?? '').trim();
+    if (!cleaned) continue;
+    raw.push({
+      role: msg.role === 'user' ? 'user' : 'model',
+      text: cleaned,
+    });
+  }
+  if (latestUserText !== undefined) {
+    const latestClean = stripControlChars(latestUserText).trim();
+    if (latestClean) {
+      raw.push({ role: 'user', text: latestClean });
+    }
+  }
+
+  const firstUserIdx = raw.findIndex((t) => t.role === 'user');
+  if (firstUserIdx < 0) return [];
+  const trimmed = raw.slice(firstUserIdx);
+
+  const merged: NormalizedGeminiTurn[] = [];
+  for (const turn of trimmed) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.parts[0].text = `${prev.parts[0].text}\n\n${turn.text}`;
+    } else {
+      merged.push({ role: turn.role, parts: [{ text: turn.text }] });
+    }
+  }
+  return merged;
+}
+
+export function validateGeminiContents(turns: NormalizedGeminiTurn[]): { ok: true } | { ok: false; reason: string } {
+  if (turns.length === 0) {
+    return { ok: false, reason: 'El mensaje está vacío; no se envió petición.' };
+  }
+  if (turns[0].role !== 'user') {
+    return { ok: false, reason: 'El historial para Gemini debe iniciar con el rol user.' };
+  }
+  for (let i = 0; i < turns.length; i++) {
+    const txt = turns[i].parts[0]?.text ?? '';
+    if (!txt.trim()) return { ok: false, reason: `Turno vacío en posición ${i}.` };
+    if (i > 0 && turns[i].role === turns[i - 1].role) {
+      return { ok: false, reason: `Roles consecutivos duplicados en posición ${i}.` };
+    }
+  }
+  return { ok: true };
+}
+
+export function buildGeminiRequestBody(params: {
+  systemInstruction: string;
+  history: Pick<AiChatMessage, 'role' | 'text' | 'error'>[];
+  latestUserText?: string;
+  enableFunctionTools?: boolean;
+  enableGoogleSearch?: boolean;
+  maxOutputTokens?: number;
+}): Record<string, unknown> {
+  const contents = normalizeGeminiContents(params.history, params.latestUserText);
+  const check = validateGeminiContents(contents);
+  if (!check.ok) {
+    throw new Error(check.reason);
+  }
+  const body: Record<string, unknown> = { contents };
+  const cleanSys = stripControlChars(params.systemInstruction).trim();
+  if (cleanSys) {
+    body.systemInstruction = { parts: [{ text: cleanSys }] };
+  }
+  const tools: Record<string, unknown>[] = [];
+  if (params.enableFunctionTools) {
+    tools.push(buildGeminiFunctionDeclarations());
+  }
+  if (params.enableGoogleSearch) {
+    tools.push({ google_search: {} });
+  }
+  if (tools.length > 0) {
+    body.tools = tools;
+  }
+  if (params.maxOutputTokens && params.maxOutputTokens > 0) {
+    body.generationConfig = { maxOutputTokens: params.maxOutputTokens };
+  }
+  return body;
+}
+
+export function buildGeminiFunctionResponseBody(params: {
+  systemInstruction: string;
+  history: Pick<AiChatMessage, 'role' | 'text' | 'error'>[];
+  latestUserText?: string;
+  functionName: string;
+  functionArgs: Record<string, unknown>;
+  functionResult: Record<string, unknown>;
+}): Record<string, unknown> {
+  const baseContents: Array<unknown> = [
+    ...normalizeGeminiContents(params.history, params.latestUserText),
+    {
+      role: 'model',
+      parts: [{ functionCall: { name: params.functionName, args: params.functionArgs ?? {} } }],
+    },
+    {
+      role: 'user',
+      parts: [
+        {
+          functionResponse: {
+            name: params.functionName,
+            response: params.functionResult ?? { ok: false },
+          },
+        },
+      ],
+    },
+  ];
+  const body: Record<string, unknown> = { contents: baseContents };
+  const cleanSys = stripControlChars(params.systemInstruction).trim();
+  if (cleanSys) {
+    body.systemInstruction = { parts: [{ text: cleanSys }] };
+  }
+  return body;
+}
+
+export function mapGeminiHttpError(status: number, rawBody: string): string {
+  const sanitized = redactSecretsFromText(rawBody).replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (status === 400) {
+    const low = sanitized.toLowerCase();
+    const hint = low.includes('alternat')
+      ? 'El historial tenía turnos consecutivos del mismo rol.'
+      : low.includes('tool') || low.includes('google_search')
+        ? 'El modelo no admite combinar herramientas y búsqueda web en la misma llamada.'
+        : low.includes('model') && low.includes('not found')
+          ? 'El nombre del modelo no existe o no es válido.'
+          : low.includes('api key') || low.includes('api_key')
+            ? 'La clave API de Gemini no es válida.'
+            : 'Revisa el modelo seleccionado o los parámetros.';
+    return sanitized
+      ? `Gemini HTTP 400: ${hint} Detalle redactado: ${sanitized}`
+      : `Gemini HTTP 400: ${hint}`;
+  }
+  if (status === 401 || status === 403) {
+    return `Clave rechazada o sin permisos (HTTP ${status}). Verifica tu clave en Ajustes de Lilith.`;
+  }
+  if (status === 404) {
+    return `Modelo o ruta no encontrada (HTTP 404). Revisa el modelo configurado.`;
+  }
+  if (status === 429) {
+    return 'Límite de consultas alcanzado (HTTP 429). Espera unos segundos o revisa tu cuota.';
+  }
+  return sanitized
+    ? `Error HTTP ${status}: ${sanitized}`
+    : `Error HTTP ${status}.`;
+}
+
+export function extractGeminiCitations(json: unknown): LilithCitation[] {
+  const out = new Map<string, LilithCitation>();
+  const data = json as {
+    candidates?: {
+      groundingMetadata?: {
+        groundingChunks?: { web?: { uri?: string; title?: string } }[];
+      };
+    }[];
+  };
+  const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  for (const ch of chunks) {
+    const uri = ch?.web?.uri?.trim();
+    if (uri && (uri.startsWith('https://') || uri.startsWith('http://'))) {
+      out.set(uri, { title: ch?.web?.title?.trim() || uri, url: uri });
+    }
+  }
+  return Array.from(out.values());
+}
+
+export interface ParsedGeminiFunctionCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export function extractGeminiFunctionCalls(json: unknown): ParsedGeminiFunctionCall[] {
+  const data = json as {
+    candidates?: {
+      content?: {
+        parts?: { functionCall?: { name?: string; args?: Record<string, unknown> } }[];
+      };
+    }[];
+  };
+  const parts = data?.candidates?.[0]?.content?.parts ?? [];
+  const calls: ParsedGeminiFunctionCall[] = [];
+  for (const p of parts) {
+    if (p?.functionCall?.name) {
+      calls.push({
+        name: p.functionCall.name,
+        args: (p.functionCall.args && typeof p.functionCall.args === 'object') ? p.functionCall.args : {},
+      });
+    }
+  }
+  return calls;
 }
 
 export function generateHonestLocalReply(params: {
@@ -117,17 +373,21 @@ export function generateHonestLocalReply(params: {
   const q = params.question.trim();
   const lower = q.toLowerCase();
 
-  if (lower.includes('código 12') || lower.includes('codigo 12')) {
-    return params.isBeginner
-      ? 'Código 12 activo: puedes usar el botón «Comprobar todo» en el Panel para revisar las 12 áreas de tu teléfono paso a paso (memoria, batería, calor, almacenamiento, apps congeladas, red y permisos).'
-      : 'Código 12 reconocido: el Panel ejecuta los 12 diagnósticos reales (CPU, RAM, batería, temperatura, almacenamiento, apps/congeladas, permisos, DNS/red, pantalla, Shizuku/Dhizuku, módulos y diario/guardas).';
+  // Honest weather / live-info gate: never invent weather or live data offline.
+  const live = evaluateLiveQuery({
+    userPrompt: q,
+    hasGeminiSearchGrounding: false,
+    hasLocationPermission: false,
+  });
+  if (live.honestFallbackMessage) {
+    return live.honestFallbackMessage;
   }
 
   if (params.requestedRemoteProvider && params.requestedRemoteProvider !== 'local') {
     const preset = AI_PROVIDER_PRESETS[params.requestedRemoteProvider];
     return params.isBeginner
-      ? `Ahora estoy en modo local sin clave guardada para ${preset.shortLabel}, así que no invento respuestas externas. Para conectar con ${preset.shortLabel}, abre «Ajustes de Lilith» arriba, pega tu clave personal y pulsa Probar conexión.`
-      : `Sin clave en sesión para ${preset.label} (en web nunca guardamos API keys en localStorage; en Android se cifran con Keystore AES-256-GCM). Configura tu clave en «Ajustes de Lilith» o cambia al modo Local.`;
+      ? `Ahora estoy en modo local sin clave guardada para ${preset.shortLabel}, así que no invento respuestas externas. Para conectar con ${preset.shortLabel}, abre «Ajustes de clave» arriba, pega tu clave personal y pulsa Probar conexión.`
+      : `Sin clave en sesión para ${preset.label} (en web nunca guardamos API keys en localStorage; en Android se cifran con Keystore AES-256-GCM). Configura tu clave en «Ajustes de clave» o cambia al modo Local.`;
   }
 
   if (lower.includes('batería') || lower.includes('battery') || lower.includes('ahorr')) {
@@ -146,7 +406,7 @@ export function generateHonestLocalReply(params: {
 
   if (lower.includes('congel') || lower.includes('descongel')) {
     return humanizeForBeginners(
-      `Si congelaste una aplicación y quieres recuperarla, ve a Comprobaciones (en Lilith › Comprobaciones) y abre la tarjeta destacada «Congeladas ahora» o usa el botón «Deshacer» en el Diario.`,
+      `Si congelaste una aplicación y quieres recuperarla, ve a Comprobaciones y abre «Congeladas ahora» o usa el botón «Deshacer» en el Diario.`,
       params.isBeginner,
     );
   }
@@ -159,7 +419,7 @@ export function generateHonestLocalReply(params: {
   }
 
   return humanizeForBeginners(
-    `Respuesta local (sin conexión externa): ${params.telemetrySummary}. Puedo orientarte sobre batería, calor, congelar apps, limpieza segura o ejecutar «Código 12». Si quieres respuestas amplias en la nube, conecta Gemini, Groq u OpenAI desde «Ajustes de Lilith».`,
+    `Respuesta local (sin conexión externa): ${params.telemetrySummary}. Puedo orientarte sobre batería, calor, congelar apps, limpieza segura o ayudarte con «Clima de hoy» si conectas Gemini con búsqueda web en «Ajustes de clave».`,
     params.isBeginner,
   );
 }
@@ -191,30 +451,35 @@ export async function testAiProviderConnection(
 
   try {
     if (config.provider === 'gemini') {
-      const model = encodeURIComponent(config.model || 'gemini-2.5-flash');
+      const modelName = migrateGeminiModelIfNeeded('gemini', config.model, Boolean(config.modelCustomized));
+      const model = encodeURIComponent(modelName);
       const resp = await fetch(`${base}/models/${model}:generateContent`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': cleanKey,
         },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'Responde solo: OK' }] }],
-          generationConfig: { maxOutputTokens: 8 },
-        }),
+        body: JSON.stringify(
+          buildGeminiRequestBody({
+            systemInstruction: '',
+            history: [],
+            latestUserText: 'Responde solo: OK',
+            maxOutputTokens: 8,
+          }),
+        ),
         signal: controller.signal,
       });
       if (!resp.ok) {
-        const errBody = redactSecretsFromText(await resp.text().catch(() => ''));
+        const errBody = await resp.text().catch(() => '');
         return {
           ok: false,
-          message: `Error Gemini HTTP ${resp.status}: ${errBody.slice(0, 140) || 'revisa clave o modelo.'}`,
+          message: mapGeminiHttpError(resp.status, errBody),
           latencyMs: Date.now() - start,
         };
       }
       return {
         ok: true,
-        message: `Conexión verificada con Gemini (${config.model}) en ${Date.now() - start} ms.`,
+        message: `Conexión verificada con Gemini (${modelName}) en ${Date.now() - start} ms.`,
         latencyMs: Date.now() - start,
       };
     }
@@ -259,133 +524,169 @@ export async function testAiProviderConnection(
   }
 }
 
+export interface RemoteChatResult {
+  text: string;
+  model: string;
+  sourceKind: LilithSourceKind;
+  citations: LilithCitation[];
+  dataTimestampLabel?: string;
+  functionCalls: ParsedGeminiFunctionCall[];
+}
+
 export async function sendRemoteAiChat(params: {
   config: OnlineAiConfig;
   apiKey: string;
-  history: Pick<AiChatMessage, 'role' | 'text'>[];
+  history: Pick<AiChatMessage, 'role' | 'text' | 'error'>[];
   userText: string;
   redactedSummary: string;
   includeTelemetrySummary: boolean;
   isBeginner: boolean;
+  enableFunctionTools?: boolean;
+  enableGoogleSearch?: boolean;
   signal: AbortSignal;
   onDelta: (partialText: string) => void;
-}): Promise<{ text: string; model: string }> {
-  const { config, apiKey, history, userText, redactedSummary, includeTelemetrySummary, isBeginner, signal, onDelta } = params;
+}): Promise<RemoteChatResult> {
+  const {
+    config,
+    apiKey,
+    history,
+    userText,
+    redactedSummary,
+    includeTelemetrySummary,
+    isBeginner,
+    enableFunctionTools = true,
+    enableGoogleSearch = config.enableWebSearchGrounding !== false,
+    signal,
+    onDelta,
+  } = params;
   const cleanKey = apiKey.trim();
   if (!cleanKey) {
-    throw new Error('Falta tu clave en esta sesión. Agrégala en Ajustes de Lilith.');
+    throw new Error('Falta tu clave en esta sesión. Agrégala en Ajustes de clave.');
   }
 
   const systemInstruction = [
     'Eres Lilith IA, la asistente técnica honesta y segura de Atlas Core.',
     isBeginner
-      ? 'Responde en español claro y amigable, SIN tecnicismos crudos (evita adb, UID 2000, dumpsys, SHA-256, JSON o nombres internos).'
+      ? 'Responde en español claro y amigable, SIN tecnicismos crudos.'
       : 'Responde en español técnico preciso y honesto.',
-    'Nunca inventes lecturas de hardware ni finjas que aplicaste comandos en Android.',
+    'Nunca inventes lecturas de hardware, clima en vivo ni finjas haber aplicado cambios sin recibir confirmación mediante functionResponse.',
+    `Fecha y hora local actual: ${formatCurrentTimestampWithZone()}.`,
     includeTelemetrySummary ? `Contexto redactado actual del equipo:\n${redactedSummary}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
 
+  const base = (config.baseUrl || AI_PROVIDER_PRESETS[config.provider].defaultBaseUrl).replace(/\/+$/, '');
+
+  if (config.provider === 'gemini') {
+    const modelName = migrateGeminiModelIfNeeded('gemini', config.model, Boolean(config.modelCustomized));
+    const model = encodeURIComponent(modelName);
+    const liveEval = evaluateLiveQuery({
+      userPrompt: userText,
+      hasGeminiSearchGrounding: enableGoogleSearch,
+      hasLocationPermission: false,
+    });
+    if (liveEval.isWeatherQuery && !liveEval.extractedCity && enableGoogleSearch && liveEval.honestFallbackMessage) {
+      return {
+        text: liveEval.honestFallbackMessage,
+        model: modelName,
+        sourceKind: 'LOCAL_HONEST',
+        citations: [],
+        functionCalls: [],
+      };
+    }
+
+    const doGeminiPost = async (useFn: boolean, useSearch: boolean) => {
+      const bodyObj = buildGeminiRequestBody({
+        systemInstruction,
+        history,
+        latestUserText: userText,
+        enableFunctionTools: useFn,
+        enableGoogleSearch: useSearch,
+      });
+      return fetch(`${base}/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanKey,
+        },
+        body: JSON.stringify(bodyObj),
+        signal,
+      });
+    };
+
+    const wantsSearch = enableGoogleSearch && liveEval.requiresLiveData;
+    const wantsFn = enableFunctionTools;
+    let resp = await doGeminiPost(wantsFn, wantsSearch);
+
+    // Never blindly retry the exact same HTTP 400 payload: adjust ONLY if mixed tools were rejected.
+    if (!resp.ok && resp.status === 400 && wantsFn && wantsSearch) {
+      const errPreview = await resp.text().catch(() => '');
+      if (/tool|google_search|function/i.test(errPreview)) {
+        resp = await doGeminiPost(!liveEval.requiresLiveData, liveEval.requiresLiveData);
+      } else {
+        throw new Error(mapGeminiHttpError(400, errPreview));
+      }
+    }
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      throw new Error(mapGeminiHttpError(resp.status, errText));
+    }
+
+    const json = (await resp.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const functionCalls = extractGeminiFunctionCalls(json);
+    const citations = extractGeminiCitations(json);
+    const finalTxt = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() ?? '';
+
+    if (!finalTxt && functionCalls.length === 0) {
+      throw new Error('Gemini devolvió una respuesta vacía.');
+    }
+    if (finalTxt) onDelta(finalTxt);
+
+    const sourceKind: LilithSourceKind =
+      functionCalls.length > 0
+        ? 'INTERNAL_TOOL'
+        : citations.length > 0
+          ? 'WEB_SEARCH'
+          : 'MODEL_KNOWLEDGE';
+
+    return {
+      text: finalTxt,
+      model: modelName,
+      sourceKind,
+      citations,
+      dataTimestampLabel: citations.length > 0 ? formatCurrentTimestampWithZone() : undefined,
+      functionCalls,
+    };
+  }
+
+  // Groq & OpenAI compatible
+  const liveEval = evaluateLiveQuery({
+    userPrompt: userText,
+    hasGeminiSearchGrounding: false,
+    hasLocationPermission: false,
+  });
+  if (liveEval.isWeatherQuery && liveEval.honestFallbackMessage) {
+    return {
+      text: liveEval.honestFallbackMessage,
+      model: config.model,
+      sourceKind: 'LOCAL_HONEST',
+      citations: [],
+      functionCalls: [],
+    };
+  }
+
   const recentTurns = history
-    .filter((m) => m.text.trim().length > 0)
+    .filter((m) => !m.error && m.text.trim().length > 0)
     .slice(-10)
     .map((m) => ({
       role: m.role === 'user' ? ('user' as const) : ('assistant' as const),
       content: m.text,
     }));
 
-  const base = (config.baseUrl || AI_PROVIDER_PRESETS[config.provider].defaultBaseUrl).replace(/\/+$/, '');
-
-  if (config.provider === 'gemini') {
-    const model = encodeURIComponent(config.model || 'gemini-2.5-flash');
-    const contents = [
-      ...recentTurns.map((t) => ({
-        role: t.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: t.content }],
-      })),
-      { role: 'user', parts: [{ text: userText }] },
-    ];
-
-    // Prefer streaming SSE; fallback seamlessly if body has no readable stream
-    const resp = await fetch(`${base}/models/${model}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cleanKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-      }),
-      signal,
-    });
-
-    if (!resp.ok) {
-      const errText = redactSecretsFromText(await resp.text().catch(() => ''));
-      throw new Error(`Gemini respondió HTTP ${resp.status}: ${errText.slice(0, 180) || 'revisa tu clave y cuota.'}`);
-    }
-
-    if (resp.body && typeof resp.body.getReader === 'function') {
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let fullText = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(payload) as {
-              candidates?: { content?: { parts?: { text?: string }[] } }[];
-            };
-            const chunk = parsed.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-            if (chunk) {
-              fullText += chunk;
-              onDelta(fullText);
-            }
-          } catch {
-            // ignore partial SSE chunk
-          }
-        }
-      }
-      if (fullText.trim()) {
-        return { text: fullText.trim(), model: config.model };
-      }
-    }
-
-    // Fallback non-streaming response parse if body wasn't streamed
-    const fallbackResp = await fetch(`${base}/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cleanKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-      }),
-      signal,
-    });
-    if (!fallbackResp.ok) {
-      throw new Error(`Gemini HTTP ${fallbackResp.status}`);
-    }
-    const json = (await fallbackResp.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const finalTxt = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim();
-    if (!finalTxt) throw new Error('Gemini devolvió una respuesta vacía.');
-    return { text: finalTxt, model: config.model };
-  }
-
-  // Groq & OpenAI compatible
   const resp = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -440,9 +741,56 @@ export async function sendRemoteAiChat(params: {
       }
     }
     if (fullText.trim()) {
-      return { text: fullText.trim(), model: config.model };
+      return {
+        text: fullText.trim(),
+        model: config.model,
+        sourceKind: 'MODEL_KNOWLEDGE',
+        citations: [],
+        functionCalls: [],
+      };
     }
   }
 
   throw new Error('No se recibió texto del proveedor.');
+}
+
+export async function sendGeminiFunctionResponseTurn(params: {
+  config: OnlineAiConfig;
+  apiKey: string;
+  history: Pick<AiChatMessage, 'role' | 'text' | 'error'>[];
+  latestUserText?: string;
+  systemInstruction: string;
+  functionName: string;
+  functionArgs: Record<string, unknown>;
+  functionResult: Record<string, unknown>;
+}): Promise<string> {
+  const { config, apiKey, history, latestUserText, systemInstruction, functionName, functionArgs, functionResult } = params;
+  const base = (config.baseUrl || AI_PROVIDER_PRESETS.gemini.defaultBaseUrl).replace(/\/+$/, '');
+  const modelName = migrateGeminiModelIfNeeded('gemini', config.model, Boolean(config.modelCustomized));
+  const model = encodeURIComponent(modelName);
+  const resp = await fetch(`${base}/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey.trim(),
+    },
+    body: JSON.stringify(
+      buildGeminiFunctionResponseBody({
+        systemInstruction,
+        history,
+        latestUserText,
+        functionName,
+        functionArgs,
+        functionResult,
+      }),
+    ),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(mapGeminiHttpError(resp.status, errText));
+  }
+  const json = (await resp.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  return json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() || 'Acción procesada.';
 }

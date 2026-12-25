@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.6 (Apex Singularity): suite de optimización, seguridad y diagnóstico Android — Lilith IA con proveedores y clave segura, limpiador por ruta segura, 48 complementos firmados, descongelación garantizada, 12 comprobaciones y test de rendimiento comparativo.",
+  "description": "Atlas Core v4.2.7 (Apex Singularity): Lilith IA con control seguro por herramientas internas, confirmación por riesgo, búsqueda web con citas, Gemini 3.5 Flash Lite por defecto, limpiador seguro, 48 complementos firmados, descongelación garantizada y 12 comprobaciones honestas.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
