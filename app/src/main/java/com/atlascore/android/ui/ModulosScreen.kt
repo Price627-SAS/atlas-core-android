@@ -39,6 +39,8 @@ import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.AtlasModuleSpec
 import com.atlascore.android.core.model.StoreModuleSpec
+import com.atlascore.android.core.model.UxMode
+import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasPillLabel
 import com.atlascore.android.ui.components.StoreModulesCatalogCard
@@ -50,20 +52,21 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
     val audio by vm.audioReport.collectAsState()
     var subTab by remember { mutableIntStateOf(0) } // 0=Catálogo, 1=Instalados, 2=Updates, 3=Revocados
     var newSourceUrl by remember { mutableStateOf("") }
-    var publisherKeyInput by remember { mutableStateOf("") }
 
     // Deduplicate strictly by id so zero duplicate modules ever render.
     val uniqueModules = remember { AtlasDefaults.declarativeModules.distinctBy { it.id } }
 
     val modules = uniqueModules.filter { mod ->
         val isRevoked = mod.revoked || mod.id in state.revokedModuleIds
-        (!state.safeModeEnabled || !mod.experimental) && when (subTab) {
+        when (subTab) {
             1 -> mod.installed && !isRevoked
             2 -> mod.updateAvailable && !isRevoked
             3 -> isRevoked
             else -> true
         }
     }
+
+    val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
 
     LazyColumnModulos(
         totalUniqueCount = uniqueModules.size,
@@ -79,28 +82,19 @@ fun ModulosCatalogScreen(vm: AtlasViewModel) {
             vm.addCommunitySource(newSourceUrl)
             newSourceUrl = ""
         },
-        onFetchCatalog = vm::fetchCommunityCatalog,
-        publisherKeyInput = publisherKeyInput,
-        onPublisherKeyChange = { publisherKeyInput = it },
-        trustedPublisherKeyCount = state.trustedModulePublisherKeys.size,
-        onTrustPublisherKey = {
-            vm.trustModulePublisherKey(publisherKeyInput)
-            publisherKeyInput = ""
-        },
         onToggleEnabled = { id, enabled -> vm.toggleModuleEnabled(id, enabled) },
         onToggleRevoke = { id, revoke -> vm.toggleModuleRevoked(id, revoke) },
-        audioSummary = "NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}",
-        audioOutputs = audio.activeOutputs.joinToString(", ").ifEmpty { "Sin salidas detectadas" },
-        audioNote = audio.note,
-        storeModules = (DefaultModuleCatalog.curatedModules + state.downloadedStoreModules)
-            .distinctBy { it.id }
-            .filter { !state.safeModeEnabled || !it.experimental },
-        installedStoreIds = state.installedStoreModuleIds,
-        revokedStoreIds = state.revokedModuleIds,
-        onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) },
-        onRevokeStoreModule = { id, revoked ->
-            if (revoked) vm.revokeStoreModule(id) else vm.toggleModuleRevoked(id, false)
+        audioSummary = if (isBeginner) {
+            "Reducción de ruido: ${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · Cancelación de eco: ${if (audio.echoCancelerAvailable) "Sí" else "No"}"
+        } else {
+            "NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}"
         },
+        audioOutputs = audio.activeOutputs.joinToString(", ").ifEmpty { "Sin salidas detectadas" },
+        audioNote = AntiJargon.humanizeForBeginners(audio.note, isBeginner),
+        storeModules = DefaultModuleCatalog.curatedModules,
+        installedStoreIds = state.installedStoreModuleIds,
+        onToggleStoreModule = { spec, enable -> vm.toggleStoreModule(spec, enable) },
+        isBeginner = isBeginner
     )
 }
 
@@ -116,11 +110,6 @@ private fun LazyColumnModulos(
     newSourceUrl: String,
     onSourceChange: (String) -> Unit,
     onAddSource: () -> Unit,
-    onFetchCatalog: (String) -> Unit,
-    publisherKeyInput: String,
-    onPublisherKeyChange: (String) -> Unit,
-    trustedPublisherKeyCount: Int,
-    onTrustPublisherKey: () -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit,
     onToggleRevoke: (String, Boolean) -> Unit,
     audioSummary: String,
@@ -128,9 +117,8 @@ private fun LazyColumnModulos(
     audioNote: String,
     storeModules: List<StoreModuleSpec>,
     installedStoreIds: Set<String>,
-    revokedStoreIds: Set<String>,
     onToggleStoreModule: (StoreModuleSpec, Boolean) -> Unit,
-    onRevokeStoreModule: (String, Boolean) -> Unit
+    isBeginner: Boolean
 ) {
     val ac = LocalAtlasColors.current
 
@@ -144,13 +132,14 @@ private fun LazyColumnModulos(
             Spacer(Modifier.height(4.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Módulos declarativos ($totalUniqueCount)",
+                    if (isBeginner) "Complementos verificados ($totalUniqueCount)" else "Módulos declarativos ($totalUniqueCount)",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = ac.ink
                 )
                 Text(
-                    "Activa, desactiva o revoca cada contrato SHA-256. Sin código arbitrario ni shell libre.",
+                    if (isBeginner) "Complementos comprobados antes de instalarse. Cada uno se puede activar o quitar de forma segura."
+                    else "Activa, desactiva o revoca cada contrato SHA-256. Sin código arbitrario ni shell libre.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )
@@ -184,14 +173,14 @@ private fun LazyColumnModulos(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Sonda real de audio nativo",
+                        if (isBeginner) "Comprobación real de sonido" else "Sonda real de audio nativo",
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.titleMedium,
                         color = ac.ink
                     )
                     AtlasPillLabel(text = "Hardware", color = ac.accent, bgColor = ac.accentSoft)
                 }
-                Text(audioSummary, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
+                Text(audioSummary, fontFamily = if (isBeginner) FontFamily.Default else FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.ink)
                 Text("Salidas: $audioOutputs", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 Text(audioNote, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
@@ -201,9 +190,8 @@ private fun LazyColumnModulos(
             StoreModulesCatalogCard(
                 modules = storeModules,
                 installedIds = installedStoreIds,
-                revokedIds = revokedStoreIds,
                 onInstallToggle = onToggleStoreModule,
-                onRevoke = onRevokeStoreModule
+                isBeginner = isBeginner
             )
         }
 
@@ -235,8 +223,8 @@ private fun LazyColumnModulos(
                                 color = ac.ink
                             )
                             Text(
-                                "${mod.id} · ${mod.category.label}",
-                                fontFamily = FontFamily.Monospace,
+                                if (isBeginner) "${mod.category.label} · Complemento verificado" else "${mod.id} · ${mod.category.label}",
+                                fontFamily = if (isBeginner) FontFamily.Default else FontFamily.Monospace,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ac.inkMuted
                             )
@@ -270,22 +258,27 @@ private fun LazyColumnModulos(
 
                     HorizontalDivider(color = ac.border)
 
-                    Text("Precondiciones: ${mod.preconditions}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text(
-                        "Snapshot: ${mod.snapshotKeys.joinToString(", ")}",
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ac.inkMuted
-                    )
-                    Text("Rollback: ${mod.rollbackStrategy}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-                    Text(
-                        "Firmante: ${mod.signer} · ${mod.publicKeyHint} · ${mod.sha256Hint}",
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ac.inkMuted
-                    )
+                    if (isBeginner) {
+                        Text(AntiJargon.humanizeForBeginners("Requisitos: ${mod.preconditions}", true), style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text("Se puede deshacer de inmediato si lo apagas.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                    } else {
+                        Text("Precondiciones: ${mod.preconditions}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text(
+                            "Snapshot: ${mod.snapshotKeys.joinToString(", ")}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                        Text("Rollback: ${mod.rollbackStrategy}", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                        Text(
+                            "Firmante: ${mod.signer} · ${mod.publicKeyHint} · ${mod.sha256Hint}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                    }
                     if (mod.note.isNotEmpty()) {
-                        Text(mod.note, style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                        Text(AntiJargon.humanizeForBeginners(mod.note, isBeginner), style = MaterialTheme.typography.bodySmall, color = ac.accent)
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -317,23 +310,8 @@ private fun LazyColumnModulos(
                     fontWeight = FontWeight.SemiBold,
                     color = ac.ink
                 )
-                Text(
-                    "Claves Ed25519 confiables: $trustedPublisherKeyCount · Los catálogos sin firma válida y módulos con SHA-256 incorrecto se rechazan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ac.inkMuted
-                )
-                sources.forEach { source ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(source, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
-                        OutlinedButton(
-                            onClick = { onFetchCatalog(source) },
-                            shape = RoundedCornerShape(10.dp)
-                        ) { Text("Descargar / verificar", color = ac.accent) }
-                    }
+                sources.forEach { src ->
+                    Text("• $src", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                 }
                 OutlinedTextField(
                     value = newSourceUrl,
@@ -349,24 +327,6 @@ private fun LazyColumnModulos(
                 ) {
                     Text("Añadir fuente HTTPS", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedTextField(
-                    value = publisherKeyInput,
-                    onValueChange = onPublisherKeyChange,
-                    label = { Text("Clave pública Ed25519 (Base64 X.509)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedButton(
-                    onClick = onTrustPublisherKey,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Confiar en esta clave", color = ac.warn)
-                }
-                Text(
-                    "Confía solo en claves cuyo origen hayas verificado por un canal independiente. Descargar verifica la firma y cada SHA-256; no ejecuta acciones del módulo.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ac.warn
-                )
             }
             Spacer(Modifier.height(20.dp))
         }

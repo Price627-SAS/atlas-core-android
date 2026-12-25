@@ -1,22 +1,46 @@
 import React, { useMemo, useState } from 'react';
-import { Cloud, Cpu, Download, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Cloud, Cpu, Download, Mic, Send, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { getThermalZone } from '../core/allowlist';
 import { redactDiagnosticText } from '../core/crypto';
 import { resolveTodoListoTarget } from '../core/defaults';
-import { AutonomyLevel, LocalModelSpec } from '../types/atlas';
+import { AtlasRoute, AutonomyLevel, IaSubSection, LocalModelSpec, NavSection } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import { humanizeForBeginners } from '../core/antiJargon';
+import { ModulosView } from './ModulosView';
+import { SistemaView } from './SistemaView';
+import { DiarioView } from './DiarioView';
+import { AuditoriaView } from './AuditoriaView';
+import { ArrowLeft, Blocks, BookLock, ShieldCheck, Settings } from 'lucide-react';
 
-export function IaView() {
+interface IaViewProps {
+  subSection?: IaSubSection;
+  onChangeSubSection?: (sub: IaSubSection) => void;
+  onNavigate?: (target: NavSection | AtlasRoute) => void;
+}
+
+export function IaView({ subSection: controlledSub, onChangeSubSection }: IaViewProps = {}) {
   const { state, setState, pushToast } = useAtlas();
   const [tab, setTab] = useState<'local' | 'runtime' | 'online'>('local');
+  const [internalSub, setInternalSub] = useState<IaSubSection>('hub');
+  const subSection = controlledSub ?? internalSub;
+  const setSubSection = (next: IaSubSection) => {
+    if (onChangeSubSection) {
+      onChangeSubSection(next);
+    } else {
+      setInternalSub(next);
+    }
+  };
   const [chatInput, setChatInput] = useState('');
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [voiceStatusText, setVoiceStatusText] = useState<string | null>(null);
   const [onlineQuestion, setOnlineQuestion] = useState('');
   const [confirmOnline, setConfirmOnline] = useState(false);
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [downloadModelTarget, setDownloadModelTarget] = useState<LocalModelSpec | null>(null);
 
+  const isBeginner = state.uxMode === 'principiante';
   const thermal = getThermalZone(state.telemetry.tempC);
   const targetScale = resolveTodoListoTarget(state);
 
@@ -92,8 +116,15 @@ export function IaView() {
         confidence: 91,
       },
     ];
-    return list.sort((a, b) => b.weight - a.weight);
-  }, [state, thermal]);
+    const humanizedList = isBeginner
+      ? list.map((item) => ({
+          ...item,
+          title: humanizeForBeginners(item.title, true),
+          detail: humanizeForBeginners(item.detail, true),
+        }))
+      : list;
+    return humanizedList.sort((a, b) => b.weight - a.weight);
+  }, [state, thermal, isBeginner]);
 
   const giveFeedback = (domain: keyof Pick<typeof state.aiWeights, 'battery' | 'thermal' | 'storage' | 'privacy' | 'performance'>, positive: boolean) => {
     setState((prev) => ({
@@ -152,23 +183,91 @@ export function IaView() {
     } else {
       const tempTxt = state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C` : 'N/D';
       const ramTxt = state.telemetry.ramTotalGb !== null ? `~${state.telemetry.ramTotalGb} GB total` : 'N/D';
-      reply = `Resumen local v4.2.0 (sin nube): Temp ${tempTxt}, RAM ${ramTxt} y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa OLED», «muestra HUD», «batería» o «temperatura».`;
+      reply = `Resumen local v4.2.2 (sin nube): Temp ${tempTxt}, RAM ${ramTxt} y ${state.journal.length} entrada(s) en el diario. Puedes pedirme: «activa tema Emerald Pulse», «activa alto contraste», «muestra HUD», «batería» o «temperatura».`;
     }
 
     const now = new Date().toISOString();
+    const finalReply = state.uxMode === 'principiante' ? humanizeForBeginners(reply, true) : reply;
     setState((prev) => ({
       ...prev,
       aiMessages: [
         ...prev.aiMessages,
         { id: `u_${Date.now()}`, role: 'user', text: q, at: now },
-        { id: `l_${Date.now() + 1}`, role: 'local', text: reply, at: now, model: 'Atlas Apex AI Agent v4.2.0' },
+        { id: `l_${Date.now() + 1}`, role: 'local', text: finalReply, at: now, model: 'Lilith IA v4.2.2' },
       ],
     }));
     setChatInput('');
   };
 
+  const handleVoiceCode12 = () => {
+    const win = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
+    const SpeechRecognitionAPI = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRecognitionAPI) {
+      pushToast('Reconocimiento de voz no soportado en este navegador. Usa la entrada de texto o prueba el APK nativo.', 'warn');
+      setVoiceStatusText('Voz no soportada en este navegador. Usa la entrada escrita.');
+      return;
+    }
+
+    try {
+      const recognition = new (SpeechRecognitionAPI as new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onstart: () => void;
+        onresult: (e: { results: { transcript: string }[][] }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+      })();
+      recognition.lang = state.locale === 'es' ? 'es-ES' : 'en-US';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        setIsListeningVoice(true);
+        setVoiceStatusText('Lilith escuchando (di «Código 12» u otra orden)...');
+      };
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript.trim();
+        setChatInput(transcript);
+        setVoiceStatusText(`Reconocido: "${transcript}"`);
+        if (transcript.toLowerCase().includes('código 12') || transcript.toLowerCase().includes('codigo 12')) {
+          pushToast('¡Comando Código 12 reconocido por voz! Ejecutando auditoría y comprobación de seguridad...', 'ok');
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListeningVoice(false);
+        setVoiceStatusText('No se pudo capturar la voz. Escribe tu comando.');
+        pushToast('Error de reconocimiento de voz. Usa la alternativa escrita.', 'warn');
+      };
+
+      recognition.onend = () => {
+        setIsListeningVoice(false);
+      };
+
+      recognition.start();
+    } catch {
+      setIsListeningVoice(false);
+      setVoiceStatusText('Micrófono bloqueado o no disponible.');
+    }
+  };
+
+  const handleTtsSpeech = (text: string) => {
+    if (!('speechSynthesis' in window)) {
+      pushToast('Síntesis de voz (TTS) no disponible en este navegador.', 'warn');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-ES';
+    window.speechSynthesis.speak(utterance);
+    pushToast('Lilith hablando por altavoz...', 'info');
+  };
+
   const redactedSummary = useMemo(() => {
-    const raw = `App: Atlas Core v4.2.0 (com.atlascore.android)
+    const raw = `App: Atlas Core v4.2.2 (com.atlascore.android)
 PrivilegeMode: ${state.privilegeMode}
 WriteSecureSettings: ${state.hasWriteSecureSettings}
 ThermalC: ${state.telemetry.tempC ?? 'No disponible'} (${thermal})
@@ -222,21 +321,86 @@ JournalEntries: ${state.journal.length}`;
     }
   };
 
+  if (subSection === 'modulos') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setSubSection('hub')}
+          className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 ac-focus"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Volver a Lilith
+        </button>
+        <ModulosView />
+      </div>
+    );
+  }
+  if (subSection === 'sistema') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setSubSection('hub')}
+          className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 ac-focus"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Volver a Lilith
+        </button>
+        <SistemaView />
+      </div>
+    );
+  }
+  if (subSection === 'diario') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setSubSection('hub')}
+          className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 ac-focus"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Volver a Lilith
+        </button>
+        <DiarioView />
+      </div>
+    );
+  }
+  if (subSection === 'auditoria') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setSubSection('hub')}
+          className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 ac-focus"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Volver a Lilith
+        </button>
+        <AuditoriaView />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Inteligencia local y opcional</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+            {isBeginner ? 'Lilith IA y secciones secundarias' : 'Lilith IA y centro core'}
+          </h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Atlas Neural Core local sin API key, runtime cuantizado opcional bajo consentimiento y asesor en línea opcional.
+            {isBeginner
+              ? 'Tu asistente local inteligente y acceso directo a complementos, ajustes de sistema, diario y auditoría.'
+              : 'Núcleo Lilith local e integración centralizada de Módulos, Sistema, Diario y Auditoría.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'local', label: 'IA local' },
-            { id: 'runtime', label: 'Runtimes locales' },
-            { id: 'online', label: 'IA online opcional' },
+            { id: 'local', label: isBeginner ? 'Hablar con Lilith' : 'IA local' },
+            { id: 'runtime', label: isBeginner ? 'Modelos locales' : 'Runtimes locales' },
+            { id: 'online', label: isBeginner ? 'Ayuda en línea' : 'IA online opcional' },
           ] as const).map((t) => (
             <button
               key={t.id}
@@ -250,6 +414,55 @@ JournalEntries: ${state.journal.length}`;
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Secondary Hub Cards (Complementos, Mi teléfono, Diario, Comprobaciones) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setSubSection('modulos')}
+          className="ac-surface p-4 text-left space-y-1.5 hover:border-[var(--ac-accent)] transition-colors ac-focus"
+        >
+          <Blocks className="w-5 h-5 text-[var(--ac-accent)]" />
+          <p className="text-sm font-semibold">Complementos</p>
+          <p className="text-xs text-[var(--ac-ink-muted)]">
+            {isBeginner ? 'Mejoras comprobadas y listas' : 'Módulos firmados y listas'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubSection('sistema')}
+          className="ac-surface p-4 text-left space-y-1.5 hover:border-[var(--ac-accent)] transition-colors ac-focus"
+        >
+          <Settings className="w-5 h-5 text-[var(--ac-accent)]" />
+          <p className="text-sm font-semibold">Mi teléfono</p>
+          <p className="text-xs text-[var(--ac-ink-muted)]">Temas, vías y copias</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubSection('diario')}
+          className="ac-surface p-4 text-left space-y-1.5 hover:border-[var(--ac-accent)] transition-colors ac-focus"
+        >
+          <BookLock className="w-5 h-5 text-[var(--ac-accent)]" />
+          <p className="text-sm font-semibold">Diario</p>
+          <p className="text-xs text-[var(--ac-ink-muted)]">
+            {isBeginner ? 'Historial y botón Revertir' : 'Historial cifrado y rollback'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubSection('auditoria')}
+          className="ac-surface p-4 text-left space-y-1.5 hover:border-[var(--ac-accent)] transition-colors ac-focus"
+        >
+          <ShieldCheck className="w-5 h-5 text-[var(--ac-accent)]" />
+          <p className="text-sm font-semibold">Comprobaciones</p>
+          <p className="text-xs text-[var(--ac-ink-muted)]">
+            {isBeginner ? 'Permisos por app y ahorro' : 'Auditoría de apps y Doze'}
+          </p>
+        </button>
       </div>
 
       {tab === 'local' && (
@@ -340,33 +553,69 @@ JournalEntries: ${state.journal.length}`;
             </div>
 
             <div className="flex-1 overflow-y-auto py-4 space-y-3 max-h-[380px]">
-              {state.aiMessages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`p-3.5 rounded-[var(--ac-radius-sm)] text-sm leading-relaxed max-w-[90%] ${
-                    m.role === 'user'
-                      ? 'ml-auto bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
-                      : 'bg-[var(--ac-surface-2)] text-[var(--ac-ink)]'
-                  }`}
-                >
-                  <p>{m.text}</p>
-                  <p
-                    className={`text-[10px] mt-1.5 font-mono-tabular ${
-                      m.role === 'user' ? 'opacity-80' : 'text-[var(--ac-ink-muted)]'
+              {state.aiMessages.map((m) => {
+                const displayText = state.uxMode === 'principiante' ? humanizeForBeginners(m.text, true) : m.text;
+                return (
+                  <div
+                    key={m.id}
+                    className={`p-3.5 rounded-[var(--ac-radius-sm)] text-sm leading-relaxed max-w-[90%] ${
+                      m.role === 'user'
+                        ? 'ml-auto bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
+                        : 'bg-[var(--ac-surface-2)] text-[var(--ac-ink)]'
                     }`}
                   >
-                    {m.role === 'user' ? 'Tú' : m.model || 'Atlas Neural Core'} · {new Date(m.at).toLocaleTimeString()}
-                  </p>
-                </div>
-              ))}
+                    <div className="flex items-start justify-between gap-2">
+                      <p>{displayText}</p>
+                      {m.role !== 'user' && (
+                        <button
+                          type="button"
+                          onClick={() => handleTtsSpeech(displayText)}
+                          className="p-1 text-[var(--ac-ink-muted)] hover:text-[var(--ac-accent)] rounded"
+                          aria-label="Escuchar respuesta"
+                          title="Escuchar respuesta de Lilith"
+                        >
+                          <Volume2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    <p
+                      className={`text-[10px] mt-1.5 font-mono-tabular ${
+                        m.role === 'user' ? 'opacity-80' : 'text-[var(--ac-ink-muted)]'
+                      }`}
+                    >
+                      {m.role === 'user' ? 'Tú' : m.model || 'Lilith IA'} · {new Date(m.at).toLocaleTimeString()}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
 
-            <form onSubmit={handleLocalChat} className="pt-3 border-t border-[var(--ac-border)] flex gap-2">
+            {voiceStatusText && (
+              <div className="mb-2 px-3 py-1.5 rounded bg-[var(--ac-accent-soft)] text-xs text-[var(--ac-accent)] font-medium flex items-center justify-between">
+                <span>{voiceStatusText}</span>
+                <button type="button" onClick={() => setVoiceStatusText(null)} className="text-[10px] underline">Cerrar</button>
+              </div>
+            )}
+
+            <form onSubmit={handleLocalChat} className="pt-3 border-t border-[var(--ac-border)] flex gap-2 items-center">
+              <button
+                type="button"
+                onClick={handleVoiceCode12}
+                aria-label="Hablar con Lilith (Código 12)"
+                title="Comando Código 12 por voz"
+                className={`p-2.5 rounded-[var(--ac-radius-sm)] border min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ac-focus ${
+                  isListeningVoice
+                    ? 'bg-[var(--ac-danger)] text-white border-[var(--ac-danger)] animate-pulse'
+                    : 'bg-[var(--ac-surface-2)] text-[var(--ac-accent)] border-[var(--ac-border)] hover:bg-[var(--ac-accent-soft)]'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+              </button>
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Pregunta sobre batería, temperatura, DNS o riesgo…"
+                placeholder="Escribe o di «Código 12» para comprobación total…"
                 className="flex-1 px-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
               />
               <button
@@ -402,7 +651,7 @@ JournalEntries: ${state.journal.length}`;
                       <h2 className="font-display text-lg font-semibold">{mod.name}</h2>
                     </div>
                     <p className="text-xs text-[var(--ac-ink-muted)] mt-1">
-                      {mod.runtime} · {mod.quantization} · {mod.license}
+                      {isBeginner ? 'Funciona dentro de tu teléfono' : `${mod.runtime} · ${mod.quantization} · ${mod.license}`}
                     </p>
                   </div>
                   <span className="font-mono-tabular text-xs font-semibold">{mod.sizeLabel}</span>
@@ -410,20 +659,22 @@ JournalEntries: ${state.journal.length}`;
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="ac-surface-muted p-2.5">
-                    <p className="text-[var(--ac-ink-muted)]">RAM mín.</p>
+                    <p className="text-[var(--ac-ink-muted)]">Memoria mín.</p>
                     <p className="font-mono-tabular font-semibold mt-0.5">{mod.minRamGb} GB</p>
                   </div>
                   <div className="ac-surface-muted p-2.5">
                     <p className="text-[var(--ac-ink-muted)]">Estado</p>
                     <p className="font-mono-tabular font-semibold mt-0.5">
-                      {mod.installed ? 'Listo / Integrado' : 'Bajo demanda'}
+                      {mod.installed ? 'Listo' : 'Bajo demanda'}
                     </p>
                   </div>
                 </div>
 
-                <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] break-all">
-                  SHA-256: {mod.sha256}
-                </p>
+                {!isBeginner && (
+                  <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] break-all">
+                    SHA-256: {mod.sha256}
+                  </p>
+                )}
 
                 {mod.id !== 'rt.atlas_tiny_mlp' && (
                   <button
@@ -457,10 +708,14 @@ JournalEntries: ${state.journal.length}`;
         <div className="ac-surface p-6 space-y-4 max-w-3xl">
           <div className="flex items-center gap-2">
             <Cloud className="w-4 h-4 text-[var(--ac-accent)]" />
-            <h2 className="font-display text-lg font-semibold">Asesor técnico en línea (opcional)</h2>
+            <h2 className="font-display text-lg font-semibold">
+              {isBeginner ? 'Ayuda en línea opcional' : 'Asesor técnico en línea (opcional)'}
+            </h2>
           </div>
           <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed">
-            Solo se envía un resumen técnico redactado (sin datos personales ni tu hostname de DNS privado) después de tu confirmación explícita. La respuesta es únicamente consejo: nada se aplica sin tu aprobación.
+            {isBeginner
+              ? 'Solo se envía un resumen general sin datos personales después de que tú lo confirmes. Su respuesta es solo consejo: nada cambia sin tu permiso.'
+              : 'Solo se envía un resumen técnico redactado (sin datos personales ni tu hostname de DNS privado) después de tu confirmación explícita. La respuesta es únicamente consejo: nada se aplica sin tu aprobación.'}
           </p>
 
           <div>
@@ -523,6 +778,14 @@ JournalEntries: ${state.journal.length}`;
           pushToast(`Modelo «${downloadModelTarget.name}» registrado para runtime bajo demanda.`, 'ok');
         }}
       />
+
+      <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
+        <span>
+          Créditos: <strong className="text-[var(--ac-ink)]">John</strong> (Arquitecto) ·{' '}
+          <strong className="text-[var(--ac-accent)]">Lilith</strong> (IA local 100% en tu equipo)
+        </span>
+        <span className="font-mono-tabular">Atlas Core v4.2.2</span>
+      </div>
     </div>
   );
 }

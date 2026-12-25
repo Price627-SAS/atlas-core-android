@@ -352,9 +352,7 @@ export const OEM_COMPAT_MATRIX = [
 ];
 
 export const PARITY_MATRIX = [
-  { phase: 'v4.1.0 Núcleo Operativo', item: 'Módulos reales de audio, red, batería, juegos, privacidad y almacenamiento; ocultación técnica en Principiante y superficie avanzada completa', where: 'Global / Herramientas', web: 'Espejo operativo', android: 'Real (Android APIs + Shizuku)', realPhone: 'Pendiente validar' },
-  { phase: 'v4.1.0 Producto', item: 'Widgets, Quick Settings Tiles, perfiles por app, recetas, modo banco, analizadores, backup y changelog visibles', where: 'Sistema / Inicio', web: 'Real (UI + persistencia local)', android: 'Real (DataStore + TileService)', realPhone: 'Pendiente validar' },
-  { phase: 'v4.0.4 CI Firma Verificada', item: 'Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4004/4.0.4) con aapt2/aapt, publica .apk + .sha256', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Actions v4.0.4)', realPhone: 'Secretos cargados' },
+  { phase: 'v4.1.0 CI Firma Verificada', item: 'Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4100/4.1.0) con aapt2/aapt, publica .apk + .sha256', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Actions v4.1.0)', realPhone: 'Secretos cargados' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico (JSON, Markdown y CSV sin datos sensibles)', where: 'Sistema / Diario', web: 'Real (acordeón + export)', android: 'Real (Compose + SharedPrefs)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros', where: 'Herramientas / HUD', web: 'Real (clamp header + z-index)', android: 'Real (AtlasOverlayService)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.2 Auditoría Pública', item: 'Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md', where: 'Build / CI', web: 'N/A (solo APK)', android: 'Real (Gradle + Actions)', realPhone: 'Secretos cargados' },
@@ -501,9 +499,9 @@ export function createInitialState(): AtlasState {
       {
         id: 'welcome-local',
         role: 'local',
-        text: 'IA local lista sin API key ni nube. Monitoreo temperatura, batería, memoria, DNS protegido y Journal P-S-E-V-J. Nunca ejecuto acciones de Riesgo ni sobrescribo tu escala sin confirmación.',
+        text: 'Hola, soy Lilith, tu asistente de inteligencia local en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme usando el micrófono o escribirme, por ejemplo: «Código 12» para una comprobación completa de seguridad.',
         at: new Date().toISOString(),
-        model: 'Atlas Neural Core v4.1.0',
+        model: 'Lilith IA v4.2.2',
       },
     ],
     aiWeights: {
@@ -539,41 +537,75 @@ export function createInitialState(): AtlasState {
       },
       firewallPackages: [],
       hibernationPackages: [],
+      overlayOpacity: 0.92,
+      overlayScale: 1.0,
+      overlayCollapsed: true,
     },
     v4Palette: 'apex_cyber',
+    useV4ExpressiveTheme: true,
+    activeCustomThemeId: null,
     oledBlackEnabled: false,
     adaptiveAccentEnabled: true,
     aiAutonomyMode: 'piloto_inteligente',
     installedStoreModuleIds: [],
     sessionBenchmarks: DEFAULT_BENCHMARKS,
     contextualRules: DEFAULT_CONTEXTUAL_RULES,
-    appProfiles: [],
-    automationRecipes: [
-      {
-        id: 'recipe-game',
-        name: 'Preparar partida',
-        description: 'Aplicar rendimiento, HUD y red de baja latencia.',
-        profileId: 'jugar',
-        enabled: true,
-      },
-      {
-        id: 'recipe-bank',
-        name: 'Modo banco',
-        description: 'Privacidad reforzada y cierre controlado de apps seleccionadas.',
-        profileId: 'privacidad',
-        enabled: true,
-      },
-    ],
-    bankModeEnabled: false,
-    analyzersEnabled: true,
+    heavyTasksPausedByThermal: false,
   };
 }
 
-export const V4_PALETTES: { id: V4ThemePalette; name: string; primary: string; secondary: string; bgDark: string; subtitle: string }[] = [
-  { id: 'apex_cyber', name: 'Apex Cyber', primary: '#00E5FF', secondary: '#7C4DFF', bgDark: '#090D16', subtitle: 'Cian eléctrico + Violeta sobre grafito profundo' },
-  { id: 'emerald_pulse', name: 'Emerald Pulse', primary: '#00E676', secondary: '#1DE9B6', bgDark: '#07120E', subtitle: 'Verde táctico bio-luminiscente' },
-  { id: 'solar_flare', name: 'Solar Flare', primary: '#FF6D00', secondary: '#FFC400', bgDark: '#140D07', subtitle: 'Ámbar volcánico de alto contraste' },
-  { id: 'monochrome_pro', name: 'Monochrome Pro', primary: '#ECEFF1', secondary: '#90A4AE', bgDark: '#0C0E10', subtitle: 'Minimalismo puro de precisión' },
+export interface V4PaletteItem {
+  id: V4ThemePalette;
+  name: string;
+  primary: string;
+  secondary: string;
+  bgDark: string;
+  subtitle: string;
+  subtitleLight: string;
+  subtitleDark: string;
+}
+
+export const V4_PALETTES: V4PaletteItem[] = [
+  {
+    id: 'apex_cyber',
+    name: 'Apex Cyber',
+    primary: '#00E5FF',
+    secondary: '#34D399',
+    bgDark: '#080C12',
+    subtitle: 'Cian y menta de alta precisión',
+    subtitleLight: 'Cian de alto contraste sobre lienzo claro nítido',
+    subtitleDark: 'Cian y menta sobre carbono profundo',
+  },
+  {
+    id: 'emerald_pulse',
+    name: 'Emerald Pulse',
+    primary: '#00E676',
+    secondary: '#1DE9B6',
+    bgDark: '#07120E',
+    subtitle: 'Verde táctico bio-luminiscente',
+    subtitleLight: 'Verde esmeralda nítido sobre fondo fresco',
+    subtitleDark: 'Verde táctico sobre bosque profundo',
+  },
+  {
+    id: 'solar_flare',
+    name: 'Solar Flare',
+    primary: '#FF6D00',
+    secondary: '#FFC400',
+    bgDark: '#140D07',
+    subtitle: 'Ámbar volcánico de alto contraste',
+    subtitleLight: 'Ámbar cálido de lectura cómoda en claro',
+    subtitleDark: 'Ámbar volcánico sobre obsidiana',
+  },
+  {
+    id: 'monochrome_pro',
+    name: 'Monochrome Pro',
+    primary: '#ECEFF1',
+    secondary: '#90A4AE',
+    bgDark: '#0C0E10',
+    subtitle: 'Minimalismo puro de precisión',
+    subtitleLight: 'Contraste grafito y blanco de alta legibilidad',
+    subtitleDark: 'Monocromo puro sobre negro carbón',
+  },
 ];
 
 export const OFFICIAL_MODULE_CATALOG_URL =

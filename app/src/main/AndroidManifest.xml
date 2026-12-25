@@ -5,6 +5,7 @@
     <!-- Android 11+ package visibility: privilege providers, installed games and launcher apps -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.rosan.dhizuku" />
         <package android:name="frb.axeron.manager" />
         <package android:name="com.rosan.dhizuku" />
         <package android:name="com.activision.callofduty.shooter" />
@@ -32,6 +33,8 @@
 
     <!-- Required for real Shizuku authorization and UID 2000 binding -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Optional real Dhizuku IPC permission (never forced or faked) -->
+    <uses-permission android:name="com.rosan.dhizuku.permission.API" />
 
     <!-- Required only if user grants WRITE_SECURE_SETTINGS via ADB/Shizuku (never forced on launch) -->
     <uses-permission

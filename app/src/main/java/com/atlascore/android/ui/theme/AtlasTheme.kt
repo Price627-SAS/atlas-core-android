@@ -205,6 +205,7 @@ fun AtlasTheme(
     adaptiveAccentEnabled: Boolean = true,
     activeProfileId: String = "equilibrado",
     tempCelsius: Float = 32f,
+    customAccentHex: String? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -221,7 +222,14 @@ fun AtlasTheme(
         )
         ThemeEngine.toAtlasColors(spec)
     } else {
-        resolveAtlasPalette(preset, useDark)
+        val raw = resolveAtlasPalette(preset, useDark)
+        if (!customAccentHex.isNullOrBlank()) {
+            val customCol = ThemeEngine.parseHexColor(customAccentHex, raw.accent)
+            raw.copy(
+                accent = customCol,
+                accentSoft = customCol.copy(alpha = if (useDark) 0.18f else 0.14f)
+            )
+        } else raw
     }
 
     val colorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

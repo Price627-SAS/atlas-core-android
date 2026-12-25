@@ -3,23 +3,9 @@
 > **Suite universal de optimización Android sin root con IA local, Shizuku, perfiles situacionales, optimización de juegos y herramientas reversibles bajo arquitectura P-S-E-V-J.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
-[![Versión](https://img.shields.io/badge/version-4.2.1-blue.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/version-4.1.0-blue.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
-
-> 📖 **Manual:** [Instalación y uso](MANUAL-INSTALACION-Y-USO.md)
-
----
-
-## Capturas de pantalla
-
-Atlas Core v4.2.0 en un dispositivo real:
-
-| Panel | Juegos |
-| :---: | :---: |
-| <img src="docs/screenshots/panel.jpg" alt="Panel de Atlas Core v4.2.0" width="260"> | <img src="docs/screenshots/juegos.jpg" alt="Juegos en Atlas Core v4.2.0" width="260"> |
-| **IA** | **Sistema** |
-| <img src="docs/screenshots/ia.jpg" alt="IA local en Atlas Core v4.2.0" width="260"> | <img src="docs/screenshots/sistema.jpg" alt="Sistema en Atlas Core v4.2.0" width="260"> |
 
 ---
 
@@ -27,8 +13,8 @@ Atlas Core v4.2.0 en un dispositivo real:
 
 | Parámetro | Valor |
 |---|---|
-| **Versión actual** | `4.2.1` (Corrección tras prueba real) |
-| **Código de versión (`versionCode`)** | `4201` |
+| **Versión actual** | `4.1.0` (Apex Singularity) |
+| **Código de versión (`versionCode`)** | `4100` |
 | **Versión del esquema de datos (`schemaVersion`)** | `29` (retrocompatible con versiones 4.0.x y 3.x) |
 | **Identificador de paquete Android** | `com.atlascore.android` |
 | **Compatibilidad Android** | Android 10 o superior (`minSdk = 29`, `targetSdk = 35`, `compileSdk = 35`) |
@@ -39,13 +25,13 @@ Atlas Core v4.2.0 en un dispositivo real:
 
 ## 2. Funciones principales
 
-- **Catálogo local de módulos verificados:**  
+- **Tienda de módulos verificados por SHA-256:**  
   Catálogo curado disponible en [`docs/modules.json`](docs/modules.json) con 6 paquetes oficiales (*MagicOS Gaming Unleashed*, *Competitive 120Hz Low-Latency*, *Thermal Shield Pro*, *AOT Shader Pre-Compiler*, *Zero-Ping Firewall Pack* y *OLED Safe Pro HUD*). Cada módulo valida su suma de comprobación SHA-256 antes de permitir la aplicación.
 - **Motor de temas Material 3 Expressive (v4.0):**  
   4 paletas curadas de alto contraste (*Apex Cyber*, *Emerald Pulse*, *Solar Flare*, *Monochrome Pro*), soporte para negro puro OLED (`#000000`) y modo claro con contraste estricto certificado **WCAG AA (≥ 4.5:1)** en todas las superficies, más 9 presets clásicos y soporte de importación/exportación de temas por código QR.
 - **HUD flotante y Mira Táctica:**  
   Overlay flotante sobre pantalla que respeta márgenes de seguridad (`safe-area-inset-top` y `status_bar_height`) para no obstruir la barra de estado ni los encabezados, protección anti-quemado OLED (*Pixel Shift* dinámico de ±2 px cada 45 segundos) y mira táctica con bandera `FLAG_NOT_TOUCHABLE`.
-- **Lilith, IA local y autónoma sin nube:**  
+- **Agente IA local y autónomo sin nube:**  
   Motor de diagnóstico y recomendaciones que opera al 100% en el dispositivo, sin consumo de datos, sin enviar información a servidores externos y sin telemetría. Ofrece 3 modos de autonomía (*Asistente pasivo*, *Piloto inteligente*, *Agente autónomo*); las acciones de riesgo y las modificaciones de la lista negra requieren doble confirmación explícita.
 - **Diario cifrado de auditoría (AES-256-GCM):**  
   Registro atómico respaldado con `Mutex` de cada comando aplicado, con hash encadenado SHA-256. Permite limpiar registros de auditoría sin perder las instantáneas (*snapshots*) de configuración previa ni las claves criptográficas locales.
@@ -90,27 +76,27 @@ Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada d
 
 ### Paso 1: Descargar el paquete oficial
 Descarga el APK de release firmado y su archivo de suma de verificación desde la sección de [Releases de GitHub](https://github.com/Price627-SAS/atlas-core-android/releases):
-- `atlas-core-v4.2.0.apk`
-- `atlas-core-v4.2.0.apk.sha256`
+- `atlas-core-v4.1.0.apk`
+- `atlas-core-v4.1.0.apk.sha256`
 
 ### Paso 2: Verificar la integridad SHA-256
 En tu terminal o entorno local, comprueba que el instalador no fue alterado:
 
 ```bash
-sha256sum -c atlas-core-v4.2.0.apk.sha256
+sha256sum -c atlas-core-v4.1.0.apk.sha256
 ```
-*El resultado debe indicar `atlas-core-v4.2.0.apk: OK`.*
+*El resultado debe indicar `atlas-core-v4.1.0.apk: OK`.*
 
 ### Paso 3: Verificar la firma criptográfica (opcional pero recomendado)
 Si tienes las herramientas del Android SDK (`build-tools`):
 
 ```bash
-apksigner verify --verbose --print-certs atlas-core-v4.2.0.apk
+apksigner verify --verbose --print-certs atlas-core-v4.1.0.apk
 ```
 *Verifica que `Verifies: true` y que no reporta firma de depuración.*
 
 ### Paso 4: Instalar en el dispositivo
-1. Transfiere o abre el archivo `atlas-core-v4.2.0.apk` en tu dispositivo Android.
+1. Transfiere o abre el archivo `atlas-core-v4.1.0.apk` en tu dispositivo Android.
 2. Si el sistema lo solicita, autoriza temporalmente la instalación desde fuentes desconocidas para tu gestor de archivos o navegador.
 3. Completa la instalación y abre **Atlas Core**.
 
@@ -183,8 +169,8 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *f
 - Exige la presencia de los 4 secretos en GitHub Settings: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` (mapeados internamente a las variables `ATLAS_RELEASE_*` de Gradle).
 - Comprueba su existencia sin imprimir sus valores.
 - Rechaza cualquier binario `app-release-unsigned.apk` y **nunca** utiliza `debug.keystore` como reemplazo en release.
-- Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4200`, `versionName = 4.2.0`) con `aapt2`/`aapt dump badging`.
-- Genera el paquete final `dist/atlas-core-v4.2.0.apk` y su suma `dist/atlas-core-v4.2.0.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
+- Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4100`, `versionName = 4.1.0`) con `aapt2`/`aapt dump badging`.
+- Genera el paquete final `dist/atlas-core-v4.1.0.apk` y su suma `dist/atlas-core-v4.1.0.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
 - Para más detalles, consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
@@ -194,9 +180,12 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *f
 Consulta el historial completo de versiones en [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Novedades de la versión 4.1.0 (versionCode 4100)
-- **Núcleo operativo:** Módulos reales de audio, red, batería, juegos, privacidad y almacenamiento con mediciones honestas.
-- **Producto completo:** Widgets, tiles QS, perfiles por app, recetas, modo banco, analizadores y respaldo cifrado visibles; Principiante oculta comandos técnicos.
-- **Release verificable:** Firma obligatoria, badging `4100/4.1.0`, SHA-256 y publicación automática de GitHub.
+- **Expansión de módulos declarativos reales:** Módulos ejecutables para audio, red, batería, juegos, privacidad y almacenamiento con P-S-E-V-J y rollback.
+- **Widgets y Tile QS:** AppWidget en pantalla de inicio y TileService en Ajustes rápidos.
+- **Respaldo SAF y Novedades:** Pantalla de respaldo visible y sección de novedades integrada.
+- **Perfiles por App, Recetas y Modo Banco:** Automatización guiada por paquete y compatibilidad bancaria segura.
+- **Analizador de Almacenamiento y Permisos:** Visualización y exportación desde Diagnóstico.
+- **Eliminación de la tabla de paridad en UI y simplificación para Principiante.**
 
 ---
 
@@ -211,4 +200,3 @@ Desarrollado y mantenido por **John** y **Lilith**.
 © 2026 Price627-SAS (John y Lilith). Todos los derechos reservados.
 
 El código fuente, diseños, módulos y documentación de este repositorio son propiedad de sus autores. Queda prohibida su distribución comercial, sublicenciamiento o modificación sin autorización previa y por escrito de los titulares de los derechos.
-📖 **¿Primera vez?** Sigue el **[Manual de instalación y uso](MANUAL-INSTALACION-Y-USO.md)**: instalación paso a paso, conexión con Shizuku, primer uso, perfiles, 

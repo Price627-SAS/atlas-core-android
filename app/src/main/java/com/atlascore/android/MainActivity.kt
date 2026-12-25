@@ -63,7 +63,14 @@ class MainActivity : ComponentActivity() {
                     )
                 )
             } else {
-                resolveAtlasPalette(persisted.themePreset, useDark)
+                val raw = resolveAtlasPalette(persisted.themePreset, useDark)
+                if (!persisted.accentHex.isNullOrBlank()) {
+                    val customCol = ThemeEngine.parseHexColor(persisted.accentHex, raw.accent)
+                    raw.copy(
+                        accent = customCol,
+                        accentSoft = customCol.copy(alpha = if (useDark) 0.18f else 0.14f)
+                    )
+                } else raw
             }
 
             LaunchedEffect(useDark, activePalette.bg, activePalette.surface) {
@@ -92,7 +99,8 @@ class MainActivity : ComponentActivity() {
                 useV4ExpressiveTheme = persisted.useV4ExpressiveTheme,
                 oledBlack = persisted.oledBlackEnabled,
                 adaptiveAccentEnabled = persisted.adaptiveAccentEnabled,
-                activeProfileId = persisted.activeProfileId
+                activeProfileId = persisted.activeProfileId,
+                customAccentHex = persisted.accentHex
             ) {
                 if (startupError != null) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

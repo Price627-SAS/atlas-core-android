@@ -29,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -86,9 +89,9 @@ data class OverlayHudState(
     val thermalWarning: String? = null,
     val firewallActive: Boolean = false,
     val oledPixelShiftEnabled: Boolean = true,
-    val overlaySizePercent: Int = 100,
-    val overlayOpacityPercent: Int = 92,
-    val overlayColorHex: String = "#3DD6A4",
+    val opacity: Float = 0.92f,
+    val scale: Float = 1.0f,
+    val isBeginner: Boolean = true,
     val crosshair: CrosshairConfig = CrosshairConfig()
 )
 
@@ -96,12 +99,15 @@ data class OverlayHudState(
 fun AtlasHudOverlay(
     state: OverlayHudState,
     onDrag: (dx: Int, dy: Int) -> Unit,
+    onDragEnd: () -> Unit = {},
     onToggleExpand: () -> Unit,
     onSelectQuickProfile: (String) -> Unit,
     onFreeRamNow: () -> Unit,
     onToggleFirewall: (Boolean) -> Unit,
     onToggleCrosshair: (Boolean) -> Unit,
     onTogglePixelShift: (Boolean) -> Unit = {},
+    onOpacityChange: (Float) -> Unit = {},
+    onScaleChange: (Float) -> Unit = {},
     onPixelShiftDelta: (dx: Int, dy: Int) -> Unit = { _, _ -> },
     onRollbackAll: () -> Unit,
     onCloseOverlay: () -> Unit
@@ -127,17 +133,21 @@ fun AtlasHudOverlay(
         }
     }
 
-    val accent = parseSafeColor(state.overlayColorHex)
+    val accent = Color(0xFF00E5FF)
+    val mintAccent = Color(0xFF34D399)
     val warnAccent = Color(0xFFF5A524)
     val critAccent = Color(0xFFFF5A5F)
-    val bg = Color(0xEE101418)
-    val scale = state.overlaySizePercent.coerceIn(75, 125) / 100f
-    val opacity = state.overlayOpacityPercent.coerceIn(35, 100) / 100f
+    val bg = Color(0xF00D131D)
+    val safeOpacity = HudBoundsCalculator.clampOpacity(state.opacity)
+    val safeScale = HudBoundsCalculator.clampScale(state.scale)
     val borderColor = when {
-        state.tempCelsius > 44f -> critAccent
-        state.tempCelsius > 41f -> warnAccent
-        else -> accent.copy(alpha = 0.55f)
+        state.tempCelsius >= 42f -> critAccent
+        state.tempCelsius >= 39f -> warnAccent
+        else -> accent.copy(alpha = 0.6f)
     }
+    val transformModifier = Modifier
+        .alpha(safeOpacity)
+        .graphicsLayer(scaleX = safeScale, scaleY = safeScale)
 
     if (!state.expanded) {
         Surface(
@@ -145,14 +155,12 @@ fun AtlasHudOverlay(
             color = bg,
             border = BorderStroke(1.dp, borderColor),
             tonalElevation = 6.dp,
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = opacity
-                    scaleX = scale
-                    scaleY = scale
-                }
+            modifier = transformModifier
                 .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(
+                        onDragEnd = { onDragEnd() },
+                        onDragCancel = { onDragEnd() }
+                    ) { change, dragAmount ->
                         change.consume()
                         onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
                     }
@@ -164,20 +172,13 @@ fun AtlasHudOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(
-                            color = if (state.thermalWarning != null) warnAccent else accent,
-                            shape = RoundedCornerShape(999.dp)
-                        )
-                )
-                val tempStr = String.format(Locale.US, "%.1f°C", state.tempCelsius)
-                val fpsOrHzStr = state.realFps?.let { "${it.roundToInt()} FPS" } ?: "${state.refreshRateHz.roundToInt()}Hz"
-                val ramStr = "${state.freeRamMb}MB libre"
+                Text("HUD", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                val tempStr = if (state.tempCelsius > 0f) String.format(Locale.US, "%.1f°C", state.tempCelsius) else "N/D"
+                val fpsOrHzStr = state.realFps?.let { "${it.roundToInt()} FPS" } ?: if (state.isBeginner) "Fluidez" else "${state.refreshRateHz.roundToInt()}Hz"
+                val ramStr = if (state.freeRamMb > 0L) "${state.freeRamMb}MB" else "N/D"
                 Text(
-                    text = "$tempStr · $fpsOrHzStr · $ramStr · ${state.activeProfileLabel}",
-                    color = Color(0xFFF2F6FA),
+                    text = "$tempStr · $fpsOrHzStr · $ramStr",
+                    color = Color(0xFFEAF6FA),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
@@ -186,19 +187,17 @@ fun AtlasHudOverlay(
         }
     } else {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = bg,
             border = BorderStroke(1.dp, borderColor),
             tonalElevation = 10.dp,
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = opacity
-                    scaleX = scale
-                    scaleY = scale
-                }
+            modifier = transformModifier
                 .width(292.dp)
                 .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(
+                        onDragEnd = { onDragEnd() },
+                        onDragCancel = { onDragEnd() }
+                    ) { change, dragAmount ->
                         change.consume()
                         onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
                     }
@@ -264,15 +263,38 @@ fun AtlasHudOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    QuickProfileChip("Ahorro\n0.5x", state.activeProfileLabel.contains("Ahorro"), accent, Modifier.weight(1f)) {
+                    QuickProfileChip(if (state.isBeginner) "Ahorro" else "Ahorro\n0.5x", state.activeProfileLabel.contains("Ahorro"), accent, Modifier.weight(1f)) {
                         onSelectQuickProfile("ahorro")
                     }
-                    QuickProfileChip("Equilib.\n1.0x", state.activeProfileLabel.contains("Equilibrado"), accent, Modifier.weight(1f)) {
+                    QuickProfileChip(if (state.isBeginner) "Normal" else "Equilib.\n1.0x", state.activeProfileLabel.contains("Equilibrado") || state.activeProfileLabel.contains("Normal"), accent, Modifier.weight(1f)) {
                         onSelectQuickProfile("equilibrado")
                     }
-                    QuickProfileChip("Apex\nRend.", state.activeProfileLabel.contains("Apex") || state.activeProfileLabel.contains("Rendimiento"), accent, Modifier.weight(1f)) {
+                    QuickProfileChip(if (state.isBeginner) "Fluidez" else "Apex\nRend.", state.activeProfileLabel.contains("Apex") || state.activeProfileLabel.contains("Rendimiento") || state.activeProfileLabel.contains("Fluidez"), accent, Modifier.weight(1f)) {
                         onSelectQuickProfile("rendimiento")
                     }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Opacidad", color = Color(0xFFA9B7C6), fontSize = 11.sp)
+                        Text("${(safeOpacity * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
+                    }
+                    Slider(
+                        value = safeOpacity,
+                        onValueChange = onOpacityChange,
+                        valueRange = 0.45f..1.0f,
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Tamaño", color = Color(0xFFA9B7C6), fontSize = 11.sp)
+                        Text("${(safeScale * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
+                    }
+                    Slider(
+                        value = safeScale,
+                        onValueChange = onScaleChange,
+                        valueRange = 0.85f..1.25f,
+                        colors = SliderDefaults.colors(thumbColor = mintAccent, activeTrackColor = mintAccent)
+                    )
                 }
 
                 OutlinedButton(
@@ -282,7 +304,7 @@ fun AtlasHudOverlay(
                 ) {
                     Icon(Icons.Rounded.Memory, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Liberar RAM ahora", color = Color.White, fontSize = 12.sp)
+                    Text(if (state.isBeginner) "Liberar memoria ahora" else "Liberar RAM ahora", color = Color.White, fontSize = 12.sp)
                 }
 
                 Row(
@@ -291,8 +313,8 @@ fun AtlasHudOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                        Text("Bloquear red externa", color = Color.White, fontSize = 12.sp)
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = mintAccent, modifier = Modifier.size(16.dp))
+                        Text(if (state.isBeginner) "Red protegida" else "Bloquear red externa", color = Color.White, fontSize = 12.sp)
                     }
                     Switch(checked = state.firewallActive, onCheckedChange = onToggleFirewall)
                 }
@@ -304,7 +326,7 @@ fun AtlasHudOverlay(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.TrackChanges, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                        Text("Mira Táctica (Crosshair)", color = Color.White, fontSize = 12.sp)
+                        Text(if (state.isBeginner) "Mira en pantalla" else "Mira Táctica (Crosshair)", color = Color.White, fontSize = 12.sp)
                     }
                     Switch(checked = state.crosshair.enabled, onCheckedChange = onToggleCrosshair)
                 }
@@ -314,18 +336,18 @@ fun AtlasHudOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Protección OLED (±2 px)", color = Color(0xFFD8E1EA), fontSize = 11.sp)
+                    Text(if (state.isBeginner) "Proteger pantalla" else "Protección OLED (±2 px)", color = Color(0xFFD8E1EA), fontSize = 11.sp)
                     Switch(checked = state.oledPixelShiftEnabled, onCheckedChange = onTogglePixelShift)
                 }
 
                 Button(
                     onClick = onRollbackAll,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28323B))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF223041))
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null, tint = Color(0xFFFFB4B4), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Restaurar todo (Rollback)", color = Color.White, fontSize = 12.sp)
+                    Text(if (state.isBeginner) "Restaurar todo" else "Restaurar todo (Rollback)", color = Color.White, fontSize = 12.sp)
                 }
             }
         }

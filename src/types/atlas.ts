@@ -1,12 +1,24 @@
 export type NavSection =
   | 'inicio'
   | 'juegos'
+  | 'limpiar'
   | 'herramientas'
   | 'modulos'
   | 'auditoria'
   | 'diario'
   | 'ia'
   | 'sistema';
+
+export type HerramientasCategory = 'pantalla' | 'rendimiento' | 'apps' | 'avanzado';
+export type IaSubSection = 'hub' | 'modulos' | 'sistema' | 'diario' | 'auditoria';
+export type LimpiarSubTab = 'memoria' | 'archivos' | 'restos';
+
+export interface AtlasRoute {
+  section: NavSection;
+  category?: HerramientasCategory;
+  iaSub?: IaSubSection;
+  limpiarTab?: LimpiarSubTab;
+}
 
 export type Locale = 'es' | 'en';
 
@@ -84,6 +96,8 @@ export interface ToolSettings {
   lowPower: boolean;
   adaptiveBattery: boolean;
   wmSizeOverride: string | null;
+  dpiOverride?: number | null;
+  sensitiveSettingsHidden?: boolean;
   dndActive: boolean;
 }
 
@@ -145,6 +159,12 @@ export interface EncryptedPayload {
   aad: string;
 }
 
+export type ProbeStatus =
+  | 'NOT_APPLICABLE'
+  | 'APPLIED_NO_PROBE'
+  | 'VERIFIED_WITH_PROBE'
+  | 'PROBE_FAILED';
+
 export interface JournalEntry {
   id: StringOrEmpty;
   seq: number;
@@ -154,6 +174,8 @@ export interface JournalEntry {
   command: string;
   risk: RiskLevel;
   status: JournalStatus;
+  probeStatus?: ProbeStatus;
+  exitCode?: number;
   reversible: boolean;
   rolledBack: boolean;
   keyPath?: string;
@@ -223,6 +245,11 @@ export interface ApexEngineConfig {
   crosshair: CrosshairConfig;
   firewallPackages: string[];
   hibernationPackages: string[];
+  overlayAnchorX?: number;
+  overlayAnchorY?: number;
+  overlayOpacity?: number;
+  overlayScale?: number;
+  overlayCollapsed?: boolean;
 }
 
 export interface GameEntry {
@@ -380,31 +407,15 @@ export interface AtlasState {
   activeGameSession: GameSessionSnapshot | null;
   apexConfig: ApexEngineConfig;
   v4Palette?: V4ThemePalette;
+  useV4ExpressiveTheme?: boolean;
+  activeCustomThemeId?: string | null;
   oledBlackEnabled?: boolean;
   adaptiveAccentEnabled?: boolean;
   aiAutonomyMode?: AgentAutonomyMode;
   installedStoreModuleIds?: string[];
   sessionBenchmarks?: SessionBenchmark[];
   contextualRules?: ContextualRule[];
-  appProfiles?: AppProfile[];
-  automationRecipes?: AutomationRecipe[];
-  bankModeEnabled?: boolean;
-  analyzersEnabled?: boolean;
-}
-
-export interface AppProfile {
-  packageName: string;
-  appName: string;
-  profileId: string;
-  updatedAt: string;
-}
-
-export interface AutomationRecipe {
-  id: string;
-  name: string;
-  description: string;
-  profileId: string;
-  enabled: boolean;
+  heavyTasksPausedByThermal?: boolean;
 }
 
 export type V4ThemePalette = 'apex_cyber' | 'emerald_pulse' | 'solar_flare' | 'monochrome_pro';

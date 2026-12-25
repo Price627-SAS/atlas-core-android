@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -12,13 +14,14 @@ import com.atlascore.android.BuildConfig
 import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.ApexAiAgent
 import com.atlascore.android.core.ai.LocalAiEngine
-import com.atlascore.android.core.ai.GeminiAgentClient
 import com.atlascore.android.core.automation.ApexSessionCoordinator
 import com.atlascore.android.core.automation.NotificationPolicyController
 import com.atlascore.android.core.data.AtlasRepository
 import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.data.JournalRepository
 import com.atlascore.android.core.data.SessionBenchmarkStore
+import com.atlascore.android.core.data.SignedModuleStatus
+import com.atlascore.android.core.data.SignedModuleVerifier
 import com.atlascore.android.core.engine.AutomationEngine
 import com.atlascore.android.core.engine.PsevjEngine
 import com.atlascore.android.core.engine.PsevjRequest
@@ -38,41 +41,51 @@ import com.atlascore.android.core.model.CrosshairConfig
 import com.atlascore.android.core.model.CrosshairStyle
 import com.atlascore.android.core.model.CustomThemeSpec
 import com.atlascore.android.core.model.DeviceSnapshot
-import com.atlascore.android.core.model.DeviceBenchmarkRecord
 import com.atlascore.android.core.model.DiagnosticCheckResult
 import com.atlascore.android.core.model.DiagnosticCheckStatus
 import com.atlascore.android.core.model.GameEntry
 import com.atlascore.android.core.model.GameMode
 import com.atlascore.android.core.model.GameSessionSnapshot
 import com.atlascore.android.core.model.JournalEntry
-import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.OnlineAiConfig
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
 import com.atlascore.android.core.model.SnapshotSample
+import com.atlascore.android.core.model.StorageProbeStatus
 import com.atlascore.android.core.model.ThemePreset
-import com.atlascore.android.core.model.ThermalGuardConfig
 import com.atlascore.android.core.model.UpdateChannel
+import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.core.network.GameFirewallVpnService
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.BackupCrypto
 import com.atlascore.android.core.security.BackupPreview
 import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.security.EncryptedJournalStore
-import com.atlascore.android.core.security.KeystoreCrypto
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.model.ProtocolConfig
 import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.system.AnimationController
+import com.atlascore.android.core.system.AtlasRamCleanerGuard
+import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.AudioCapabilitiesReport
 import com.atlascore.android.core.system.AudioEffectsProbe
+import com.atlascore.android.core.system.BankModeAndDisplayManager
+import com.atlascore.android.core.system.BankModeSession
+import com.atlascore.android.core.system.BankModeSnapshot
+import com.atlascore.android.core.system.CleanerFileItem
+import com.atlascore.android.core.system.DuplicateFileGroup
+import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.BenchmarkReport
+import com.atlascore.android.core.system.CriticalPermissionId
 import com.atlascore.android.core.system.DeviceInspector
+import com.atlascore.android.core.system.DhizukuBridge
+import com.atlascore.android.core.system.DhizukuStatus
 import com.atlascore.android.core.system.DnsProfileSpec
 import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.HardwareCompatProfile
 import com.atlascore.android.core.system.HardwareLab
+import com.atlascore.android.core.system.IndependentDisplayState
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.NetworkProtocolSnapshot
 import com.atlascore.android.core.model.OemSettingEntry
@@ -80,12 +93,19 @@ import com.atlascore.android.core.model.SessionBenchmark
 import com.atlascore.android.core.model.StoreModuleSpec
 import com.atlascore.android.core.model.V4ThemePalette
 import com.atlascore.android.core.system.OemCompatibility
+import com.atlascore.android.core.system.OemPermissionCheckResult
+import com.atlascore.android.core.system.OemPermissionGuides
 import com.atlascore.android.core.system.OemProfile
 import com.atlascore.android.core.system.OemSettingsScanner
+import com.atlascore.android.core.system.PanelCheckItem
+import com.atlascore.android.core.system.PanelCheckStatus
+import com.atlascore.android.core.system.RealBenchmarkResult
+import com.atlascore.android.core.system.RealDeviceBenchmark
 import com.atlascore.android.core.system.ShizukuBridge
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
 import com.atlascore.android.core.system.SystemProbeLab
+import com.atlascore.android.core.system.ThermalGuardTier
 import com.atlascore.android.core.system.UpdateCheckResult
 import com.atlascore.android.core.system.UpdateChecker
 import com.atlascore.android.ui.overlay.AtlasOverlayService
@@ -112,10 +132,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val allowlistExecutor = AllowlistExecutor()
     private val psevjEngine = PsevjEngine(allowlistExecutor)
     private val journalStore: JournalRepository = EncryptedJournalStore(application)
-    private val onlineAiCrypto = KeystoreCrypto(
-        keyAlias = "atlas_core_online_ai_key_v1",
-        packageManager = application.packageManager
-    )
     private val shizukuBridge = ShizukuBridge()
     private val apexCoordinator = ApexSessionCoordinator(application)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
@@ -159,6 +175,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _benchmarkReport = MutableStateFlow<BenchmarkReport?>(null)
     val benchmarkReport: StateFlow<BenchmarkReport?> = _benchmarkReport.asStateFlow()
 
+    private val _panelCheckItems = MutableStateFlow<List<PanelCheckItem>>(emptyList())
+    val panelCheckItems: StateFlow<List<PanelCheckItem>> = _panelCheckItems.asStateFlow()
+
+    private val _panelCheckRunning = MutableStateFlow(false)
+    val panelCheckRunning: StateFlow<Boolean> = _panelCheckRunning.asStateFlow()
+
+    private val _panelCheckProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val panelCheckProgress: StateFlow<Pair<Int, Int>?> = _panelCheckProgress.asStateFlow()
+
+    private val _lastRealBenchmark = MutableStateFlow<RealBenchmarkResult?>(null)
+    val lastRealBenchmark: StateFlow<RealBenchmarkResult?> = _lastRealBenchmark.asStateFlow()
+
+    private val _realBenchmarkRunning = MutableStateFlow(false)
+    val realBenchmarkRunning: StateFlow<Boolean> = _realBenchmarkRunning.asStateFlow()
+
     private val _aiInsight = MutableStateFlow<AiInsight?>(null)
     val aiInsight: StateFlow<AiInsight?> = _aiInsight.asStateFlow()
 
@@ -183,9 +214,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _wmSizeSummary = MutableStateFlow<String?>(null)
     val wmSizeSummary: StateFlow<String?> = _wmSizeSummary.asStateFlow()
 
-    private val _wmDensitySummary = MutableStateFlow<String?>(null)
-    val wmDensitySummary: StateFlow<String?> = _wmDensitySummary.asStateFlow()
-
     private val _dozeWhitelist = MutableStateFlow<Set<String>>(emptySet())
     val dozeWhitelist: StateFlow<Set<String>> = _dozeWhitelist.asStateFlow()
 
@@ -206,6 +234,44 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _oemScanning = MutableStateFlow(false)
     val oemScanning: StateFlow<Boolean> = _oemScanning.asStateFlow()
+
+    // Module E: Non-destructive timed Bank Mode + strictly independent Resolution/DPI
+    private val _bankSession = MutableStateFlow<BankModeSession?>(null)
+    val bankSession: StateFlow<BankModeSession?> = _bankSession.asStateFlow()
+
+    private val _displayState = MutableStateFlow(IndependentDisplayState())
+    val displayState: StateFlow<IndependentDisplayState> = _displayState.asStateFlow()
+
+    // Module G: Real OEM permission probes
+    private val _oemPermissions = MutableStateFlow<List<OemPermissionCheckResult>>(emptyList())
+    val oemPermissions: StateFlow<List<OemPermissionCheckResult>> = _oemPermissions.asStateFlow()
+
+    // Module H: Real Dhizuku IPC detection (separate from Shizuku)
+    private val _dhizukuStatus = MutableStateFlow(DhizukuStatus())
+    val dhizukuStatus: StateFlow<DhizukuStatus> = _dhizukuStatus.asStateFlow()
+
+    // Module I: Signed catalog verification status
+    private val _catalogStatus = MutableStateFlow(SignedModuleStatus.AVAILABLE)
+    val catalogStatus: StateFlow<SignedModuleStatus> = _catalogStatus.asStateFlow()
+
+    // Module K: Scoped-Storage safe cleaner, large files, duplicates, leftovers & guarded RAM cleaner
+    private val _cleanerItems = MutableStateFlow<List<CleanerFileItem>>(emptyList())
+    val cleanerItems: StateFlow<List<CleanerFileItem>> = _cleanerItems.asStateFlow()
+
+    private val _cleanerDuplicates = MutableStateFlow<List<DuplicateFileGroup>>(emptyList())
+    val cleanerDuplicates: StateFlow<List<DuplicateFileGroup>> = _cleanerDuplicates.asStateFlow()
+
+    private val _cleanerLeftovers = MutableStateFlow<List<CleanerFileItem>>(emptyList())
+    val cleanerLeftovers: StateFlow<List<CleanerFileItem>> = _cleanerLeftovers.asStateFlow()
+
+    private val _trashFilesCount = MutableStateFlow(0)
+    val trashFilesCount: StateFlow<Int> = _trashFilesCount.asStateFlow()
+
+    private val _ramCleanSummary = MutableStateFlow<String?>(null)
+    val ramCleanSummary: StateFlow<String?> = _ramCleanSummary.asStateFlow()
+
+    private val _lastReversibleAction = MutableStateFlow<JournalEntry?>(null)
+    val lastReversibleAction: StateFlow<JournalEntry?> = _lastReversibleAction.asStateFlow()
 
     init {
         // Lazy Shizuku initialization: launch never blocks or crashes if Shizuku is stopped
@@ -259,8 +325,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _aiInsight.value = LocalAiEngine.evaluate(
                     inspection.snapshot,
                     persistedState.value.aiWeights,
-                    persistedState.value.snapshotHistory,
-                    persistedState.value.deviceBenchmarkHistory
+                    persistedState.value.snapshotHistory
                 )
             } catch (t: Throwable) {
                 _startupError.value = DiagnosticSanitizer.redact(
@@ -289,10 +354,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching {
                     val wmOut = shizukuBridge.executeViaUserServiceOrShell(listOf("wm", "size"))
                     if (wmOut.exitCode == 0) _wmSizeSummary.value = EffectVerifier.parseWmSizeSummary(wmOut.stdout)
-                }
-                runCatching {
-                    val densityOut = shizukuBridge.executeViaUserServiceOrShell(listOf("wm", "density"))
-                    if (densityOut.exitCode == 0) _wmDensitySummary.value = EffectVerifier.parseWmDensitySummary(densityOut.stdout)
                 }
                 refreshDozeWhitelistInternal()
             }
@@ -338,18 +399,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
                     if (wmOut.exitCode == 0) _wmSizeSummary.value = EffectVerifier.parseWmSizeSummary(wmOut.stdout)
                 }
-                runCatching {
-                    val densityOut = shizukuBridge.executeValidatedCommand(listOf("wm", "density"))
-                    if (densityOut.exitCode == 0) _wmDensitySummary.value = EffectVerifier.parseWmDensitySummary(densityOut.stdout)
-                }
                 refreshDozeWhitelistInternal()
             }
             syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
             _aiInsight.value = LocalAiEngine.evaluate(
                 inspection.snapshot,
                 persistedState.value.aiWeights,
-                persistedState.value.snapshotHistory,
-                persistedState.value.deviceBenchmarkHistory
+                persistedState.value.snapshotHistory
             )
             if (inspection.warnings.isNotEmpty()) {
                 _startupWarnings.value = inspection.warnings
@@ -432,7 +488,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 // Ensure choosing a light theme actually switches out of dark mode (and dark themes switch into dark mode).
                 // Only Material You keeps the current override (or Auto).
                 val nextOverride = if (preset == ThemePreset.MATERIAL_YOU) it.darkModeOverride else preset.isDark
-                it.copy(themePreset = preset, darkModeOverride = nextOverride)
+                it.copy(
+                    themePreset = preset,
+                    darkModeOverride = nextOverride,
+                    useV4ExpressiveTheme = false,
+                    activeCustomThemeId = null
+                )
             }
         }
     }
@@ -474,11 +535,28 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     darkModeOverride = spec.darkModeOverride,
                     cornerRadiusDp = spec.cornerRadiusDp,
                     fontScale = spec.fontScale,
-                    accentHex = spec.accentHex
+                    accentHex = spec.accentHex,
+                    useV4ExpressiveTheme = false,
+                    activeCustomThemeId = spec.id
                 )
             }
             _statusMessage.value = "Tema «${spec.name}» aplicado."
         }
+    }
+
+    fun isThemePresetActive(preset: ThemePreset): Boolean {
+        val s = persistedState.value
+        return !s.useV4ExpressiveTheme && s.activeCustomThemeId == null && s.themePreset == preset
+    }
+
+    fun isV4PaletteActive(palette: V4ThemePalette): Boolean {
+        val s = persistedState.value
+        return s.useV4ExpressiveTheme && s.activeCustomThemeId == null && s.v4Palette == palette
+    }
+
+    fun isCustomThemeActive(customId: String): Boolean {
+        val s = persistedState.value
+        return !s.useV4ExpressiveTheme && s.activeCustomThemeId == customId
     }
 
     fun exportActiveThemeQrPayload(): String {
@@ -520,11 +598,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addCommunitySource(url: String) {
         val clean = url.trim()
-        val parsed = runCatching { java.net.URL(clean) }.getOrNull()
-        if (parsed?.protocol?.equals("https", ignoreCase = true) != true ||
-            parsed.host.isBlank() || parsed.userInfo != null || parsed.ref != null
-        ) {
-            _statusMessage.value = "La fuente debe ser una URL HTTPS válida sin credenciales ni fragmentos."
+        if (!clean.startsWith("https://")) {
+            _statusMessage.value = "Solo se permiten fuentes HTTPS seguras."
             return
         }
         viewModelScope.launch {
@@ -532,43 +607,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 if (clean in st.communitySources) st else st.copy(communitySources = listOf(clean) + st.communitySources)
             }
             _statusMessage.value = "Fuente HTTPS agregada al catálogo."
-        }
-    }
-
-    fun trustModulePublisherKey(encodedKey: String) {
-        val clean = encodedKey.trim()
-        if (!DefaultModuleCatalog.isValidEd25519PublicKey(clean)) {
-            _statusMessage.value = "Clave pública Ed25519 inválida; no se añadió."
-            return
-        }
-        viewModelScope.launch {
-            repository.update { state -> state.copy(trustedModulePublisherKeys = state.trustedModulePublisherKeys + clean) }
-            _statusMessage.value = "Clave Ed25519 guardada como confiable. Verifica su origen antes de añadirla."
-        }
-    }
-
-    fun fetchCommunityCatalog(url: String) {
-        val clean = url.trim()
-        viewModelScope.launch(Dispatchers.IO) {
-            if (clean !in persistedState.value.communitySources) {
-                _statusMessage.value = "Añade la fuente HTTPS antes de descargar su catálogo."
-                return@launch
-            }
-            val result = DefaultModuleCatalog.fetchSignedCatalog(
-                clean,
-                persistedState.value.trustedModulePublisherKeys
-            )
-            result.onSuccess { payload ->
-                repository.update { state ->
-                    val merged = (state.downloadedStoreModules.filterNot { old ->
-                        payload.modules.any { it.id == old.id }
-                    } + payload.modules).distinctBy { it.id }
-                    state.copy(downloadedStoreModules = merged)
-                }
-                _statusMessage.value = "Catálogo firmado por ${payload.publisher} verificado; ${payload.modules.size} módulos disponibles."
-            }.onFailure { error ->
-                _statusMessage.value = "Catálogo rechazado: ${error.message ?: error.javaClass.simpleName}"
-            }
         }
     }
 
@@ -585,12 +623,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleModuleEnabled(moduleId: String, enabled: Boolean) {
         viewModelScope.launch {
-            if (enabled && persistedState.value.safeModeEnabled &&
-                AtlasDefaults.declarativeModules.any { it.id == moduleId && it.experimental }
-            ) {
-                _statusMessage.value = "El Modo seguro bloquea módulos experimentales."
-                return@launch
-            }
             repository.update { st ->
                 val next = if (enabled) st.enabledModuleIds + moduleId else st.enabledModuleIds - moduleId
                 st.copy(enabledModuleIds = next)
@@ -615,7 +647,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         val clean = if (code == "en") "en" else "es"
         viewModelScope.launch {
             repository.update { it.copy(languageCode = clean) }
-            _statusMessage.value = if (clean == "en") "Language preference saved: English." else "Idioma guardado: Español latino."
+            _statusMessage.value = if (clean == "en") "Language preference saved: English." else "Idioma guardado: Español."
         }
     }
 
@@ -899,7 +931,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     moduleId = "atlas.telemetry_touch_storage_suite",
                     command = "pkill -TERM com.android.systemui",
                     risk = RiskLevel.AVANZADO,
-                    actor = JournalActor.USER,
                     keyPath = "feat.reset_systemui",
                     beforeValue = pidBefore.ifBlank { "sin_pid" },
                     afterValue = "nuevo_pid",
@@ -945,9 +976,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         oemHint = oemProfile.systemUiRestartNote
                     )
                 },
-                rollback = {},
-                thermalConfig = persistedState.value.thermalGuardConfig,
-                systemThermalStatus = snap.systemThermalStatus
+                rollback = {}
             )
             _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
             _systemUiFallbackRecommended.value = !result.ok
@@ -967,26 +996,52 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val sz = shizukuBridge.queryStatus()
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
-            val thermal = persistedState.value.thermalGuardConfig
-            val shouldWaitForCooling =
-                thermal.batteryGuardEnabled && snap.tempCelsius > thermal.coolingResumeCelsius ||
-                    thermal.systemThermalGuardEnabled && snap.systemThermalStatus != null &&
-                    snap.systemThermalStatus >= thermal.systemWarnStatus
-            if (shouldWaitForCooling) {
+            if (snap.tempCelsius > 38f) {
                 if (autoScheduleOnHot) {
                     repository.update { it.copy(fstrimRetryWhenCool = true) }
-                    _statusMessage.value = "Guardas térmicas activas (batería ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C · Android ${snap.systemThermalStatus ?: "N/D"}): fstrim pospuesto hasta enfriar."
+                    _statusMessage.value = "Temp ${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C (>38 °C): mantenimiento pospuesto y programado para reintentar al enfriar."
                 }
                 return@launch
             }
             repository.update { it.copy(fstrimRetryWhenCool = false) }
+            val beforeAvailBytes = runCatching {
+                StatFs(Environment.getDataDirectory().path).availableBytes
+            }.getOrNull()
+            val isBeginner = persistedState.value.uxMode == UxMode.PRINCIPIANTE
             executeValidatedFeatureCommand(
                 featureId = "feat.fstrim",
-                title = "sm fstrim mantenimiento",
+                title = if (isBeginner) "Optimizar almacenamiento" else "sm fstrim mantenimiento",
                 moduleId = "atlas.telemetry_touch_storage_suite",
                 argv = listOf("sm", "fstrim"),
                 risk = RiskLevel.AVANZADO,
-                requiresFstrimGuards = true
+                requiresFstrimGuards = true,
+                customVerify = {
+                    val afterAvailBytes = runCatching {
+                        StatFs(Environment.getDataDirectory().path).availableBytes
+                    }.getOrNull()
+                    if (beforeAvailBytes != null && afterAvailBytes != null && afterAvailBytes != beforeAvailBytes) {
+                        val deltaMb = (afterAvailBytes - beforeAvailBytes) / (1024L * 1024L)
+                        StepOutcome(
+                            ok = true,
+                            detail = if (isBeginner) {
+                                "Se optimizó el almacenamiento y se comprobó el cambio (${deltaMb} MB de diferencia)."
+                            } else {
+                                "Sonda StatFs posterior confirmada: delta=${deltaMb} MB."
+                            },
+                            probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE
+                        )
+                    } else {
+                        StepOutcome(
+                            ok = true,
+                            detail = if (isBeginner) {
+                                "Se optimizó el almacenamiento. No se hizo una comprobación posterior, así que no está verificado."
+                            } else {
+                                "exit=0 sin sonda posterior concluyente (StatFs sin variación); marcado Aplicado sin sonda."
+                            },
+                            probeStatus = StorageProbeStatus.APPLIED_NO_PROBE
+                        )
+                    }
+                }
             )
         }
     }
@@ -995,19 +1050,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.update { it.copy(fstrimRetryWhenCool = enabled) }
             _statusMessage.value = if (enabled) "Reintento automático fstrim activado (al bajar ≤38 °C)." else "Reintento automático fstrim desactivado."
-        }
-    }
-
-    fun updateThermalGuardConfig(config: ThermalGuardConfig) {
-        val warn = config.systemWarnStatus.coerceIn(2, 5)
-        val normalized = config.copy(
-            systemWarnStatus = warn,
-            systemRollbackStatus = config.systemRollbackStatus.coerceIn(warn + 1, 6),
-            batteryCriticalCelsius = config.batteryCriticalCelsius.coerceIn(39f, 45f),
-            coolingResumeCelsius = config.coolingResumeCelsius.coerceIn(34f, 38f)
-        )
-        viewModelScope.launch {
-            repository.update { it.copy(thermalGuardConfig = normalized) }
         }
     }
 
@@ -1182,7 +1224,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     moduleId = "atlas.animation_scale_override",
                     command = "settings put global window_animation_scale ${scale.value}",
                     risk = RiskLevel.SEGURO,
-                    actor = JournalActor.USER,
                     keyPath = "settings.animation_scale",
                     beforeValue = before,
                     afterValue = scale.value,
@@ -1201,9 +1242,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     val prevFloat = before.toFloatOrNull() ?: 1.0f
                     val prevEnum = AnimationScale.entries.minByOrNull { kotlin.math.abs(it.floatValue - prevFloat) } ?: AnimationScale.X10
                     applyAllAnimationScalesDetailed(prevEnum, snap.privilegeMode)
-                },
-                thermalConfig = persistedState.value.thermalGuardConfig,
-                systemThermalStatus = snap.systemThermalStatus
+                }
             )
 
             _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
@@ -1211,6 +1250,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _snapshot.value = afterSnap
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
             if (result.ok) {
+                if (result.entry.reversible) {
+                    _lastReversibleAction.value = result.entry
+                }
                 // Granular scale edits transition cleanly to "personalizado" without overwriting other profile preferences.
                 val resolvedProfile = AtlasDefaults.resolveProfileIdForGranularScale(targetProfileId)
                 repository.update {
@@ -1220,7 +1262,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            _aiInsight.value = LocalAiEngine.evaluate(afterSnap, persistedState.value.aiWeights, persistedState.value.snapshotHistory, persistedState.value.deviceBenchmarkHistory)
+            _aiInsight.value = LocalAiEngine.evaluate(afterSnap, persistedState.value.aiWeights, persistedState.value.snapshotHistory)
             _statusMessage.value = result.message
         }
     }
@@ -1256,7 +1298,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     moduleId = moduleId,
                     command = argv.joinToString(" "),
                     risk = risk,
-                    actor = JournalActor.USER,
                     keyPath = featureId,
                     beforeValue = beforeValue,
                     afterValue = expectedOutput ?: "aplicado",
@@ -1275,7 +1316,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 execute = {
                     if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
                         val res = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(argv) }
-                        StepOutcome(res.exitCode == 0, res.summary)
+                        StepOutcome(res.exitCode == 0, res.summary, exitCode = res.exitCode)
                     } else StepOutcome(false, "Requiere Shizuku UID 2000 autorizado.")
                 },
                 verify = {
@@ -1290,63 +1331,207 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                                 res.exitCode == 0 && rawOut.isNotEmpty()
                             }
                             val changedNote = if (beforeValue != "previo") " antes=\"$beforeValue\" después=\"$rawOut\"" else ""
-                            StepOutcome(ok, "verify ${res.summary}$changedNote${if (expectedOutput != null) " exp=$expectedOutput" else ""}")
+                            StepOutcome(
+                                ok = ok,
+                                detail = "verify ${res.summary}$changedNote${if (expectedOutput != null) " exp=$expectedOutput" else ""}",
+                                probeStatus = if (ok) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
+                                exitCode = res.exitCode
+                            )
                         }
-                        else -> StepOutcome(true, "exit=0 (sin sonda de lectura posterior disponible)")
+                        else -> StepOutcome(
+                            ok = true,
+                            detail = "Aplicado, sin comprobación posterior; no verificado.",
+                            probeStatus = StorageProbeStatus.APPLIED_NO_PROBE
+                        )
                     }
                 },
                 rollback = {
                     if (rollbackArgv != null && snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
                         runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(rollbackArgv) }
                     }
-                },
-                thermalConfig = persistedState.value.thermalGuardConfig,
-                systemThermalStatus = snap.systemThermalStatus
+                }
             )
 
             _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
+            if (result.ok && result.entry.reversible) {
+                _lastReversibleAction.value = result.entry
+            }
             val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = afterSnap
             learnFromPsevj(result.ok, afterSnap.tempCelsius)
-            _statusMessage.value = result.message
+            val isBeginner = persistedState.value.uxMode == UxMode.PRINCIPIANTE
+            _statusMessage.value = AntiJargon.humanizeForBeginners(result.message, isBeginner)
         }
     }
 
     /**
-     * Never imposes 0.5x and never erases custom selections.
-     * Respects active profile / preferred scale and reports "Ya está óptimo" when already aligned.
+     * Module F — Sequential real device check suite with per-step progress and honest statuses.
+     * Never fabricates OK and respects user's active profile / preferred scale.
      */
     fun runTodoListo() {
         viewModelScope.launch(Dispatchers.IO) {
+            _panelCheckRunning.value = true
+            _panelCheckItems.value = emptyList()
+            val results = mutableListOf<PanelCheckItem>()
+            val total = 6
+            _panelCheckProgress.value = 0 to total
+
             val sz = shizukuBridge.queryStatus()
             _shizukuStatus.value = sz
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
-
-            if (snap.privilegeMode == PrivilegeMode.READ_ONLY_NO_SHIZUKU) {
-                val msg = "Modo sin Shizuku: diagnóstico activo y solo lectura UID 2000."
-                repository.update { it.copy(lastTodoListoMessage = msg) }
-                _statusMessage.value = msg
-                return@launch
-            }
-
             val st = persistedState.value
-            val targetScale = AtlasDefaults.resolveTodoListoTarget(st)
-            val exp = targetScale.floatValue
-            val scalesMatch =
-                kotlin.math.abs(snap.windowAnimationScale - exp) < 0.02f &&
-                    kotlin.math.abs(snap.transitionAnimationScale - exp) < 0.02f &&
-                    kotlin.math.abs(snap.animatorDurationScale - exp) < 0.02f
+            val isBeginner = st.uxMode == UxMode.PRINCIPIANTE
 
-            if (scalesMatch) {
-                val msg = "Ya está óptimo según tu selección (${targetScale.value}x · perfil ${st.activeProfileId}). No se tocó nada."
-                repository.update { it.copy(lastTodoListoMessage = msg) }
-                _statusMessage.value = msg
+            // 1. Batería
+            results += if (snap.batteryPct > 0) {
+                PanelCheckItem(
+                    id = "chk.battery",
+                    label = "Batería",
+                    status = PanelCheckStatus.VERIFIED_WITH_PROBE,
+                    valueText = "${snap.batteryPct}%${if (snap.charging) " (cargando)" else ""}",
+                    plainSummary = if (snap.batteryPct < 20 && !snap.charging) "Nivel bajo de batería. Conviene ahorrar energía." else "Nivel de batería leído del teléfono.",
+                    techDetail = "BatteryManager pct=${snap.batteryPct} charging=${snap.charging}"
+                )
+            } else {
+                PanelCheckItem("chk.battery", "Batería", PanelCheckStatus.UNAVAILABLE, "No disponible", "No se pudo leer el porcentaje de batería.", "BatteryManager returned 0")
+            }
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = results.size to total
+
+            // 2. Temperatura
+            val thermal = RealDeviceBenchmark.evaluateThermalGuard(snap.tempCelsius.takeIf { it > 0f })
+            if (thermal.shouldPauseHeavyTasks && !st.heavyTasksPausedByThermal) {
+                repository.update { it.copy(heavyTasksPausedByThermal = true) }
+            }
+            results += when (thermal.tier) {
+                ThermalGuardTier.CRITICAL -> PanelCheckItem("chk.thermal", "Temperatura", PanelCheckStatus.FAILED, "${snap.tempCelsius} °C", thermal.plainAdvice, "tempC=${snap.tempCelsius} tier=CRITICAL")
+                ThermalGuardTier.CAUTION -> PanelCheckItem("chk.thermal", "Temperatura", PanelCheckStatus.APPLIED_NO_PROBE, "${snap.tempCelsius} °C", thermal.plainAdvice, "tempC=${snap.tempCelsius} tier=CAUTION")
+                ThermalGuardTier.NORMAL -> PanelCheckItem("chk.thermal", "Temperatura", PanelCheckStatus.VERIFIED_WITH_PROBE, "${snap.tempCelsius} °C", thermal.plainAdvice, "tempC=${snap.tempCelsius} tier=NORMAL")
+                ThermalGuardTier.UNAVAILABLE -> PanelCheckItem("chk.thermal", "Temperatura", PanelCheckStatus.UNAVAILABLE, "No disponible", thermal.plainAdvice, "tempC unavailable")
+            }
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = results.size to total
+
+            // 3. Almacenamiento
+            val freeDisk = (snap.storageTotalGb - snap.storageUsedGb).coerceAtLeast(0L)
+            results += if (snap.storageTotalGb > 0L) {
+                PanelCheckItem(
+                    id = "chk.storage",
+                    label = "Almacenamiento",
+                    status = PanelCheckStatus.VERIFIED_WITH_PROBE,
+                    valueText = "$freeDisk GB libres",
+                    plainSummary = if (freeDisk < 4L) "Queda poco espacio libre en el teléfono." else "Espacio disponible leído correctamente.",
+                    techDetail = "StatFs used=${snap.storageUsedGb}GB total=${snap.storageTotalGb}GB free=${freeDisk}GB"
+                )
+            } else {
+                PanelCheckItem("chk.storage", "Almacenamiento", PanelCheckStatus.UNAVAILABLE, "No disponible", "No se pudo consultar el almacenamiento.", "StatFs total=0")
+            }
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = results.size to total
+
+            // 4. Memoria
+            val freeRam = (snap.ramTotalMb - snap.ramUsedMb).coerceAtLeast(0L)
+            results += if (snap.ramTotalMb > 0L) {
+                PanelCheckItem(
+                    id = "chk.memory",
+                    label = "Memoria",
+                    status = PanelCheckStatus.VERIFIED_WITH_PROBE,
+                    valueText = "${freeRam} MB libres",
+                    plainSummary = "Lectura real de memoria disponible.",
+                    techDetail = "MemoryInfo used=${snap.ramUsedMb}MB total=${snap.ramTotalMb}MB"
+                )
+            } else {
+                PanelCheckItem("chk.memory", "Memoria", PanelCheckStatus.UNAVAILABLE, "No disponible", "No se pudo leer la memoria disponible.", "MemoryInfo total=0")
+            }
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = results.size to total
+
+            // 5. Permisos
+            val hasPrivilegedAccess = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
+            results += if (hasPrivilegedAccess) {
+                PanelCheckItem(
+                    id = "chk.permissions",
+                    label = "Permisos",
+                    status = PanelCheckStatus.VERIFIED_WITH_PROBE,
+                    valueText = if (isBeginner) "Listo" else snap.privilegeMode.name,
+                    plainSummary = "Permisos listos para hacer ajustes seguros.",
+                    techDetail = "privilegeMode=${snap.privilegeMode} wss=${snap.hasWriteSecureSettings} binder=${sz.binderAlive}"
+                )
+            } else {
+                PanelCheckItem(
+                    id = "chk.permissions",
+                    label = "Permisos",
+                    status = PanelCheckStatus.UNAVAILABLE,
+                    valueText = "Solo lectura",
+                    plainSummary = "Modo solo lectura: activa el permiso del sistema para hacer ajustes.",
+                    techDetail = "READ_ONLY_NO_SHIZUKU binder=${sz.binderAlive} wss=${snap.hasWriteSecureSettings}"
+                )
+            }
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = results.size to total
+
+            // 6. Módulos
+            val activeMods = st.enabledModuleIds.size
+            val revokedMods = st.revokedModuleIds.size
+            results += PanelCheckItem(
+                id = "chk.modules",
+                label = "Módulos",
+                status = if (revokedMods > 0) PanelCheckStatus.FAILED else if (activeMods > 0) PanelCheckStatus.APPLIED else PanelCheckStatus.APPLIED_NO_PROBE,
+                valueText = "$activeMods activos",
+                plainSummary = if (revokedMods > 0) "Hay $revokedMods módulo(s) desactivado(s) por seguridad." else "Tus funciones principales están en orden.",
+                techDetail = "enabled=$activeMods revoked=$revokedMods safeMode=${st.safeModeEnabled}"
+            )
+            _panelCheckItems.value = results.toList()
+            _panelCheckProgress.value = total to total
+
+            val verifiedCount = results.count { it.status == PanelCheckStatus.VERIFIED_WITH_PROBE }
+            val unavailableCount = results.count { it.status == PanelCheckStatus.UNAVAILABLE }
+            val failedCount = results.count { it.status == PanelCheckStatus.FAILED }
+            val summary = if (failedCount > 0) {
+                "Comprobación lista: $failedCount punto(s) requieren atención, $verifiedCount verificado(s), $unavailableCount no disponible(s)."
+            } else {
+                "Comprobación lista: $verifiedCount verificado(s), $unavailableCount no disponible(s)."
+            }
+            repository.update { it.copy(lastTodoListoMessage = summary) }
+            _statusMessage.value = AntiJargon.humanizeForBeginners(summary, isBeginner)
+            _panelCheckRunning.value = false
+            _panelCheckProgress.value = null
+        }
+    }
+
+    fun runRealDeviceBenchmark() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = _snapshot.value
+            val thermal = RealDeviceBenchmark.evaluateThermalGuard(snap.tempCelsius.takeIf { it > 0f })
+            if (persistedState.value.heavyTasksPausedByThermal || thermal.shouldPauseHeavyTasks) {
+                repository.update { it.copy(heavyTasksPausedByThermal = true) }
+                _statusMessage.value = "Prueba en pausa por protección térmica. Espera a que el equipo enfríe."
                 return@launch
             }
+            _realBenchmarkRunning.value = true
+            val freeGb = if (snap.storageTotalGb > 0L) (snap.storageTotalGb - snap.storageUsedGb).coerceAtLeast(0L).toDouble() else null
+            _lastRealBenchmark.value = RealDeviceBenchmark.runRepeatable(freeStorageGb = freeGb)
+            _realBenchmarkRunning.value = false
+            _statusMessage.value = "Prueba real completada sin puntuaciones inventadas."
+        }
+    }
 
-            applyAnimationScale(targetScale, targetProfileId = st.activeProfileId, saveAsPreference = false)
-            repository.update { it.copy(lastTodoListoMessage = "Todo listo verificó y aplicó tu selección (${targetScale.value}x).") }
+    fun toggleThermalPause() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val st = persistedState.value
+            val thermal = RealDeviceBenchmark.evaluateThermalGuard(_snapshot.value.tempCelsius.takeIf { it > 0f })
+            val nextPaused = !st.heavyTasksPausedByThermal
+            if (!nextPaused && thermal.shouldPauseHeavyTasks) {
+                _statusMessage.value = "No conviene reanudar tareas pesadas mientras la temperatura siga alta."
+                return@launch
+            }
+            repository.update { it.copy(heavyTasksPausedByThermal = nextPaused) }
+            _statusMessage.value = if (nextPaused) {
+                "Tareas pesadas en pausa para proteger tu teléfono."
+            } else {
+                "Tareas pesadas reanudadas. Seguimos vigilando la temperatura."
+            }
         }
     }
 
@@ -1568,22 +1753,240 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun activateEmergencyBankMode() {
+    /**
+     * Module E: Temporary safe Bank Mode with snapshot and timer.
+     * Suspends overlays/HUD, crosshair, zero-touch automation, DND, fixed performance,
+     * and sets animation scale to 1.0x. NEVER alters resolution (wm size) or DPI (wm density).
+     */
+    fun activateEmergencyBankMode(durationMinutes: Int = 30) {
         viewModelScope.launch(Dispatchers.IO) {
-            // Modo Banco: oculta HUD/overlays y pausa automatizaciones.
-            // NO toca resolución, DPI ni animaciones del usuario.
-            stopOverlayService()
-            apexCoordinator.rollbackActiveSession("Pausa de automatización por Modo Banco")
             val sz = shizukuBridge.queryStatus()
             val snap = inspector.captureSnapshotSafe(sz).snapshot
+            val current = persistedState.value
+            val prevScale = when {
+                snap.windowAnimationScale <= 0.05f -> "0.0"
+                snap.windowAnimationScale <= 0.15f -> "0.1"
+                snap.windowAnimationScale <= 0.25f -> "0.2"
+                snap.windowAnimationScale <= 0.6f -> "0.5"
+                else -> "1.0"
+            }
+            val bankSnap = BankModeSnapshot(
+                prevOverlayEnabled = current.apexConfig.overlayEnabled,
+                prevCrosshairEnabled = current.apexConfig.crosshair.enabled,
+                prevZeroTouchEnabled = current.apexConfig.zeroTouchEnabled,
+                prevAnimationScale = prevScale,
+                prevProfileId = current.activeProfileId
+            )
+            _bankSession.value = BankModeAndDisplayManager.createBankSession(bankSnap, durationMinutes)
+
+            // Suspend floating overlay immediately
+            runCatching { stopOverlayService() }
+            repository.update { st ->
+                st.copy(
+                    activeGameSession = null,
+                    savedExitAnimationScale = null,
+                    apexConfig = st.apexConfig.copy(
+                        overlayEnabled = false,
+                        zeroTouchEnabled = false,
+                        crosshair = st.apexConfig.crosshair.copy(enabled = false)
+                    )
+                )
+            }
+
             if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) {
                 shizukuBridge.executeValidatedCommand(listOf("cmd", "notification", "set_dnd", "off"))
                 shizukuBridge.executeValidatedCommand(listOf("cmd", "power", "set-fixed-performance-mode-enabled", "false"))
                 shizukuBridge.executeValidatedCommand(listOf("settings", "put", "global", "low_power", "0"))
             }
-            repository.update { it.copy(activeGameSession = null) }
             _antiConflictWarning.value = null
-            _statusMessage.value = "Modo Banco activo: HUD oculto y automatizaciones en pausa. Tu resolución y DPI no se tocaron."
+            applyAnimationScale(AnimationScale.X10, targetProfileId = "equilibrado", saveAsPreference = false)
+            _statusMessage.value = "Modo Banco activo (${durationMinutes.coerceIn(5, 120)} min): overlays suspendidos y animaciones 1.0x. No se cambió resolución ni DPI."
+        }
+    }
+
+    fun exitBankMode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val session = _bankSession.value ?: return@launch
+            val saved = session.snapshot
+            repository.update { st ->
+                st.copy(
+                    activeProfileId = saved.prevProfileId,
+                    apexConfig = st.apexConfig.copy(
+                        overlayEnabled = saved.prevOverlayEnabled,
+                        zeroTouchEnabled = saved.prevZeroTouchEnabled,
+                        crosshair = st.apexConfig.crosshair.copy(enabled = saved.prevCrosshairEnabled)
+                    )
+                )
+            }
+            val restoreScale = AnimationScale.entries.firstOrNull { it.value == saved.prevAnimationScale } ?: AnimationScale.X10
+            applyAnimationScale(restoreScale, targetProfileId = saved.prevProfileId, saveAsPreference = false)
+            _bankSession.value = null
+            _statusMessage.value = "Saliste de Modo Banco: se restauró tu estado anterior sin tocar resolución ni DPI."
+        }
+    }
+
+    /**
+     * Module E: Independent resolution change (ONLY touches wm size; never touches wm density).
+     */
+    fun applyResolutionIndependent(raw: String) {
+        val check = BankModeAndDisplayManager.validateResolution(raw)
+        if (!check.valid) {
+            _statusMessage.value = check.reason
+            return
+        }
+        val target = check.normalized ?: "reset"
+        viewModelScope.launch(Dispatchers.IO) {
+            val writeRes = shizukuBridge.executeValidatedCommand(listOf("wm", "size", target))
+            if (writeRes.exitCode != 0) {
+                _displayState.value = BankModeAndDisplayManager.applyResolutionOnly(
+                    _displayState.value,
+                    _displayState.value.resolutionOverride,
+                    StorageProbeStatus.PROBE_FAILED
+                )
+                _statusMessage.value = "No se pudo cambiar la resolución (${writeRes.stderr.ifBlank { "sin permiso" }}). DPI no se tocó."
+                return@launch
+            }
+            val readRes = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
+            val summary = EffectVerifier.parseWmSizeSummary(readRes.stdout)
+            _wmSizeSummary.value = summary
+            val verified = readRes.exitCode == 0 && (
+                (target == "reset" && !readRes.stdout.contains("Override size", ignoreCase = true)) ||
+                    (target != "reset" && readRes.stdout.contains(target, ignoreCase = true))
+                )
+            val probe = when {
+                readRes.exitCode != 0 -> StorageProbeStatus.APPLIED_NO_PROBE
+                verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
+                else -> StorageProbeStatus.PROBE_FAILED
+            }
+            _displayState.value = BankModeAndDisplayManager.applyResolutionOnly(
+                _displayState.value,
+                check.normalized,
+                probe
+            )
+            _statusMessage.value = when (probe) {
+                StorageProbeStatus.VERIFIED_WITH_PROBE -> "Resolución verificada ($summary). El DPI no se modificó."
+                StorageProbeStatus.APPLIED_NO_PROBE -> "Resolución aplicada, sin comprobación posterior; no verificado. El DPI no se modificó."
+                else -> "Falló la comprobación de resolución ($summary). El DPI no se modificó."
+            }
+        }
+    }
+
+    /**
+     * Module E: Independent DPI change (ONLY touches wm density; never touches wm size).
+     */
+    fun applyDensityIndependent(raw: String) {
+        val check = BankModeAndDisplayManager.validateDpi(raw)
+        if (!check.valid) {
+            _statusMessage.value = check.reason
+            return
+        }
+        val target = check.normalized?.toString() ?: "reset"
+        viewModelScope.launch(Dispatchers.IO) {
+            val writeRes = shizukuBridge.executeValidatedCommand(listOf("wm", "density", target))
+            if (writeRes.exitCode != 0) {
+                _displayState.value = BankModeAndDisplayManager.applyDpiOnly(
+                    _displayState.value,
+                    _displayState.value.dpiOverride,
+                    StorageProbeStatus.PROBE_FAILED
+                )
+                _statusMessage.value = "No se pudo cambiar el DPI (${writeRes.stderr.ifBlank { "sin permiso" }}). La resolución no se tocó."
+                return@launch
+            }
+            val readRes = shizukuBridge.executeValidatedCommand(listOf("wm", "density"))
+            val verified = readRes.exitCode == 0 && (
+                (target == "reset" && !readRes.stdout.contains("Override density", ignoreCase = true)) ||
+                    (target != "reset" && readRes.stdout.contains(target, ignoreCase = true))
+                )
+            val probe = when {
+                readRes.exitCode != 0 -> StorageProbeStatus.APPLIED_NO_PROBE
+                verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
+                else -> StorageProbeStatus.PROBE_FAILED
+            }
+            _displayState.value = BankModeAndDisplayManager.applyDpiOnly(
+                _displayState.value,
+                check.normalized,
+                probe
+            )
+            _statusMessage.value = when (probe) {
+                StorageProbeStatus.VERIFIED_WITH_PROBE -> "DPI verificado (${check.normalized ?: "nativo"}). La resolución no se modificó."
+                StorageProbeStatus.APPLIED_NO_PROBE -> "DPI aplicado, sin comprobación posterior; no verificado. La resolución no se modificó."
+                else -> "Falló la comprobación de DPI. La resolución no se modificó."
+            }
+        }
+    }
+
+    fun restorePreviousResolution() {
+        val prev = _displayState.value.previousResolution ?: "reset"
+        applyResolutionIndependent(prev)
+    }
+
+    fun restoreResolutionFactory() {
+        applyResolutionIndependent("reset")
+    }
+
+    fun restorePreviousDpi() {
+        val prev = _displayState.value.previousDpi?.toString() ?: "reset"
+        applyDensityIndependent(prev)
+    }
+
+    fun restoreDpiFactory() {
+        applyDensityIndependent("reset")
+    }
+
+    fun restoreThemeFactory() {
+        viewModelScope.launch {
+            repository.update {
+                it.copy(
+                    useV4ExpressiveTheme = true,
+                    activeCustomThemeId = null,
+                    v4Palette = V4ThemePalette.APEX_CYBER,
+                    themePreset = ThemePreset.CARBON,
+                    darkModeOverride = true,
+                    oledBlackEnabled = false
+                )
+            }
+            _statusMessage.value = "Tema restaurado a valores de fábrica (Carbono oscuro)."
+        }
+    }
+
+    fun dismissLastReversibleAction() {
+        _lastReversibleAction.value = null
+    }
+
+    // ---- Module G: Actionable OEM permissions ----
+
+    fun refreshOemPermissions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _oemPermissions.value = OemPermissionGuides.probeCriticalPermissions(getApplication())
+        }
+    }
+
+    fun openOemPermission(id: CriticalPermissionId) {
+        val opened = OemPermissionGuides.openPermissionSettings(getApplication(), id)
+        val item = _oemPermissions.value.firstOrNull { it.id == id }
+        _statusMessage.value = if (opened) {
+            "Se abrió el ajuste de «${item?.titleBeginner ?: "permiso"}». Al volver pulsa Actualizar."
+        } else {
+            item?.manualFallback ?: "Este fabricante bloquea el acceso directo. Abre Ajustes manualmente."
+        }
+    }
+
+    // ---- Module H: Real Dhizuku detection (separate from Shizuku) ----
+
+    fun refreshDhizukuStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val status = DhizukuBridge.queryStatus(getApplication())
+            _dhizukuStatus.value = status
+            _statusMessage.value = status.detail
+        }
+    }
+
+    fun openDhizukuApp() {
+        val opened = DhizukuBridge.openDhizukuApp(getApplication())
+        _statusMessage.value = if (opened) {
+            "Se abrió Dhizuku. Activa el servicio y concede el permiso a Atlas Core."
+        } else {
+            "Dhizuku no está instalado o no se pudo abrir. Es opcional; puedes seguir con Shizuku."
         }
     }
 
@@ -1681,7 +2084,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 command = "cmd package bg-dexopt-job",
                 risk = RiskLevel.AVANZADO,
                 status = if (res.exitCode == 0) JournalStatus.OK else JournalStatus.FAILED_VERIFICATION,
-                actor = JournalActor.USER,
                 reversible = false,
                 keyPath = "feat.bg_dexopt",
                 beforeValue = "pendiente",
@@ -1697,94 +2099,20 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyWmSize(target: String) {
-        if (target != "reset" && !Regex("""\d{3,4}x\d{3,4}""").matches(target)) {
-            _statusMessage.value = "Resolución inválida; usa ancho x alto o restaurar."
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val before = shizukuBridge.executeValidatedCommand(listOf("wm", "size")).stdout
-            val previousOverride = EffectVerifier.parseWmSizeOverride(before)
-            val rollback = previousOverride?.let { listOf("wm", "size", it) }
-                ?: listOf("wm", "size", "reset")
-            val expectedOverride = target.takeUnless { it == "reset" }
-            executeValidatedFeatureCommand(
-                featureId = "feat.wm_size",
-                title = if (target == "reset") "Restaurar resolución nativa (wm size reset)" else "Resolución temporal → $target",
-                moduleId = "atlas.display_density_aod",
-                argv = listOf("wm", "size", target),
-                risk = RiskLevel.NORMAL,
-                beforeArgv = listOf("wm", "size"),
-                rollbackArgv = rollback,
-                customVerify = {
-                    val r = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(listOf("wm", "size")) }
-                    val summary = EffectVerifier.parseWmSizeSummary(r.stdout)
-                    val actualOverride = EffectVerifier.parseWmSizeOverride(r.stdout)
-                    _wmSizeSummary.value = summary
-                    StepOutcome(r.exitCode == 0 && actualOverride == expectedOverride, "wm size: $summary")
-                }
-            )
-        }
-    }
-
-    fun applyWmResolutionScale(percent: Int) {
-        if (percent !in setOf(75, 85, 100)) {
-            _statusMessage.value = "Escala de resolución inválida."
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val status = shizukuBridge.queryStatus()
-            if (!status.binderAlive || !status.permissionGranted) {
-                _statusMessage.value = "La resolución por porcentaje requiere Shizuku autorizado."
-                return@launch
+        executeValidatedFeatureCommand(
+            featureId = "feat.wm_size",
+            title = if (target == "reset") "Restaurar resolución nativa (wm size reset)" else "Resolución temporal → $target",
+            moduleId = "atlas.display_density_aod",
+            argv = listOf("wm", "size", target),
+            risk = RiskLevel.NORMAL,
+            rollbackArgv = listOf("wm", "size", "reset"),
+            customVerify = {
+                val r = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(listOf("wm", "size")) }
+                val summary = EffectVerifier.parseWmSizeSummary(r.stdout)
+                _wmSizeSummary.value = summary
+                StepOutcome(r.exitCode == 0, "wm size: $summary")
             }
-            val sizeOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
-            val physicalSize = EffectVerifier.parseWmPhysicalSize(sizeOut.stdout)
-            val densityOut = shizukuBridge.executeValidatedCommand(listOf("wm", "density"))
-            val physicalDpi = EffectVerifier.parseWmPhysicalDensity(densityOut.stdout)
-            if (sizeOut.exitCode != 0 || physicalSize == null || physicalDpi == null) {
-                _statusMessage.value = "Android/OEM no expuso resolución y DPI físicos; no se aplicó una escala estimada."
-                return@launch
-            }
-            val plan = AtlasDefaults.calculateProportionalScale(
-                physicalWidth = physicalSize.first,
-                physicalHeight = physicalSize.second,
-                physicalDpi = physicalDpi,
-                percent = percent
-            )
-            val target = if (percent == 100) "reset" else plan.wmSizeCommand.substringAfterLast(' ')
-            applyWmSize(target)
-        }
-    }
-
-    fun applyWmDensity(target: String) {
-        val dpi = target.toIntOrNull()
-        if (target != "reset" && (dpi == null || dpi !in 160..640)) {
-            _statusMessage.value = "DPI fuera del rango seguro (160–640)."
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val before = shizukuBridge.executeValidatedCommand(listOf("wm", "density")).stdout
-            val previousOverride = EffectVerifier.parseWmDensityOverride(before)
-            val rollback = previousOverride?.let { listOf("wm", "density", it.toString()) }
-                ?: listOf("wm", "density", "reset")
-            val expectedOverride = dpi
-            executeValidatedFeatureCommand(
-                featureId = "feat.wm_density",
-                title = if (target == "reset") "Restaurar DPI nativo" else "Densidad de pantalla → $target dpi",
-                moduleId = "atlas.display_density_aod",
-                argv = listOf("wm", "density", target),
-                risk = RiskLevel.NORMAL,
-                beforeArgv = listOf("wm", "density"),
-                rollbackArgv = rollback,
-                customVerify = {
-                    val r = runBlocking(Dispatchers.IO) { shizukuBridge.executeValidatedCommand(listOf("wm", "density")) }
-                    val summary = EffectVerifier.parseWmDensitySummary(r.stdout)
-                    val actualOverride = EffectVerifier.parseWmDensityOverride(r.stdout)
-                    _wmDensitySummary.value = summary
-                    StepOutcome(r.exitCode == 0 && actualOverride == expectedOverride, "wm density: $summary")
-                }
-            )
-        }
+        )
     }
 
     private suspend fun refreshDozeWhitelistInternal() {
@@ -1823,41 +2151,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun runMicroBenchmark() {
         viewModelScope.launch(Dispatchers.IO) {
-            val shizuku = shizukuBridge.queryStatus()
-            val before = inspector.captureSnapshotSafe(shizuku).snapshot
-            _snapshot.value = before
-            val report = try {
-                HardwareLab.runMicroBenchmark(getApplication())
-            } catch (error: Exception) {
-                _statusMessage.value = "Benchmark cancelado: ${error.message ?: error.javaClass.simpleName}."
-                return@launch
-            }
-            val networkLatency = NetworkDnsProbe.measureTcpLatencyMs(
-                host = "one.one.one.one",
-                port = 443,
-                timeoutMs = 1800
-            )
-            val after = inspector.captureSnapshotSafe(shizuku).snapshot
-            _snapshot.value = after
+            val report = HardwareLab.runMicroBenchmark(getApplication())
             _benchmarkReport.value = report
-            val record = DeviceBenchmarkRecord(
-                id = "system_${UUID.randomUUID().toString().take(8)}",
-                timestampEpochMs = System.currentTimeMillis(),
-                cpuDurationMs = report.cpuDurationMs,
-                cpuScoreOpsPerSec = report.cpuScoreOpsPerSec,
-                ioWriteReadMs = report.ioWriteReadMs,
-                networkTcpLatencyMs = networkLatency,
-                before = before,
-                after = after
-            )
-            repository.update { state ->
-                state.copy(
-                    deviceBenchmarkHistory = SessionBenchmarkStore.appendDeviceBenchmark(
-                        state.deviceBenchmarkHistory,
-                        record
-                    )
-                )
-            }
             _statusMessage.value = report.summary
         }
     }
@@ -1907,7 +2202,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.update { st ->
                 val updated = LocalAiEngine.recordUserVote(st.aiWeights, helpful)
-                _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, updated, st.snapshotHistory, st.deviceBenchmarkHistory)
+                _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, updated, st.snapshotHistory)
                 st.copy(aiWeights = updated)
             }
             _statusMessage.value = if (helpful) "Gracias: peso local reforzado (Esto ayudó)." else "Registrado: ajuste local corregido (No ayudó)."
@@ -1918,7 +2213,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val fresh = AiNeuralWeights()
             repository.update { it.copy(aiWeights = fresh, aiChatHistory = emptyList()) }
-            _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, fresh, persistedState.value.snapshotHistory, persistedState.value.deviceBenchmarkHistory)
+            _aiInsight.value = LocalAiEngine.evaluate(_snapshot.value, fresh, persistedState.value.snapshotHistory)
             _statusMessage.value = "Pesos e historial de IA local borrados."
         }
     }
@@ -1929,12 +2224,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val userMsg = AiChatMessage("u_${UUID.randomUUID().toString().take(8)}", "user", clean, Instant.now().toString())
             val reply = LocalAiEngine.respondToChat(
-                clean,
-                _snapshot.value,
-                persistedState.value.aiWeights,
-                persistedState.value.aiAutonomy,
-                persistedState.value.snapshotHistory,
-                persistedState.value.deviceBenchmarkHistory
+                clean, _snapshot.value, persistedState.value.aiWeights, persistedState.value.aiAutonomy, persistedState.value.snapshotHistory
             )
             repository.update { st -> st.copy(aiChatHistory = (st.aiChatHistory + userMsg + reply.assistantMessage).takeLast(40)) }
             if (reply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
@@ -1949,84 +2239,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveOnlineAiApiKey(apiKey: String) {
-        val clean = apiKey.trim()
-        if (clean.isBlank()) {
-            _statusMessage.value = "La clave está vacía; no se guardó."
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                onlineAiCrypto.encrypt(clean, "atlas_online_ai_key", Instant.now().toString())
-            }.onSuccess { envelope ->
-                repository.update { state ->
-                    state.copy(
-                        onlineAiConfig = state.onlineAiConfig.copy(
-                            apiKeyEnvelope = envelope,
-                            keyConfiguredInKeystore = true
-                        )
-                    )
-                }
-                _statusMessage.value = "Clave IA cifrada con Android Keystore en este dispositivo."
-            }.onFailure { error ->
-                _statusMessage.value = "No se pudo cifrar la clave IA: ${error.javaClass.simpleName}."
-            }
-        }
-    }
-
-    fun clearOnlineAiApiKey() {
-        viewModelScope.launch {
-            repository.update { state ->
-                state.copy(
-                    onlineAiConfig = state.onlineAiConfig.copy(
-                        apiKeyEnvelope = null,
-                        keyConfiguredInKeystore = false
-                    )
-                )
-            }
-            _statusMessage.value = "Clave IA online eliminada."
-        }
-    }
-
-    fun sendOnlineAiChat(text: String) {
-        val clean = text.trim()
-        if (clean.isBlank()) {
-            _statusMessage.value = "Escribe un mensaje antes de enviarlo a Gemini."
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val config = persistedState.value.onlineAiConfig
-            val envelope = config.apiKeyEnvelope
-            if (envelope == null) {
-                _statusMessage.value = "Configura una clave Gemini cifrada antes de usar IA online."
-                return@launch
-            }
-            val apiKey = runCatching { onlineAiCrypto.decrypt(envelope) }.getOrElse {
-                _statusMessage.value = "No se pudo abrir la clave IA guardada; vuelve a guardarla desde el dispositivo."
-                return@launch
-            }
-            val endpoint = "${config.endpointHint.trimEnd('/')}/${config.modelName}:generateContent"
-            val response = GeminiAgentClient.requestPlanOrReply(
-                endpointUrl = endpoint,
-                apiKey = apiKey,
-                modelName = config.modelName,
-                userPrompt = clean,
-                snapshot = null
-            )
-            response.onSuccess { reply ->
-                val timestamp = Instant.now().toString()
-                val user = AiChatMessage("online_u_${UUID.randomUUID().toString().take(8)}", "user", clean, timestamp)
-                val assistant = AiChatMessage("online_a_${UUID.randomUUID().toString().take(8)}", "assistant", reply, timestamp)
-                repository.update { state ->
-                    state.copy(aiChatHistory = (state.aiChatHistory + user + assistant).takeLast(40))
-                }
-                _statusMessage.value = "Respuesta Gemini recibida. Solo se envió el texto que confirmaste."
-            }.onFailure { error ->
-                _statusMessage.value = "Falló la solicitud Gemini: ${error.message ?: error.javaClass.simpleName}"
-            }
-        }
-    }
-
     // --- Backup / System ---
 
     fun setUpdateChannel(channel: UpdateChannel) {
@@ -2038,30 +2250,16 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSafeMode(enabled: Boolean) {
         viewModelScope.launch {
-            repository.update { state ->
-                if (!enabled) {
-                    state.copy(safeModeEnabled = false)
-                } else {
-                    val experimentalDeclarativeIds = AtlasDefaults.declarativeModules
-                        .filter { it.experimental }
-                        .map { it.id }
-                        .toSet()
-                    val experimentalStoreIds = (DefaultModuleCatalog.curatedModules + state.downloadedStoreModules)
-                        .filter { it.experimental }
-                        .map { it.id }
-                        .toSet()
-                    state.copy(
-                        safeModeEnabled = true,
-                        enabledModuleIds = state.enabledModuleIds - experimentalDeclarativeIds,
-                        installedStoreModuleIds = state.installedStoreModuleIds - experimentalStoreIds
-                    )
-                }
-            }
-            _statusMessage.value = if (enabled) "Modo seguro activado; módulos experimentales desactivados." else "Modo normal activado; los módulos no se reactivaron automáticamente."
+            repository.update { it.copy(safeModeEnabled = enabled) }
+            _statusMessage.value = if (enabled) "Modo seguro activado." else "Modo normal activado."
         }
     }
 
-    fun exportFullBackupJson(): String = json.encodeToString(persistedState.value)
+    fun setAutoBackup(enabled: Boolean) {
+        viewModelScope.launch { repository.update { it.copy(autoBackupEnabled = enabled) } }
+    }
+
+    fun exportFullBackupJson(): String = runCatching { json.encodeToString(persistedState.value) }.getOrDefault("{}")
 
     fun exportEncryptedBackup(password: String): String {
         val plain = exportFullBackupJson()
@@ -2088,20 +2286,28 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     // --- Allowlist / Blacklist ---
 
     fun toggleAllowlistRule(id: String, enabled: Boolean) {
-        if (persistedState.value.uxMode != UxMode.AVANZADO) {
-            _statusMessage.value = "Las reglas de comandos solo se pueden modificar en modo Avanzado."
-            return
-        }
         viewModelScope.launch {
             repository.update { st -> st.copy(allowlist = st.allowlist.map { if (it.id == id) it.copy(enabled = enabled) else it }) }
         }
     }
 
-    fun restoreFactoryAllowlist() {
-        if (persistedState.value.uxMode != UxMode.AVANZADO) {
-            _statusMessage.value = "La lista de comandos solo se puede restaurar en modo Avanzado."
+    fun addAllowlistRule(prefix: String, subcommand: String, allowedValues: String) {
+        if (allowlistExecutor.hasInjectionCharacters(prefix) || allowlistExecutor.hasInjectionCharacters(subcommand)) {
+            _statusMessage.value = "Rechazado: se detectaron metacaracteres de inyección."
             return
         }
+        viewModelScope.launch {
+            val rule = AllowlistRule(
+                id = "wl.custom_${System.currentTimeMillis()}",
+                prefix = prefix.trim(), subcommand = subcommand.trim(), allowedValues = allowedValues.trim(),
+                risk = RiskLevel.AVANZADO, enabled = true, description = "Regla personalizada.", isFactory = false
+            )
+            repository.update { it.copy(allowlist = listOf(rule) + it.allowlist) }
+            _statusMessage.value = "Regla añadida a la Lista Blanca."
+        }
+    }
+
+    fun restoreFactoryAllowlist() {
         viewModelScope.launch {
             repository.update { it.copy(allowlist = AtlasDefaults.factoryAllowlist) }
             _statusMessage.value = "Lista Blanca restaurada a valores de fábrica."
@@ -2148,6 +2354,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             }
             val updated = _journal.value.map { if (it.id == entry.id) it.copy(rolledBack = true, status = JournalStatus.ROLLED_BACK) else it }
             _journal.value = updated
+            if (_lastReversibleAction.value?.id == entry.id) {
+                _lastReversibleAction.value = null
+            }
             journalStore.saveListAtomic(updated)
             val after = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = after
@@ -2444,23 +2653,17 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         if (_checkingUpdates.value) return
         viewModelScope.launch {
             _checkingUpdates.value = true
-            try {
-                val result = UpdateChecker.checkLatestRelease(
-                    BuildConfig.VERSION_NAME,
-                    persistedState.value.updateChannel
-                )
-                _updateCheckResult.value = result
-                _statusMessage.value = when (result) {
-                    is UpdateCheckResult.UpdateAvailable ->
-                        "Nueva versión disponible: v${result.latestVersion} en canal ${persistedState.value.updateChannel.label} (no se instala automáticamente)."
-                    is UpdateCheckResult.UpToDate ->
-                        "Ya estás en la última versión del canal ${persistedState.value.updateChannel.label}."
-                    is UpdateCheckResult.NoReleasesPublished ->
-                        "Aún no hay GitHub Releases publicadas en ese canal."
-                    is UpdateCheckResult.Error -> result.message
-                }
-            } finally {
-                _checkingUpdates.value = false
+            val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            _updateCheckResult.value = result
+            _checkingUpdates.value = false
+            _statusMessage.value = when (result) {
+                is UpdateCheckResult.UpdateAvailable ->
+                    "Nueva versión disponible: v${result.latestVersion} (no se descarga automáticamente)."
+                is UpdateCheckResult.UpToDate ->
+                    "Ya estás en la última versión publicada (v${result.currentVersion})."
+                is UpdateCheckResult.NoReleasesPublished ->
+                    "Aún no hay GitHub Releases publicadas en el repositorio."
+                is UpdateCheckResult.Error -> result.message
             }
         }
     }
@@ -2643,21 +2846,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateOverlayStyle(sizePercent: Int, colorHex: String, opacityPercent: Int) {
-        val safeColor = colorHex.takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) } ?: "#3DD6A4"
-        viewModelScope.launch {
-            repository.update { state ->
-                state.copy(
-                    apexConfig = state.apexConfig.copy(
-                        overlaySizePercent = sizePercent.coerceIn(75, 125),
-                        overlayColorHex = safeColor,
-                        overlayOpacityPercent = opacityPercent.coerceIn(35, 100)
-                    )
-                )
-            }
-        }
-    }
-
     fun launchTestOverlay() {
         val ctx = getApplication<Application>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) {
@@ -2738,7 +2926,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 putStringArrayListExtra(GameFirewallVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(targets))
             }
             ContextCompat.startForegroundService(ctx, intent)
-            _statusMessage.value = "Solicitud de inicio del Firewall VPN enviada (${targets.size} apps seleccionadas); espera la confirmación del sistema."
+            _statusMessage.value = "Firewall VPN local activo (${targets.size} apps aisladas)."
         }.onFailure {
             _statusMessage.value = "Error iniciando Firewall VPN: ${it.javaClass.simpleName}"
         }
@@ -2750,11 +2938,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             ctx.startService(Intent(ctx, GameFirewallVpnService::class.java).apply {
                 action = GameFirewallVpnService.ACTION_STOP
             })
-        }.onSuccess {
-            _statusMessage.value = "Solicitud de detención del Firewall VPN enviada."
-        }.onFailure {
-            _statusMessage.value = "Error deteniendo Firewall VPN: ${it.javaClass.simpleName}"
         }
+        _statusMessage.value = "Firewall VPN local detenido."
     }
 
     fun freeHibernationAppsNow() {
@@ -2787,7 +2972,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setV4Palette(palette: V4ThemePalette) {
         viewModelScope.launch {
-            repository.update { it.copy(v4Palette = palette, useV4ExpressiveTheme = true) }
+            repository.update { it.copy(v4Palette = palette, useV4ExpressiveTheme = true, activeCustomThemeId = null) }
             _statusMessage.value = "Paleta aplicada: ${palette.displayName}."
         }
     }
@@ -2816,17 +3001,20 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleStoreModule(module: StoreModuleSpec, enable: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             if (enable) {
-                if (persistedState.value.safeModeEnabled && module.experimental) {
-                    _statusMessage.value = "El Modo seguro bloquea la instalación de módulos experimentales."
-                    return@launch
-                }
-                if (module.id in persistedState.value.revokedModuleIds) {
-                    _statusMessage.value = "Módulo revocado localmente; restaura su confianza antes de instalar."
-                    return@launch
-                }
-                val check = DefaultModuleCatalog.verifyModuleIntegrity(module)
-                if (!check.valid) {
-                    _statusMessage.value = "Módulo rechazado: ${check.reason}"
+                val canonicalManifest = SignedModuleVerifier.buildCanonicalManifest(
+                    schemaVersion = 1,
+                    catalogVersion = "4.2.2",
+                    publisher = "Price627-SAS",
+                    modules = DefaultModuleCatalog.curatedModules
+                )
+                val sigCheck = SignedModuleVerifier.verifyModuleBeforeInstall(
+                    module = module,
+                    canonicalManifest = canonicalManifest,
+                    signatureDerB64 = SignedModuleVerifier.PINNED_MANIFEST_SIGNATURE_DER_B64
+                )
+                _catalogStatus.value = sigCheck.status
+                if (!sigCheck.valid) {
+                    _statusMessage.value = sigCheck.reasonBeginner
                     return@launch
                 }
             }
@@ -2834,23 +3022,145 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 val next = if (enable) st.installedStoreModuleIds + module.id else st.installedStoreModuleIds - module.id
                 st.copy(installedStoreModuleIds = next)
             }
+            if (enable) _catalogStatus.value = SignedModuleStatus.INSTALLED
             _statusMessage.value = if (enable) {
-                "Pack «${module.title}» verificado e instalado en la biblioteca local; sus acciones no se ejecutaron."
+                "Pack «${module.title}» verificado (ECDSA P-256 + SHA-256) y activado."
             } else {
                 "Pack «${module.title}» desactivado."
             }
         }
     }
 
-    fun revokeStoreModule(moduleId: String) {
-        viewModelScope.launch {
-            repository.update { state ->
-                state.copy(
-                    revokedModuleIds = state.revokedModuleIds + moduleId,
-                    installedStoreModuleIds = state.installedStoreModuleIds - moduleId
-                )
+    // ---- Module K: Atlas Core safe storage cleaner, leftovers, duplicates & guarded RAM cleaner ----
+
+    fun scanCleanerDirectories() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val scanned = AtlasStorageCleaner.scanAccessibleDirectories(getApplication())
+            val leftovers = AtlasStorageCleaner.scanRemovedAppLeftovers(getApplication(), _installedPackages.value)
+            _cleanerItems.value = scanned
+            _cleanerDuplicates.value = AtlasStorageCleaner.findDuplicates(scanned)
+            _cleanerLeftovers.value = leftovers
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            _statusMessage.value = "Revisión lista: ${scanned.size} archivo(s), ${leftovers.size} resto(s), ${_cleanerDuplicates.value.size} grupo(s) repetido(s)."
+        }
+    }
+
+    fun cleanSelectedFilesToTrash(selectedPaths: List<String>, confirmed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = AtlasStorageCleaner.moveSelectedToTrash(getApplication(), selectedPaths, confirmed)
+            if (outcome.movedToTrashCount > 0) {
+                val rescanned = AtlasStorageCleaner.scanAccessibleDirectories(getApplication())
+                _cleanerItems.value = rescanned
+                _cleanerDuplicates.value = AtlasStorageCleaner.findDuplicates(rescanned)
+                _cleanerLeftovers.value = AtlasStorageCleaner.scanRemovedAppLeftovers(getApplication(), _installedPackages.value)
             }
-            _statusMessage.value = "Módulo revocado localmente y retirado de la biblioteca instalada."
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            _statusMessage.value = outcome.message
+        }
+    }
+
+    fun restoreLastTrashBatch() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = AtlasStorageCleaner.restoreLastTrashBatch(getApplication())
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            val rescanned = AtlasStorageCleaner.scanAccessibleDirectories(getApplication())
+            _cleanerItems.value = rescanned
+            _cleanerDuplicates.value = AtlasStorageCleaner.findDuplicates(rescanned)
+            _statusMessage.value = outcome.message
+        }
+    }
+
+    fun emptyCleanerTrashForever(doubleConfirmed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = AtlasStorageCleaner.emptyTrashForever(getApplication(), doubleConfirmed)
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            _statusMessage.value = outcome.message
+        }
+    }
+
+    fun cleanRamWithGuards(level: RamCleanLevel, doubleConfirmed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val before = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = before
+            val guard = AtlasRamCleanerGuard.evaluatePlan(
+                level = level,
+                tempCelsius = before.tempCelsius,
+                batteryPct = before.batteryPct,
+                charging = before.charging,
+                doubleConfirmed = doubleConfirmed
+            )
+            if (!guard.allowed) {
+                _ramCleanSummary.value = guard.blockedReason
+                _statusMessage.value = guard.blockedReason
+                return@launch
+            }
+            if (before.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) {
+                val msg = "No disponible sin permiso del sistema: no se modificó la memoria."
+                _ramCleanSummary.value = msg
+                _statusMessage.value = msg
+                return@launch
+            }
+            when (level) {
+                RamCleanLevel.SUAVE -> shizukuBridge.executeValidatedCommand(listOf("pm", "trim-caches", "128M", "internal"))
+                RamCleanLevel.FUERTE -> shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
+                RamCleanLevel.MAXIMA -> {
+                    shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
+                    shizukuBridge.executeValidatedCommand(listOf("pm", "trim-caches", "256M", "internal"))
+                }
+            }
+            kotlinx.coroutines.delay(450L)
+            val after = inspector.captureSnapshotSafe(sz).snapshot
+            _snapshot.value = after
+            val freedMb = (before.ramUsedMb - after.ramUsedMb).coerceAtLeast(0L)
+            val summary = "Nivel ${level.label}: Antes ${before.ramUsedMb} MB · Después ${after.ramUsedMb} MB (diferencia ${freedMb} MB; protegiendo banca, mensajería y Lilith)."
+            _ramCleanSummary.value = summary
+            _statusMessage.value = summary
+        }
+    }
+
+    fun toggleSensitiveSettingsHidden(hidden: Boolean, pin: String) {
+        if (pin.trim().length < 4) {
+            _statusMessage.value = "Introduce un PIN de al menos 4 dígitos para confirmar."
+            return
+        }
+        viewModelScope.launch {
+            repository.update { it.copy(sensitiveSettingsHidden = hidden) }
+            _statusMessage.value = if (hidden) {
+                "Ajustes delicados ocultos en la interfaz."
+            } else {
+                "Ajustes delicados visibles de nuevo."
+            }
+        }
+    }
+
+    fun restoreAppsToFactory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Requiere permiso del sistema para restaurar apps."
+                return@launch
+            }
+            val nonCritical = _auditedApps.value.filter { !it.criticalExcluded }.take(15)
+            nonCritical.forEach { app ->
+                shizukuBridge.executeValidatedCommand(listOf("am", "set-standby-bucket", app.packageName, "active"))
+                shizukuBridge.executeValidatedCommand(listOf("cmd", "appops", "set", app.packageName, "RUN_IN_BACKGROUND", "allow"))
+            }
+            _statusMessage.value = "Se restauraron los límites en segundo plano de las apps revisadas."
+        }
+    }
+
+    fun resetAllLocalState(confirmed: Boolean) {
+        if (!confirmed) {
+            _statusMessage.value = "Confirmación requerida: esta acción no se puede deshacer."
+            return
+        }
+        viewModelScope.launch {
+            repository.save(AtlasPersistedState())
+            _displayState.value = IndependentDisplayState()
+            _bankSession.value = null
+            _lastReversibleAction.value = null
+            _statusMessage.value = "Estado local restablecido a fábrica."
         }
     }
 

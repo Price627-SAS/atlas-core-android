@@ -217,6 +217,14 @@ enum class JournalStatus {
 }
 
 @Serializable
+enum class StorageProbeStatus {
+    NOT_APPLICABLE,
+    APPLIED_NO_PROBE,
+    VERIFIED_WITH_PROBE,
+    PROBE_FAILED
+}
+
+@Serializable
 enum class FeatureCategory(val label: String) {
     OPTIMIZACION("Optimización"),
     JUEGOS("Juegos"),
@@ -280,13 +288,6 @@ data class BlacklistEntry(
 )
 
 @Serializable
-enum class JournalActor(val label: String) {
-    USER("Usuario"),
-    SYSTEM("Sistema"),
-    UNKNOWN("Origen desconocido")
-}
-
-@Serializable
 data class JournalStepTrace(
     val phase: String,
     val status: String,
@@ -311,7 +312,8 @@ data class JournalEntry(
     val command: String,
     val risk: RiskLevel,
     val status: JournalStatus,
-    val actor: JournalActor = JournalActor.UNKNOWN,
+    val probeStatus: StorageProbeStatus = StorageProbeStatus.NOT_APPLICABLE,
+    val exitCode: Int? = null,
     val reversible: Boolean,
     val rolledBack: Boolean = false,
     val keyPath: String? = null,
@@ -442,9 +444,6 @@ data class ApexEngineConfig(
     val overlayEnabled: Boolean = false,
     val overlayAnchorX: Int = 24,
     val overlayAnchorY: Int = 180,
-    val overlaySizePercent: Int = 100,
-    val overlayOpacityPercent: Int = 92,
-    val overlayColorHex: String = "#3DD6A4",
     val crosshair: CrosshairConfig = CrosshairConfig(),
     val firewallPackages: Set<String> = emptySet(),
     val hibernationPackages: Set<String> = emptySet(),
@@ -452,17 +451,10 @@ data class ApexEngineConfig(
     val oledPixelShiftEnabled: Boolean = true,
     val wifiLowLatencyEnabled: Boolean = true,
     val dndPolicyInGameEnabled: Boolean = true,
-    val preferNativeGameOverlay: Boolean = true
-)
-
-@Serializable
-data class ThermalGuardConfig(
-    val systemThermalGuardEnabled: Boolean = true,
-    val systemWarnStatus: Int = 3,
-    val systemRollbackStatus: Int = 4,
-    val batteryGuardEnabled: Boolean = true,
-    val batteryCriticalCelsius: Float = 42f,
-    val coolingResumeCelsius: Float = 38f
+    val preferNativeGameOverlay: Boolean = true,
+    val overlayOpacity: Float = 0.92f,
+    val overlayScale: Float = 1.0f,
+    val overlayCollapsed: Boolean = true
 )
 
 @Serializable
@@ -538,26 +530,11 @@ data class SnapshotSample(
 )
 
 @Serializable
-data class DeviceBenchmarkRecord(
-    val id: String,
-    val timestampEpochMs: Long,
-    val cpuDurationMs: Long,
-    val cpuScoreOpsPerSec: Long,
-    val ioWriteReadMs: Long,
-    val networkTcpLatencyMs: Long?,
-    val before: DeviceSnapshot,
-    val after: DeviceSnapshot,
-    val gpuStatus: String = "No disponible: Android no expone una prueba GPU comparable sin workload gráfico."
-)
-
-@Serializable
 data class AiNeuralWeights(
     val wThermal: Float = -0.35f,
     val wBattery: Float = 0.28f,
     val wRamPressure: Float = -0.22f,
     val wStoragePressure: Float = -0.15f,
-    val wCpuPerformance: Float = 0.08f,
-    val wNetworkLatency: Float = -0.08f,
     val wSuccessFeedback: Float = 0.40f,
     val wRollbackPenalty: Float = -0.45f,
     val bias: Float = 0.10f,
@@ -590,10 +567,9 @@ data class AiRuntimeSpec(
 data class OnlineAiConfig(
     val provider: String = "Gemini",
     val modelName: String = "gemini-2.5-flash",
-    val endpointHint: String = "https://generativelanguage.googleapis.com/v1beta/models",
+    val endpointHint: String = "https://generativelanguage.googleapis.com",
     val keyConfiguredInKeystore: Boolean = false,
-    val confirmBeforeEverySend: Boolean = true,
-    val apiKeyEnvelope: EncryptedEnvelope? = null
+    val confirmBeforeEverySend: Boolean = true
 )
 
 @Serializable
@@ -613,7 +589,6 @@ data class DeviceSnapshot(
     val charging: Boolean = false,
     val tempCelsius: Float = 0f,
     val thermalStatusLabel: String = "Desconocido",
-    val systemThermalStatus: Int? = null,
     val ramUsedMb: Long = 0,
     val ramTotalMb: Long = 0,
     val storageUsedGb: Long = 0,
@@ -683,7 +658,6 @@ data class AtlasPersistedState(
     val communitySources: List<String> = listOf("https://atlas-core.price627-sas.dev/catalog.json"),
     val revokedModuleIds: Set<String> = emptySet(),
     val snapshotHistory: List<SnapshotSample> = emptyList(),
-    val deviceBenchmarkHistory: List<DeviceBenchmarkRecord> = emptyList(),
     val aiWeights: AiNeuralWeights = AiNeuralWeights(),
     val aiAutonomy: AiAutonomyLevel = AiAutonomyLevel.SOLO_AVISAR,
     val aiChatHistory: List<AiChatMessage> = emptyList(),
@@ -699,6 +673,7 @@ data class AtlasPersistedState(
     val apexConfig: ApexEngineConfig = ApexEngineConfig(),
     val v4Palette: V4ThemePalette = V4ThemePalette.APEX_CYBER,
     val useV4ExpressiveTheme: Boolean = true,
+    val activeCustomThemeId: String? = null,
     val oledBlackEnabled: Boolean = false,
     val adaptiveAccentEnabled: Boolean = true,
     val aiAutonomyMode: AgentAutonomyMode = AgentAutonomyMode.PILOTO_INTELIGENTE,
@@ -706,11 +681,10 @@ data class AtlasPersistedState(
     val aiModelName: String = "gemini-2.5-flash",
     val localLlmModelPath: String? = null,
     val installedStoreModuleIds: Set<String> = emptySet(),
-    val trustedModulePublisherKeys: Set<String> = emptySet(),
-    val downloadedStoreModules: List<StoreModuleSpec> = emptyList(),
     val sessionBenchmarks: List<SessionBenchmark> = emptyList(),
     val contextualRules: List<ContextualRule> = AtlasDefaults.defaultContextualRules,
-    val thermalGuardConfig: ThermalGuardConfig = ThermalGuardConfig()
+    val heavyTasksPausedByThermal: Boolean = false,
+    val sensitiveSettingsHidden: Boolean = false
 )
 
 data class HealthDeduction(
@@ -1110,7 +1084,7 @@ object AtlasDefaults {
     )
 
     val parityMatrixV402 = listOf(
-        ParityRow("v4.0.4 CI Firma Verificada", "Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4004/4.0.4) con aapt2/aapt, publica .apk + .sha256", "Build / CI", "N/A (solo APK)", "Real (Actions v4.0.4)", "Secretos cargados"),
+        ParityRow("v4.1.0 CI Firma Verificada", "Workflow fail-closed: exige 4 secretos RELEASE_* (mapeados a ATLAS_RELEASE_*), rechaza unsigned, verifica firma con apksigner y badging (4100/4.1.0) con aapt2/aapt, publica .apk + .sha256", "Build / CI", "N/A (solo APK)", "Real (Actions v4.1.0)", "Secretos cargados"),
         ParityRow("v4.0.2 Auditoría Pública", "Tabla de paridad colapsable (oculta por defecto, preferencia persistida) y exportable desde Diagnóstico sin datos sensibles", "Sistema / Diagnóstico", "Real (acordeón + export)", "Real (Compose + SharedPrefs)", "Pendiente validar"),
         ParityRow("v4.0.2 Auditoría Pública", "HUD flotante con respeto de safe-area / status_bar_height, posición inicial bajo el header y límites de arrastre seguros", "Herramientas / HUD", "Real (clamp header + z-index)", "Real (AtlasOverlayService)", "Pendiente validar"),
         ParityRow("v4.0.2 Auditoría Pública", "Firma release estable sin fallback debug.keystore (env vars CI ATLAS_RELEASE_*), .gitignore endurecido y guía docs/SIGNING_AND_RELEASE.md", "Build / CI", "N/A (solo APK)", "Real (Gradle + Actions)", "Secretos cargados"),

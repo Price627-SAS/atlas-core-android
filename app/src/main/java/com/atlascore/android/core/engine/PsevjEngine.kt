@@ -4,12 +4,11 @@ import com.atlascore.android.core.model.AllowlistRule
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.BlacklistEntry
 import com.atlascore.android.core.model.JournalEntry
-import com.atlascore.android.core.model.JournalActor
 import com.atlascore.android.core.model.JournalStatus
 import com.atlascore.android.core.model.JournalStepTrace
 import com.atlascore.android.core.model.PrivilegeMode
 import com.atlascore.android.core.model.RiskLevel
-import com.atlascore.android.core.model.ThermalGuardConfig
+import com.atlascore.android.core.model.StorageProbeStatus
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.security.ThermalGuard
@@ -18,7 +17,9 @@ import java.util.UUID
 
 data class StepOutcome(
     val ok: Boolean,
-    val detail: String = ""
+    val detail: String = "",
+    val probeStatus: StorageProbeStatus = StorageProbeStatus.NOT_APPLICABLE,
+    val exitCode: Int? = null
 )
 
 data class PsevjRequest(
@@ -26,7 +27,6 @@ data class PsevjRequest(
     val moduleId: String,
     val command: String,
     val risk: RiskLevel,
-    val actor: JournalActor = JournalActor.SYSTEM,
     val keyPath: String? = null,
     val beforeValue: String? = null,
     val afterValue: String? = null,
@@ -89,9 +89,7 @@ class PsevjEngine(
         previousEntry: JournalEntry?,
         execute: () -> StepOutcome,
         verify: () -> StepOutcome,
-        rollback: () -> Unit,
-        thermalConfig: ThermalGuardConfig = ThermalGuardConfig(),
-        systemThermalStatus: Int? = null
+        rollback: () -> Unit
     ): PsevjResult {
         val id = "tx_${UUID.randomUUID().toString().take(8)}"
         val seq = (previousEntry?.seq ?: 0L) + 1L
@@ -102,7 +100,9 @@ class PsevjEngine(
             status: JournalStatus,
             reversible: Boolean,
             rolledBack: Boolean,
-            diagSummary: String = ""
+            diagSummary: String = "",
+            probeStatus: StorageProbeStatus = StorageProbeStatus.NOT_APPLICABLE,
+            exitCode: Int? = null
         ): JournalEntry {
             val ts = nowProvider()
             val hash = Sha256ChainVerifier.computeEntryHash(
@@ -122,7 +122,8 @@ class PsevjEngine(
                 command = request.command,
                 risk = request.risk,
                 status = status,
-                actor = request.actor,
+                probeStatus = probeStatus,
+                exitCode = exitCode,
                 reversible = reversible,
                 rolledBack = rolledBack,
                 keyPath = request.keyPath,
@@ -144,20 +145,9 @@ class PsevjEngine(
         }
 
         val thermalDecision = if (request.requiresFstrimGuards) {
-            ThermalGuard.checkFstrimAllowed(
-                tempCelsius,
-                batteryPct,
-                charging,
-                config = thermalConfig,
-                systemThermalStatus = systemThermalStatus
-            )
+            ThermalGuard.checkFstrimAllowed(tempCelsius, batteryPct, charging)
         } else {
-            ThermalGuard.checkWriteAllowed(
-                tempCelsius,
-                request.riskOverrideConfirmed,
-                systemThermalStatus,
-                thermalConfig
-            )
+            ThermalGuard.checkWriteAllowed(tempCelsius, request.riskOverrideConfirmed)
         }
         if (!thermalDecision.allowed) {
             steps += JournalStepTrace("Pre-check", "blocked", thermalDecision.reason, nowProvider())
@@ -218,25 +208,57 @@ class PsevjEngine(
                 ok = false,
                 status = JournalStatus.FAILED_VERIFICATION,
                 message = "FAILED_VERIFICATION: $verifyDetail",
-                entry = buildEntry(JournalStatus.FAILED_VERIFICATION, false, true, verifyDetail)
+                entry = buildEntry(
+                    status = JournalStatus.FAILED_VERIFICATION,
+                    reversible = false,
+                    rolledBack = true,
+                    diagSummary = verifyDetail,
+                    probeStatus = StorageProbeStatus.PROBE_FAILED,
+                    exitCode = execOutcome.exitCode
+                )
             )
         }
+        val isNoProbe = verifyOutcome.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE
         steps += JournalStepTrace(
             "Verify",
-            "ok",
-            verifyOutcome.detail.ifBlank { "Estado posterior verificado." },
+            if (isNoProbe) "blocked" else "ok",
+            if (isNoProbe) {
+                verifyOutcome.detail.ifBlank { "Aplicado, sin comprobación posterior; no verificado." }
+            } else {
+                verifyOutcome.detail.ifBlank { "Estado posterior verificado." }
+            },
             nowProvider()
         )
 
         // 5. Journal
         val finalStatus = if (request.riskOverrideConfirmed) JournalStatus.RISK_OVERRIDE else JournalStatus.OK
         val okDetail = verifyOutcome.detail.ifBlank { execOutcome.detail }
-        steps += JournalStepTrace("Journal", "ok", "Listo para sellado cifrado AES-256-GCM.", nowProvider())
+        steps += JournalStepTrace(
+            "Journal",
+            "ok",
+            if (isNoProbe) {
+                "Guardado como Aplicado sin sonda (no verificado)."
+            } else {
+                "Listo para sellado cifrado AES-256-GCM."
+            },
+            nowProvider()
+        )
         return PsevjResult(
             ok = true,
             status = finalStatus,
-            message = "Aplicado y verificado. ${if (okDetail.isNotBlank()) "($okDetail)" else ""}".trim(),
-            entry = buildEntry(finalStatus, request.reversible, false, okDetail)
+            message = if (isNoProbe) {
+                "Aplicado, sin comprobación posterior; no verificado."
+            } else {
+                "Aplicado y verificado. ${if (okDetail.isNotBlank()) "($okDetail)" else ""}".trim()
+            },
+            entry = buildEntry(
+                status = finalStatus,
+                reversible = request.reversible,
+                rolledBack = false,
+                diagSummary = okDetail,
+                probeStatus = verifyOutcome.probeStatus,
+                exitCode = execOutcome.exitCode
+            )
         )
     }
 }

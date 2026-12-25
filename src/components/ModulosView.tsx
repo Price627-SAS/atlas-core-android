@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Lock, Plus, RotateCcw, ShieldCheck, Trash2, Unlock, Download } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { FACTORY_ALLOWLIST, FACTORY_BLACKLIST, STORE_MODULES } from '../core/defaults';
+import { FACTORY_ALLOWLIST, FACTORY_BLACKLIST } from '../core/defaults';
 import { hasInjectionChars } from '../core/allowlist';
 import { hmacSha256Hex } from '../core/crypto';
 import { AllowlistRule, BlacklistEntry, RiskLevel } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import { SignedCatalogPanel } from './SignedCatalogPanel';
+import { humanizeForBeginners } from '../core/antiJargon';
 
 export function ModulosView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
+  const isBeginner = state.uxMode === 'principiante';
   const [tab, setTab] = useState<'declarativos' | 'whitelist' | 'blacklist' | 'fuentes'>('declarativos');
   const [catalogFilter, setCatalogFilter] = useState<'all' | 'installed' | 'updates' | 'revoked'>('all');
 
@@ -78,7 +81,7 @@ export function ModulosView() {
     a.download = `atlas-core-lists-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast('Listas exportadas con firma HMAC-SHA256.', 'ok');
+    pushToast(isBeginner ? 'Listas guardadas con sello de seguridad.' : 'Listas exportadas con firma HMAC-SHA256.', 'ok');
   };
 
   const handleAddBlacklist = (e: React.FormEvent) => {
@@ -111,7 +114,9 @@ export function ModulosView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Módulos y seguridad</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            10 contratos declarativos AtlasModuleSpec (sin duplicados), Lista Blanca/Negra editables y fuentes HTTPS.
+            {isBeginner
+              ? 'Complementos comprobados antes de instalarse, listas editables y fuentes seguras.'
+              : '10 contratos declarativos AtlasModuleSpec (sin duplicados), Lista Blanca/Negra editables y fuentes HTTPS.'}
           </p>
         </div>
 
@@ -138,51 +143,7 @@ export function ModulosView() {
 
       {tab === 'declarativos' && (
         <div className="space-y-5">
-          <div className="ac-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base font-semibold">Tienda curada v4.0 (SHA-256 real)</h2>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Sincronizado con docs/modules.json · 6 packs reversibles verificados por firma canónica.
-                </p>
-              </div>
-              <span className="font-mono-tabular text-[11px] text-[var(--ac-accent)]">{STORE_MODULES.length} packs</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {STORE_MODULES.map((pack) => {
-                const active = (state.installedStoreModuleIds ?? []).includes(pack.id);
-                return (
-                  <div key={pack.id} className="p-4 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] flex flex-col justify-between gap-3">
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-semibold leading-snug">{pack.title}</h3>
-                      </div>
-                      <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)] mt-0.5">
-                        {pack.category} · sha256:{pack.sha256.slice(0, 10)}…
-                      </p>
-                      <p className="text-xs text-[var(--ac-ink-muted)] mt-2 leading-relaxed">{pack.description}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setState((prev) => {
-                          const cur = prev.installedStoreModuleIds ?? [];
-                          const next = active ? cur.filter((x) => x !== pack.id) : [...cur, pack.id];
-                          return { ...prev, installedStoreModuleIds: next };
-                        });
-                        pushToast(active ? `Pack «${pack.title}» desactivado.` : `Pack «${pack.title}» verificado (SHA-256) y activado.`, 'ok');
-                      }}
-                      className={`px-3 py-2 text-xs font-medium rounded-[var(--ac-radius-sm)] min-h-[36px] ac-focus ${
-                        active ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] border border-[var(--ac-ok)]/30' : 'ac-btn-primary'
-                      }`}
-                    >
-                      {active ? 'Activo' : 'Activar pack'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <SignedCatalogPanel />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
@@ -205,7 +166,11 @@ export function ModulosView() {
               ))}
             </div>
             <p className="text-xs text-[var(--ac-ink-muted)]">
-              Audio / LMKd marcados como <span className="font-semibold text-[var(--ac-warn)]">Experimental / Solo lectura</span> hasta validar efecto real por OEM.
+              {isBeginner ? (
+                <>Algunos ajustes de sonido y memoria están marcados como <span className="font-semibold text-[var(--ac-warn)]">En prueba / Solo lectura</span>.</>
+              ) : (
+                <>Audio / LMKd marcados como <span className="font-semibold text-[var(--ac-warn)]">Experimental / Solo lectura</span> hasta validar efecto real por OEM.</>
+              )}
             </p>
           </div>
 
@@ -251,11 +216,15 @@ export function ModulosView() {
                   </div>
 
                   <div className="pt-3 border-t border-[var(--ac-border)] text-[11px] text-[var(--ac-ink-muted)] flex flex-wrap gap-x-3 gap-y-1">
-                    <span>{m.requiresUid2000 ? 'Requiere UID 2000' : 'Sin UID 2000'}</span>
+                    <span>
+                      {isBeginner
+                        ? m.requiresUid2000 ? 'Necesita permiso especial' : 'No necesita permiso extra'
+                        : m.requiresUid2000 ? 'Requiere UID 2000' : 'Sin UID 2000'}
+                    </span>
                     <span>·</span>
-                    <span>{m.readOnlyFallback ? 'Fallback solo lectura' : 'Sin fallback'}</span>
+                    <span>{m.readOnlyFallback ? (isBeginner ? 'Seguro en solo lectura' : 'Fallback solo lectura') : 'Sin respaldo automático'}</span>
                     <span>·</span>
-                    <span>Térmica: {m.thermalLevel}</span>
+                    <span>Temperatura: {m.thermalLevel}</span>
                   </div>
                 </div>
               ))}
@@ -268,7 +237,9 @@ export function ModulosView() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--ac-ink-muted)]">
-              Prefijos y subcomandos exactos permitidos por AllowlistExecutor. Sin metacaracteres de inyección.
+              {isBeginner
+                ? 'Acciones exactas permitidas por Atlas Core. Se bloquea cualquier texto peligroso.'
+                : 'Prefijos y subcomandos exactos permitidos por AllowlistExecutor. Sin metacaracteres de inyección.'}
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -277,7 +248,7 @@ export function ModulosView() {
                 className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus"
               >
                 <Download className="w-3.5 h-3.5" />
-                Exportar HMAC
+                {isBeginner ? 'Exportar listas' : 'Exportar HMAC'}
               </button>
               <button
                 type="button"
@@ -410,7 +381,9 @@ export function ModulosView() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--ac-ink-muted)]">
-              Paquetes y acciones protegidas por defecto (incluyendo Shizuku y SystemUI). Desbloquear exige doble confirmación.
+              {isBeginner
+                ? 'Apps y acciones protegidas por defecto. Para desbloquear alguna necesitas confirmar dos veces.'
+                : 'Paquetes y acciones protegidas por defecto (incluyendo Shizuku y SystemUI). Desbloquear exige doble confirmación.'}
             </p>
             <button
               type="button"
@@ -514,10 +487,14 @@ export function ModulosView() {
           <div className="ac-surface p-5 space-y-3">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[var(--ac-ok)]" />
-              <h2 className="font-display text-lg font-semibold">Fuentes HTTPS verificadas por SHA-256</h2>
+              <h2 className="font-display text-lg font-semibold">
+                {isBeginner ? 'Fuentes seguras comprobadas' : 'Fuentes HTTPS verificadas por SHA-256'}
+              </h2>
             </div>
             <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-              Igual que en el APK nativo, solo se admiten fuentes HTTPS explícitas con verificación de firma y SHA-256 antes de activar cualquier extensión.
+              {isBeginner
+                ? 'Solo se aceptan fuentes seguras que se comprueban automáticamente antes de activarse.'
+                : 'Igual que en el APK nativo, solo se admiten fuentes HTTPS explícitas con verificación de firma y SHA-256 antes de activar cualquier extensión.'}
             </p>
             <ul className="divide-y divide-[var(--ac-border)] text-xs font-mono-tabular">
               {state.communitySources.map((src) => (
@@ -572,7 +549,11 @@ export function ModulosView() {
       <ConfirmModal
         open={Boolean(unlockTarget)}
         title="Desbloquear elemento de Lista Negra (Riesgo)"
-        description={`Vas a desbloquear «${unlockTarget?.target ?? ''}». Esta acción quedará registrada en el diario cifrado AES-256-GCM.`}
+        description={
+          isBeginner
+            ? `Vas a desbloquear «${unlockTarget?.target ?? ''}». Este cambio quedará anotado en tu diario seguro.`
+            : `Vas a desbloquear «${unlockTarget?.target ?? ''}». Esta acción quedará registrada en el diario cifrado AES-256-GCM.`
+        }
         warning={unlockTarget?.irreversibleNote ?? unlockTarget?.reason}
         requireSecondCheck
         danger

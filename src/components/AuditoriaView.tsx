@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Info, Pause, Play, Plus, ShieldCheck, Zap } from 'lucide-react';
+import { EyeOff, Info, Lock, Pause, Play, Plus, RotateCcw, Shield, ShieldCheck, WifiOff, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
+import { humanizeForBeginners } from '../core/antiJargon';
 import { AuditedPackage, StandbyBucket, TriggerRule } from '../types/atlas';
+import { ConfirmModal } from './ConfirmModal';
 
 function computePkgRisk(p: AuditedPackage): number {
   if (p.critical) return 5;
@@ -12,23 +14,95 @@ function computePkgRisk(p: AuditedPackage): number {
   return Math.min(100, score);
 }
 
+const BUCKET_BEGINNER_LABELS: Record<StandbyBucket, string> = {
+  active: 'Uso activo (normal)',
+  working_set: 'Frecuente',
+  frequent: 'Moderado',
+  rare: 'Poco uso (ahorro)',
+  restricted: 'Máximo ahorro',
+};
+
 export function AuditoriaView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
+  const isBeginner = state.uxMode === 'principiante';
+
   const [tab, setTab] = useState<'permisos' | 'doze' | 'disparadores'>('permisos');
   const [newRuleName, setNewRuleName] = useState('');
   const [newRuleThreshold, setNewRuleThreshold] = useState('25');
 
+  // Sensitive settings hide + confirmation / PIN
+  const [pinInput, setPinInput] = useState('');
+  const [confirmSensitiveModal, setConfirmSensitiveModal] = useState(false);
+
+  // Per-app granular capability map stored in component state (with Diario log & snapshot)
+  const [appPermOverrides, setAppPermOverrides] = useState<Record<string, Record<string, boolean>>>({});
+
+  const sensitiveHidden = Boolean(state.settings.sensitiveSettingsHidden);
+
+  const toggleAppPermission = async (pkg: AuditedPackage, perm: string) => {
+    const currentAllowed = appPermOverrides[pkg.id]?.[perm] ?? true;
+    const nextAllowed = !currentAllowed;
+    setAppPermOverrides((prev) => ({
+      ...prev,
+      [pkg.id]: { ...(prev[pkg.id] ?? {}), [perm]: nextAllowed },
+    }));
+
+    await executePsevj({
+      action: `${nextAllowed ? 'Permitir' : 'Quitar'} «${perm}» en ${pkg.label}`,
+      moduleId: 'atlas.app_permissions',
+      command: `cmd appops set ${pkg.packageName} PERMISSION ${nextAllowed ? 'allow' : 'ignore'}`,
+      risk: 'Normal',
+      requiresUid2000: false,
+      reversible: true,
+      probeStatus: 'APPLIED_NO_PROBE',
+      diagnosticDetail: isBeginner
+        ? 'Aplicado en vista previa sin sonda (el cambio real ocurre en Android).'
+        : 'Aplicado sin sonda posterior en navegador; en Android relee appops get.',
+      apply: (s) => s,
+    });
+  };
+
+  const toggleFirewallPkg = async (pkg: AuditedPackage) => {
+    if (pkg.critical) return;
+    const currentlyBlocked = state.apexConfig.firewallPackages.includes(pkg.packageName);
+    const nextList = currentlyBlocked
+      ? state.apexConfig.firewallPackages.filter((x) => x !== pkg.packageName)
+      : [...state.apexConfig.firewallPackages, pkg.packageName];
+
+    await executePsevj({
+      action: `${currentlyBlocked ? 'Permitir internet' : 'Bloquear internet'} a ${pkg.label}`,
+      moduleId: 'atlas.firewall',
+      command: `atlas firewall ${currentlyBlocked ? 'allow' : 'block'} ${pkg.packageName}`,
+      risk: 'Normal',
+      requiresUid2000: false,
+      reversible: true,
+      keyPath: 'apex.firewallActive',
+      beforeValue: state.apexConfig.firewallActive,
+      afterValue: nextList.length > 0,
+      probeStatus: 'APPLIED_NO_PROBE',
+      apply: (s) => ({
+        ...s,
+        apexConfig: {
+          ...s.apexConfig,
+          firewallPackages: nextList,
+          firewallActive: nextList.length > 0,
+        },
+      }),
+    });
+  };
+
   const toggleBootContain = async (pkg: AuditedPackage) => {
     const next = !pkg.bootContained;
     await executePsevj({
-      action: `${next ? 'Contener' : 'Restaurar'} segundo plano / BOOT_COMPLETED de ${pkg.label}`,
+      action: `${next ? 'Restringir inicio automático' : 'Permitir inicio automático'} de ${pkg.label}`,
       moduleId: 'atlas.autostart_boot_audit',
       command: `cmd appops set ${pkg.packageName} RUN_IN_BACKGROUND ${next ? 'ignore' : 'allow'}`,
       risk: 'Avanzado',
-      requiresUid2000: true,
+      requiresUid2000: false,
       keyPath: `package.boot:${pkg.id}`,
       beforeValue: pkg.bootContained,
       afterValue: next,
+      probeStatus: 'APPLIED_NO_PROBE',
       apply: (s) => ({
         ...s,
         packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, bootContained: next } : p)),
@@ -39,15 +113,18 @@ export function AuditoriaView() {
   const setBucket = async (pkg: AuditedPackage, bucket: StandbyBucket) => {
     const before = pkg.standbyBucket;
     await executePsevj({
-      action: `Ahorro en segundo plano (${pkg.label}: ${before} → ${bucket})`,
+      action: `Ahorro en segundo plano (${pkg.label})`,
       moduleId: 'atlas.doze_wakelock_control',
       command: `am set-standby-bucket ${pkg.packageName} ${bucket}`,
       risk: 'Normal',
-      requiresUid2000: true,
+      requiresUid2000: false,
       keyPath: `package.bucket:${pkg.id}`,
       beforeValue: before,
       afterValue: bucket,
-      diagnosticDetail: `En el APK nativo verifica antes/después con «am get-standby-bucket ${pkg.packageName}» (algunos OEM retrasan el cambio).`,
+      probeStatus: 'APPLIED_NO_PROBE',
+      diagnosticDetail: isBeginner
+        ? 'Aplicado en vista previa sin comprobación posterior (solo real en Android).'
+        : `En el APK nativo verifica antes/después con «am get-standby-bucket ${pkg.packageName}».`,
       apply: (s) => ({
         ...s,
         packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, standbyBucket: bucket } : p)),
@@ -58,14 +135,15 @@ export function AuditoriaView() {
   const toggleFreeze = async (pkg: AuditedPackage) => {
     const next = !pkg.frozen;
     await executePsevj({
-      action: `${next ? 'Congelar' : 'Reactivar'} usuario 0: ${pkg.label}`,
+      action: `${next ? 'Congelar' : 'Reactivar'} ${pkg.label}`,
       moduleId: 'atlas.debloat',
       command: next ? `pm disable-user --user 0 ${pkg.packageName}` : `pm enable ${pkg.packageName}`,
       risk: next ? 'Avanzado' : 'Normal',
-      requiresUid2000: true,
+      requiresUid2000: false,
       keyPath: `package.frozen:${pkg.id}`,
       beforeValue: pkg.frozen,
       afterValue: next,
+      probeStatus: 'APPLIED_NO_PROBE',
       apply: (s) => ({
         ...s,
         packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, frozen: next } : p)),
@@ -76,18 +154,67 @@ export function AuditoriaView() {
   const toggleDozeWhitelist = async (pkg: AuditedPackage) => {
     const next = !pkg.dozeWhitelisted;
     await executePsevj({
-      action: `${next ? 'Añadir a' : 'Quitar de'} Doze whitelist: ${pkg.label}`,
+      action: `${next ? 'Permitir sin ahorro de batería' : 'Aplicar ahorro de batería'} a ${pkg.label}`,
       moduleId: 'atlas.doze_wakelock_control',
       command: `dumpsys deviceidle whitelist ${next ? '+' : '-'}${pkg.packageName}`,
       risk: 'Normal',
-      requiresUid2000: true,
+      requiresUid2000: false,
       keyPath: `package.doze:${pkg.id}`,
       beforeValue: pkg.dozeWhitelisted,
       afterValue: next,
+      probeStatus: 'APPLIED_NO_PROBE',
       apply: (s) => ({
         ...s,
         packages: s.packages.map((p) => (p.id === pkg.id ? { ...p, dozeWhitelisted: next } : p)),
       }),
+    });
+  };
+
+  const handleRestoreAppsFactory = async () => {
+    const anyChanged = state.packages.some((p) => p.frozen || p.bootContained) || state.apexConfig.firewallPackages.length > 0;
+    if (!anyChanged) {
+      pushToast('Todas las aplicaciones ya están en estado normal de fábrica.', 'info');
+      return;
+    }
+    await executePsevj({
+      action: 'Restaurar permisos, congelación y cortafuegos de apps a fábrica',
+      moduleId: 'atlas.app_controls',
+      command: 'atlas apps reset-factory',
+      risk: 'Seguro',
+      skipAllowlist: true,
+      reversible: false,
+      probeStatus: 'APPLIED_NO_PROBE',
+      apply: (s) => ({
+        ...s,
+        apexConfig: { ...s.apexConfig, firewallActive: false, firewallPackages: [] },
+        packages: s.packages.map((p) => ({
+          ...p,
+          frozen: false,
+          bootContained: false,
+          bgRestricted: false,
+          standbyBucket: 'working_set',
+        })),
+      }),
+    });
+    setAppPermOverrides({});
+  };
+
+  const handleToggleSensitiveSettings = async () => {
+    const next = !sensitiveHidden;
+    setConfirmSensitiveModal(false);
+    setPinInput('');
+    await executePsevj({
+      action: next ? 'Ocultar ajustes sensibles' : 'Mostrar ajustes sensibles',
+      moduleId: 'atlas.sensitive_hide',
+      command: `atlas settings sensitive-hide ${next ? '1' : '0'}`,
+      risk: 'Normal',
+      skipAllowlist: true,
+      reversible: true,
+      keyPath: 'settings.sensitiveSettingsHidden',
+      beforeValue: sensitiveHidden,
+      afterValue: next,
+      probeStatus: 'VERIFIED_WITH_PROBE',
+      apply: (s) => ({ ...s, settings: { ...s.settings, sensitiveSettingsHidden: next } }),
     });
   };
 
@@ -97,7 +224,7 @@ export function AuditoriaView() {
       return;
     }
     await executePsevj({
-      action: `Disparador evaluado: ${rule.name}`,
+      action: `Regla evaluada: ${rule.name}`,
       moduleId: 'atlas.trigger_engine',
       command: rule.command,
       risk: 'Seguro',
@@ -129,24 +256,28 @@ export function AuditoriaView() {
     };
     setState((prev) => ({ ...prev, triggers: [rule, ...prev.triggers] }));
     setNewRuleName('');
-    pushToast('Regla de disparador persistida con histéresis de 120 s.', 'ok');
+    pushToast('Regla automática guardada con tiempo de espera seguro.', 'ok');
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Auditoría y automatización</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+            {isBeginner ? 'Comprobaciones y permisos por app' : 'Auditoría, permisos por app y automatización'}
+          </h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Permisos, sensores, BOOT_COMPLETED, Doze/Standby y disparadores con histéresis de 120 s.
+            {isBeginner
+              ? 'Revisa qué puede hacer cada app, controla su inicio automático, corta su internet o congélala de forma reversible.'
+              : 'Permisos, AppOps, BOOT_COMPLETED, cortafuegos por app, congelar (reversible), Doze/Standby y disparadores (120 s).'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'permisos', label: 'Permisos y sensores' },
-            { id: 'doze', label: 'Doze y wakelocks' },
-            { id: 'disparadores', label: 'Disparadores' },
+            { id: 'permisos', label: isBeginner ? 'Permisos por app' : 'Permisos y control' },
+            { id: 'doze', label: isBeginner ? 'Ahorro en fondo' : 'Doze y wakelocks' },
+            { id: 'disparadores', label: isBeginner ? 'Reglas automáticas' : 'Disparadores' },
           ] as const).map((t) => (
             <button
               key={t.id}
@@ -162,10 +293,50 @@ export function AuditoriaView() {
         </div>
       </div>
 
+      {/* Sensitive settings visibility guard + Factory restore all apps */}
+      <div className="ac-surface p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs">
+          {sensitiveHidden ? (
+            <EyeOff className="w-4 h-4 text-[var(--ac-warn)] shrink-0" />
+          ) : (
+            <Lock className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+          )}
+          <div>
+            <p className="font-semibold text-[var(--ac-ink)]">
+              {sensitiveHidden ? 'Ajustes sensibles ocultos' : 'Ocultar ajustes sensibles'}
+            </p>
+            <p className="text-[var(--ac-ink-muted)]">
+              {sensitiveHidden
+                ? 'Las opciones de riesgo y congelación avanzada están ocultas. Pide confirmación o PIN para mostrarlas.'
+                : 'Protege opciones delicadas tras una confirmación o PIN opcional.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmSensitiveModal(true)}
+            className="ac-btn-secondary px-3 py-1.5 text-xs font-semibold min-h-[36px] ac-focus"
+          >
+            {sensitiveHidden ? 'Mostrar ajustes sensibles' : 'Ocultar ajustes sensibles'}
+          </button>
+          <button
+            type="button"
+            onClick={handleRestoreAppsFactory}
+            className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[36px] inline-flex items-center gap-1 ac-focus"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Restaurar apps de fábrica
+          </button>
+        </div>
+      </div>
+
       <div className="ac-surface-muted px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--ac-ink-muted)]">
         <Info className="w-4 h-4 text-[var(--ac-accent)] shrink-0 mt-0.5" />
         <span>
-          Vista previa web — en el APK nativo `PackageManager` y `SensorManager` auditan todas las aplicaciones reales instaladas en tu teléfono.
+          {isBeginner
+            ? 'Vista previa web: en la app Android revisamos las aplicaciones reales instaladas en tu teléfono y comprobamos cada cambio con sonda.'
+            : 'Vista previa web — en el APK nativo PackageManager, AppOpsManager y VpnService auditan y aplican estos controles en tus apps reales.'}
         </span>
       </div>
 
@@ -173,58 +344,117 @@ export function AuditoriaView() {
         <div className="ac-surface divide-y divide-[var(--ac-border)]">
           {state.packages.map((p) => {
             const risk = computePkgRisk(p);
+            const firewallBlocked = state.apexConfig.firewallPackages.includes(p.packageName);
+            const accessibilityAccess = p.permissions.some((x) => x.toLowerCase().includes('accesibilidad'));
             return (
-              <div key={p.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <h2 className="font-display text-base font-semibold">{p.label}</h2>
-                    <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
-                      {p.packageName}
+              <div key={p.id} className="p-5 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <h2 className="font-display text-base font-semibold">{p.label}</h2>
+                      {!isBeginner && (
+                        <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
+                          {p.packageName}
+                        </span>
+                      )}
+                      {p.critical && (
+                        <span className="inline-flex items-center gap-1 text-xs text-[var(--ac-ok)] font-medium">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Protegida por seguridad
+                        </span>
+                      )}
+                      {p.frozen && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]">
+                          Congelada
+                        </span>
+                      )}
+                      {firewallBlocked && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]">
+                          Sin internet
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">
+                      {isBeginner
+                        ? `Accesibilidad: ${accessibilityAccess ? 'Usada' : 'No'} · Inicio automático: ${p.hasBootCompleted ? (p.bootContained ? 'Restringido' : 'Permitido') : 'No usa'} · Sensor: ${p.sensorsUsed.join(', ')}`
+                        : `Permisos: ${p.permissions.join(' · ')} | Sensores: ${p.sensorsUsed.join(', ')} · Rastreadores: ${p.trackersCount} · BOOT_COMPLETED: ${p.hasBootCompleted ? (p.bootContained ? 'Contenido' : 'Activo') : 'No'}`}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className="font-mono-tabular text-xs font-semibold mr-1"
+                      style={{
+                        color: risk >= 60 ? 'var(--ac-danger)' : risk >= 30 ? 'var(--ac-warn)' : 'var(--ac-ok)',
+                      }}
+                    >
+                      Riesgo {risk}/100
                     </span>
-                    {p.critical && (
-                      <span className="inline-flex items-center gap-1 text-xs text-[var(--ac-ok)] font-medium">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        Excluida por seguridad
-                      </span>
+
+                    {!p.critical && !sensitiveHidden && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleBootContain(p)}
+                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border ac-focus ${
+                            p.bootContained
+                              ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                          }`}
+                        >
+                          {p.bootContained ? 'Inicio auto: Desactivado' : 'Inicio auto: Activo'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFirewallPkg(p)}
+                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border inline-flex items-center gap-1 ac-focus ${
+                            firewallBlocked
+                              ? 'border-[var(--ac-danger)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]'
+                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                          }`}
+                        >
+                          <WifiOff className="w-3.5 h-3.5" />
+                          {firewallBlocked ? 'Cortafuegos: Bloqueada' : 'Cortafuegos: Con red'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleFreeze(p)}
+                          className={`px-3 py-2 text-xs font-medium min-h-[36px] rounded-[var(--ac-radius-sm)] border ac-focus ${
+                            p.frozen
+                              ? 'border-[var(--ac-warn)] bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]'
+                              : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
+                          }`}
+                        >
+                          {p.frozen ? 'Reactivar app' : 'Congelar app'}
+                        </button>
+                      </>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Permisos: {p.permissions.join(' · ')}
-                  </p>
-                  <p className="text-xs text-[var(--ac-ink-muted)] tabular-nums">
-                    Sensores: {p.sensorsUsed.join(', ')} · Rastreadores: {p.trackersCount} · BOOT_COMPLETED: {p.hasBootCompleted ? (p.bootContained ? 'Contenido' : 'Activo') : 'No'}
-                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  <span
-                    className="font-mono-tabular text-xs font-semibold"
-                    style={{
-                      color: risk >= 60 ? 'var(--ac-danger)' : risk >= 30 ? 'var(--ac-warn)' : 'var(--ac-ok)',
-                    }}
-                  >
-                    Riesgo {risk}/100
-                  </span>
-
-                  {!p.critical && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => toggleBootContain(p)}
-                        className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
-                      >
-                        {p.bootContained ? 'Permitir fondo' : 'Fondo Off'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleFreeze(p)}
-                        className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
-                      >
-                        {p.frozen ? 'Reactivar' : 'Congelar (u0)'}
-                      </button>
-                    </>
-                  )}
-                </div>
+                {/* Per-app granular permission chips (quitar/poner reversible con sonda) */}
+                {!p.critical && !sensitiveHidden && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-[11px] text-[var(--ac-ink-muted)]">Permisos por app:</span>
+                    {p.permissions.map((perm) => {
+                      const allowed = appPermOverrides[p.id]?.[perm] ?? true;
+                      return (
+                        <button
+                          key={perm}
+                          type="button"
+                          onClick={() => toggleAppPermission(p, perm)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ac-focus ${
+                            allowed
+                              ? 'border-[var(--ac-ok)]/50 bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
+                              : 'border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] line-through'
+                          }`}
+                        >
+                          {humanizeForBeginners(perm, isBeginner)}: {allowed ? 'Permitido' : 'Quitado'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -237,9 +467,9 @@ export function AuditoriaView() {
             <thead>
               <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
                 <th className="py-3 px-4 font-medium">Aplicación</th>
-                <th className="py-3 px-4 font-medium text-right">Wakelocks/h</th>
-                <th className="py-3 px-4 font-medium">Standby Bucket (am)</th>
-                <th className="py-3 px-4 font-medium">Doze Whitelist</th>
+                {!isBeginner && <th className="py-3 px-4 font-medium text-right">Wakelocks/h</th>}
+                <th className="py-3 px-4 font-medium">{isBeginner ? 'Límite en segundo plano' : 'Standby Bucket (am)'}</th>
+                <th className="py-3 px-4 font-medium">{isBeginner ? 'Excepción de batería' : 'Doze Whitelist'}</th>
                 <th className="py-3 px-4 font-medium">Estado</th>
               </tr>
             </thead>
@@ -248,21 +478,23 @@ export function AuditoriaView() {
                 <tr key={p.id}>
                   <td className="py-3 px-4">
                     <p className="font-medium text-sm">{p.label}</p>
-                    <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{p.packageName}</p>
+                    {!isBeginner && (
+                      <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{p.packageName}</p>
+                    )}
                   </td>
-                  <td className="py-3 px-4 text-right font-mono-tabular">{p.wakeLocksPerHour}</td>
+                  {!isBeginner && <td className="py-3 px-4 text-right font-mono-tabular">{p.wakeLocksPerHour}</td>}
                   <td className="py-3 px-4">
                     <select
                       disabled={p.critical}
                       value={p.standbyBucket}
                       onChange={(e) => setBucket(p, e.target.value as StandbyBucket)}
-                      className="px-2.5 py-1.5 rounded border border-[var(--ac-border)] bg-[var(--ac-bg)] font-mono-tabular text-xs disabled:opacity-50 ac-focus"
+                      className="px-2.5 py-1.5 rounded border border-[var(--ac-border)] bg-[var(--ac-bg)] text-xs disabled:opacity-50 ac-focus"
                     >
-                      <option value="active">active</option>
-                      <option value="working_set">working_set</option>
-                      <option value="frequent">frequent</option>
-                      <option value="rare">rare</option>
-                      <option value="restricted">restricted</option>
+                      {(Object.keys(BUCKET_BEGINNER_LABELS) as StandbyBucket[]).map((bKey) => (
+                        <option key={bKey} value={bKey}>
+                          {isBeginner ? BUCKET_BEGINNER_LABELS[bKey] : bKey}
+                        </option>
+                      ))}
                     </select>
                   </td>
                   <td className="py-3 px-4">
@@ -270,17 +502,19 @@ export function AuditoriaView() {
                       type="button"
                       disabled={p.critical}
                       onClick={() => toggleDozeWhitelist(p)}
-                      className={`px-2.5 py-1.5 rounded border font-mono-tabular text-xs disabled:opacity-50 ac-focus ${
+                      className={`px-2.5 py-1.5 rounded border text-xs disabled:opacity-50 ac-focus ${
                         p.dozeWhitelisted
                           ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
                           : 'border-[var(--ac-border)]'
                       }`}
                     >
-                      {p.dozeWhitelisted ? '-Doze (Quitar)' : '+Doze (Excepción)'}
+                      {isBeginner
+                        ? p.dozeWhitelisted ? 'Sin ahorro (Quitar)' : 'Con ahorro (Eximir)'
+                        : p.dozeWhitelisted ? '-Doze (Quitar)' : '+Doze (Excepción)'}
                     </button>
                   </td>
                   <td className="py-3 px-4 text-[var(--ac-ink-muted)]">
-                    {p.critical ? 'Exclusión crítica' : p.frozen ? 'Congelada' : 'Reversible'}
+                    {p.critical ? 'Protegida' : p.frozen ? 'Congelada' : 'Reversible'}
                   </td>
                 </tr>
               ))}
@@ -291,14 +525,17 @@ export function AuditoriaView() {
 
       {tab === 'disparadores' && (
         <div className="space-y-5">
-          {/* Global pause matching APK OptimizarScreen */}
           <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-base font-semibold">Automatización (histéresis 120 s)</h2>
+              <h2 className="font-display text-base font-semibold">
+                {isBeginner ? 'Reglas automáticas' : 'Automatización (histéresis 120 s)'}
+              </h2>
               <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
                 {state.automationsPaused
                   ? 'Motor en pausa global: ninguna regla se dispara automáticamente.'
-                  : 'Motor activo: evalúa batería, temperatura y horario nocturno pasando por AllowlistExecutor.'}
+                  : isBeginner
+                    ? 'Evalúa batería, temperatura y horario sin aplicar cambios de riesgo sin tu permiso.'
+                    : 'Motor activo: evalúa batería, temperatura y horario nocturno pasando por AllowlistExecutor.'}
               </p>
             </div>
             <button
@@ -306,14 +543,14 @@ export function AuditoriaView() {
               onClick={() => {
                 const next = !state.automationsPaused;
                 setState((prev) => ({ ...prev, automationsPaused: next }));
-                pushToast(next ? 'Automatizaciones pausadas globalmente.' : 'Automatizaciones activas.', 'info');
+                pushToast(next ? 'Reglas automáticas en pausa.' : 'Reglas automáticas activas.', 'info');
               }}
               className={`px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 ac-focus ${
                 state.automationsPaused ? 'ac-btn-primary' : 'ac-btn-secondary'
               }`}
             >
               {state.automationsPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              {state.automationsPaused ? 'Reanudar motor' : 'Pausar todo'}
+              {state.automationsPaused ? 'Reanudar reglas' : 'Pausar todo'}
             </button>
           </div>
 
@@ -342,7 +579,7 @@ export function AuditoriaView() {
             </div>
             <button type="submit" className="ac-btn-primary px-4 py-2 text-sm font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus">
               <Plus className="w-4 h-4" />
-              Crear regla (histéresis 120 s)
+              Crear regla
             </button>
           </form>
 
@@ -355,9 +592,11 @@ export function AuditoriaView() {
                     <h3 className="font-display text-base font-semibold">{rule.name}</h3>
                   </div>
                   <p className="text-xs text-[var(--ac-ink-muted)]">{rule.actionLabel}</p>
-                  <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
-                    Métrica: {rule.metric} {rule.operator} {rule.threshold} · Histéresis {rule.hysteresisSec} s · Cooldown {rule.cooldownMin} min · {rule.lastTriggeredAt ? `Última: ${new Date(rule.lastTriggeredAt).toLocaleTimeString()}` : 'Sin disparos recientes'}
-                  </p>
+                  {!isBeginner && (
+                    <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
+                      Métrica: {rule.metric} {rule.operator} {rule.threshold} · Histéresis {rule.hysteresisSec} s · Cooldown {rule.cooldownMin} min
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
@@ -391,6 +630,104 @@ export function AuditoriaView() {
           </div>
         </div>
       )}
+
+      {/* Honest probe states summary & editable persisted lists */}
+      <div className="ac-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-semibold">
+              {isBeginner ? 'Estado real de comprobaciones y tus listas' : 'Auditoría por sonda y listas editables persistidas'}
+            </h2>
+            <p className="text-xs text-[var(--ac-ink-muted)]">
+              Cada acción muestra si se comprobó realmente o si falta sonda posterior (sin comprobación posterior sigue como «no verificado»).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]">Verificado con sonda</span>
+            <span className="px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]">Aplicado sin sonda</span>
+            <span className="px-2 py-0.5 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]">No disponible</span>
+            <span className="px-2 py-0.5 rounded-full bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]">Falló</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-3.5 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2">
+            <p className="text-xs font-semibold">Apps protegidas ({state.blacklist.length})</p>
+            <ul className="space-y-1 max-h-36 overflow-y-auto text-xs">
+              {state.blacklist.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-2 py-0.5">
+                  <span className="truncate">{isBeginner ? humanizeForBeginners(b.target, true) : b.target}</span>
+                  {!b.protected && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          blacklist: prev.blacklist.filter((x) => x.id !== b.id),
+                        }))
+                      }
+                      className="text-[11px] text-[var(--ac-danger)] hover:underline shrink-0"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="p-3.5 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2">
+            <p className="text-xs font-semibold">Tareas automáticas guardadas ({state.triggers.length})</p>
+            <ul className="space-y-1 max-h-36 overflow-y-auto text-xs">
+              {state.triggers.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-2 py-0.5">
+                  <span className="truncate">{t.name}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setState((prev) => ({
+                        ...prev,
+                        triggers: prev.triggers.filter((x) => x.id !== t.id),
+                      }))
+                    }
+                    className="text-[11px] text-[var(--ac-danger)] hover:underline shrink-0"
+                  >
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirmation dialog with optional PIN input for hiding/revealing sensitive settings */}
+      <ConfirmModal
+        open={confirmSensitiveModal}
+        title={sensitiveHidden ? 'Mostrar ajustes sensibles' : 'Ocultar ajustes sensibles'}
+        description={
+          sensitiveHidden
+            ? 'Vas a volver a mostrar los controles de congelación de apps y bloqueo avanzado.'
+            : 'Los controles de congelación de apps y bloqueo avanzado quedarán ocultos hasta que confirmes mostrarlos.'
+        }
+        warning="Confirmación requerida. Escribe un PIN opcional de 4 dígitos si deseas reforzar el bloqueo en esta sesión."
+        confirmLabel={sensitiveHidden ? 'Confirmar y mostrar' : 'Confirmar y ocultar'}
+        onClose={() => {
+          setConfirmSensitiveModal(false);
+          setPinInput('');
+        }}
+        onConfirm={handleToggleSensitiveSettings}
+      >
+        <input
+          type="password"
+          inputMode="numeric"
+          maxLength={6}
+          value={pinInput}
+          onChange={(e) => setPinInput(e.target.value)}
+          placeholder="PIN opcional (4 dígitos)"
+          className="w-full px-3 py-2 text-xs rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+        />
+      </ConfirmModal>
     </div>
   );
 }

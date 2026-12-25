@@ -1,9 +1,16 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "4.2.0",
-  "updatedAt": "2026-12-23T00:00:00Z",
+  "catalogVersion": "4.2.2",
+  "updatedAt": "2026-12-24T00:00:00Z",
   "publisher": "Price627-SAS",
   "sourceUrl": "https://raw.githubusercontent.com/Price627-SAS/atlas-core-android/main/docs/modules.json",
+  "signature": {
+    "algorithm": "ECDSA-P256-SHA256",
+    "keyId": "atlas-catalog-p256-2026",
+    "signatureIeeeB64": "iChrxgFhl0P9v4VuwhKZAD8gUwE/DSYVB5Tnez212a/DzR1qZgaiLtRf88sqUS3whhuf3eMieHNAq4ZrgbJAjg==",
+    "signatureDerB64": "MEYCIQDAlnbgATMaO2G6h9Nvkklv6p614J42txNzC+zXvkxHRAIhANh36twfjjvY5sG7zKlMLw0cTrHQTrpvGy7o+dejKC4T",
+    "manifestSha256": "46b358c077dbe9c131304f17b11322bad62755cd066c38fde40a155218e4ee9a"
+  },
   "modules": [
     {
       "id": "store.magicos_gaming_unleashed",

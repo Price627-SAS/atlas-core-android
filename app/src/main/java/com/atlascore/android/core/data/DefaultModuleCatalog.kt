@@ -4,25 +4,17 @@ import com.atlascore.android.core.model.StoreModuleSpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.KeyFactory
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 
 @Serializable
 data class StoreCatalogPayload(
     val schemaVersion: Int = 1,
-    val catalogVersion: String = "4.2.0",
-    val updatedAt: String = "2026-12-23T00:00:00Z",
+    val catalogVersion: String = "4.2.2",
+    val updatedAt: String = "2026-12-24T00:00:00Z",
     val publisher: String = "Price627-SAS",
     val sourceUrl: String = DefaultModuleCatalog.OFFICIAL_CATALOG_URL,
-    val modules: List<StoreModuleSpec> = emptyList(),
-    val signatureBase64: String? = null
+    val modules: List<StoreModuleSpec> = emptyList()
 )
 
 data class ModuleValidationResult(
@@ -196,91 +188,7 @@ object DefaultModuleCatalog {
         json.decodeFromString<StoreCatalogPayload>(rawJson)
     }
 
-    fun isValidEd25519PublicKey(encodedKey: String): Boolean = runCatching {
-        val bytes = Base64.getDecoder().decode(encodedKey.trim())
-        KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(bytes))
-    }.isSuccess
-
-    fun verifyCatalogSignature(payload: StoreCatalogPayload, trustedKeys: Set<String>): Boolean {
-        val signatureText = payload.signatureBase64 ?: return false
-        val signatureBytes = runCatching { Base64.getDecoder().decode(signatureText) }.getOrNull() ?: return false
-        val signedPayload = catalogSigningBytes(payload)
-        return trustedKeys.any { encodedKey ->
-            runCatching {
-                val keyBytes = Base64.getDecoder().decode(encodedKey.trim())
-                val key = KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(keyBytes))
-                Signature.getInstance("Ed25519").run {
-                    initVerify(key)
-                    update(signedPayload)
-                    verify(signatureBytes)
-                }
-            }.getOrDefault(false)
-        }
-    }
-
-    fun catalogSigningBytes(payload: StoreCatalogPayload): ByteArray =
-        json.encodeToString(payload.copy(signatureBase64 = null)).toByteArray(StandardCharsets.UTF_8)
-
-    fun fetchSignedCatalog(url: String, trustedKeys: Set<String>): Result<StoreCatalogPayload> = runCatching {
-        require(url.startsWith("https://", ignoreCase = true)) { "Solo se permiten catálogos HTTPS." }
-        require(trustedKeys.isNotEmpty()) { "Añade y confirma una clave pública Ed25519 de confianza antes de descargar." }
-        var currentUrl = URL(url)
-        var body: ByteArray? = null
-        for (redirect in 0..3) {
-            require(currentUrl.protocol.equals("https", ignoreCase = true) && currentUrl.userInfo == null) {
-                "La descarga y sus redirecciones deben permanecer en HTTPS."
-            }
-            val connection = currentUrl.openConnection() as? HttpURLConnection
-                ?: throw IllegalArgumentException("Origen de catálogo no compatible.")
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 8_000
-                connection.readTimeout = 8_000
-                connection.setRequestProperty("Accept", "application/json")
-                val responseCode = connection.responseCode
-                if (responseCode in 300..399) {
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IllegalStateException("Redirección sin destino.")
-                    require(redirect < 3) { "Demasiadas redirecciones." }
-                    currentUrl = URL(currentUrl, location)
-                    continue
-                } else {
-                    require(responseCode == HttpURLConnection.HTTP_OK) { "El servidor respondió HTTP $responseCode." }
-                    body = connection.inputStream.use { input ->
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            total += read
-                            require(total <= MAX_CATALOG_BYTES) { "El catálogo supera el límite de tamaño permitido." }
-                            output.write(buffer, 0, read)
-                        }
-                        output.toByteArray()
-                    }
-                    break
-                }
-            } finally {
-                connection.disconnect()
-            }
-        }
-        val catalogBytes = body ?: throw IllegalStateException("No se recibió contenido del catálogo.")
-        val payload = parseCatalogJson(String(catalogBytes, StandardCharsets.UTF_8)).getOrThrow()
-        require(payload.modules.size <= MAX_MODULES) { "El catálogo supera el máximo de módulos permitido." }
-        require(payload.modules.map { it.id }.distinct().size == payload.modules.size) { "El catálogo contiene IDs de módulo duplicados." }
-        require(verifyCatalogSignature(payload, trustedKeys)) { "Firma Ed25519 inválida o clave no confiable." }
-        payload.modules.forEach { module ->
-            val validation = verifyModuleIntegrity(module)
-            require(validation.valid) { "Módulo ${module.id} rechazado: ${validation.reason}" }
-        }
-        payload
-    }
-
     private fun escapeJson(value: String): String = value
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
-
-    private const val MAX_CATALOG_BYTES = 1_048_576
-    private const val MAX_MODULES = 100
 }

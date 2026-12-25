@@ -15,7 +15,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useAtlas } from '../core/AtlasContext';
+import { useAtlas, resolveUseDark } from '../core/AtlasContext';
 import { OEM_COMPAT_MATRIX, OSS_SBOM, PARITY_MATRIX, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
@@ -23,12 +23,14 @@ import { APP_VERSION, checkLatestGitHubRelease, WebUpdateCheckResult } from '../
 import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
+import { humanizeForBeginners } from '../core/antiJargon';
 
 const PARITY_PREF_KEY = 'atlas_parity_expanded_v1';
 
 export function SistemaView() {
   const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
-  const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'roadmap'>('temas');
+  const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos'>('temas');
   const [parityExpanded, setParityExpanded] = useState<boolean>(() => {
     try {
       return localStorage.getItem(PARITY_PREF_KEY) === 'true';
@@ -103,12 +105,15 @@ export function SistemaView() {
   const [backupPass, setBackupPass] = useState('');
   const [restorePreview, setRestorePreview] = useState<{ rawBundle: unknown; parsedPreview: string; integrityOk: boolean } | null>(null);
   const [restoreCandidate, setRestoreCandidate] = useState<Record<string, unknown> | null>(null);
+  const [confirmFullReset, setConfirmFullReset] = useState(false);
 
   const adbWssCommand = 'adb shell pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS';
 
   const applyThemePreset = (t: ThemeConfig) => {
     setState((prev) => ({
       ...prev,
+      useV4ExpressiveTheme: false,
+      activeCustomThemeId: null,
       darkModePreference: t.id === 'material-you' ? prev.darkModePreference : t.isDark ? 'dark' : 'light',
       theme: { ...t, blurPx: prev.theme.blurPx, radius: prev.theme.radius, fontScale: prev.theme.fontScale },
     }));
@@ -207,7 +212,7 @@ export function SistemaView() {
   const handleCreateBackup = async () => {
     try {
       const snapshot = {
-        version: '4.2.0',
+        version: '4.2.2',
         locale: state.locale,
         uxMode: state.uxMode,
         darkModePreference: state.darkModePreference,
@@ -230,7 +235,12 @@ export function SistemaView() {
       a.click();
       URL.revokeObjectURL(url);
       setState((prev) => ({ ...prev, lastBackupAt: new Date().toISOString() }));
-      pushToast('Respaldo cifrado AES-256-GCM creado con SHA-256.', 'ok');
+      pushToast(
+        state.uxMode === 'principiante'
+          ? 'Copia de seguridad protegida creada correctamente.'
+          : 'Respaldo cifrado AES-256-GCM creado con SHA-256.',
+        'ok',
+      );
     } catch {
       pushToast('Error al cifrar el respaldo.', 'danger');
     }
@@ -248,7 +258,10 @@ export function SistemaView() {
         setRestoreCandidate(obj);
         setRestorePreview({
           rawBundle: parsed,
-          parsedPreview: `Integridad SHA-256: ${res.integrityOk ? 'VÁLIDA' : 'DISCREPANCIA'} · Claves detectadas: ${Object.keys(obj).join(', ')}`,
+          parsedPreview:
+            state.uxMode === 'principiante'
+              ? `Comprobación de la copia: ${res.integrityOk ? 'Correcta' : 'Con diferencias'} · Secciones: ${Object.keys(obj).join(', ')}`
+              : `Integridad SHA-256: ${res.integrityOk ? 'VÁLIDA' : 'DISCREPANCIA'} · Claves detectadas: ${Object.keys(obj).join(', ')}`,
           integrityOk: res.integrityOk,
         });
       } else {
@@ -275,17 +288,19 @@ export function SistemaView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            4 paletas Apex Singularity (v4.0), negro puro OLED, 9 presets clásicos, QR, permisos WSS/AxManager y respaldos AES-256-GCM.
+            {state.uxMode === 'principiante'
+              ? 'Personaliza el estilo visual, gestiona respaldos seguros y consulta los créditos oficiales de Atlas Core.'
+              : '4 paletas Apex Singularity (v4.0), negro puro OLED, 9 presets clásicos, QR, permisos y respaldos.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'temas', label: 'Temas y QR' },
-            { id: 'permisos', label: 'Permisos y Compat' },
+            { id: 'temas', label: state.uxMode === 'principiante' ? 'Temas y colores' : 'Temas y QR' },
+            { id: 'permisos', label: state.uxMode === 'principiante' ? 'Permisos del sistema' : 'Permisos y Compat' },
             { id: 'idioma', label: 'Idiomas' },
             { id: 'respaldo', label: 'Respaldo' },
-            { id: 'roadmap', label: 'Paridad y créditos' },
+            { id: 'creditos', label: 'Créditos' },
           ] as const).map((t) => (
             <button
               key={t.id}
@@ -306,36 +321,91 @@ export function SistemaView() {
           <div className="ac-surface p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-semibold">Motor de temas Expressive (v4.0)</h2>
+                <h2 className="font-display text-base font-semibold">
+                  {state.uxMode === 'principiante' ? 'Colores y estilo visual' : 'Motor de temas Expressive (v4.0)'}
+                </h2>
                 <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.
+                  {state.uxMode === 'principiante'
+                    ? 'Elige una de las 4 paletas principales o selecciona tonos claros u oscuros.'
+                    : 'Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.'}
                 </p>
               </div>
-              <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.2.0</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const prevSnap = {
+                      v4Palette: state.v4Palette,
+                      darkModePreference: state.darkModePreference,
+                      oledBlackEnabled: state.oledBlackEnabled,
+                      useV4ExpressiveTheme: state.useV4ExpressiveTheme,
+                      activeCustomThemeId: state.activeCustomThemeId,
+                      theme: state.theme,
+                    };
+                    executePsevj({
+                      action: 'Restaurar tema de fábrica',
+                      moduleId: 'atlas.theme',
+                      command: 'atlas theme factory',
+                      risk: 'Seguro',
+                      keyPath: 'theme.snapshot',
+                      beforeValue: prevSnap,
+                      afterValue: { v4Palette: 'apex_cyber', darkModePreference: 'dark' },
+                      apply: (s) => ({
+                        ...s,
+                        useV4ExpressiveTheme: true,
+                        activeCustomThemeId: null,
+                        v4Palette: 'apex_cyber',
+                        darkModePreference: 'dark',
+                        oledBlackEnabled: false,
+                      }),
+                    });
+                  }}
+                  className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restaurar tema de fábrica
+                </button>
+                <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v4.2.2</span>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {V4_PALETTES.map((p) => {
-                const active = (state.v4Palette ?? 'apex_cyber') === p.id;
+                const isV4Active = (state.useV4ExpressiveTheme !== false) && !state.activeCustomThemeId;
+                const active = isV4Active && ((state.v4Palette ?? 'apex_cyber') === p.id);
+                const isDark = resolveUseDark(state.darkModePreference);
+                const currentSubtitle = (isDark ? p.subtitleDark : p.subtitleLight) || p.subtitle;
                 return (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => {
-                      setState((prev) => ({ ...prev, v4Palette: p.id, darkModePreference: 'dark' }));
+                      setState((prev) => ({
+                        ...prev,
+                        useV4ExpressiveTheme: true,
+                        activeCustomThemeId: null,
+                        v4Palette: p.id,
+                      }));
                       pushToast(`Paleta aplicada: ${p.name}`, 'ok');
                     }}
                     className={`p-3.5 rounded-[var(--ac-radius-sm)] border text-left transition-all ac-focus ${
                       active
-                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
                         : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ background: p.primary }} />
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.secondary }} />
-                      <span className="text-xs font-semibold truncate">{p.name}</span>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ background: p.primary }} />
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.secondary }} />
+                        <span className="text-xs font-semibold truncate">{p.name}</span>
+                      </div>
+                      {active && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
+                          Activo
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{p.subtitle}</p>
+                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{currentSubtitle}</p>
                   </button>
                 );
               })}
@@ -348,7 +418,7 @@ export function SistemaView() {
                   onChange={(e) => setState((prev) => ({ ...prev, oledBlackEnabled: e.target.checked, darkModePreference: e.target.checked ? 'dark' : prev.darkModePreference }))}
                   className="h-4 w-4 accent-[var(--ac-accent)]"
                 />
-                Negro puro OLED (#000000)
+                {state.uxMode === 'principiante' ? 'Negro profundo para ahorrar energía' : 'Negro puro OLED (#000000)'}
               </label>
               <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
                 <input
@@ -421,7 +491,8 @@ export function SistemaView() {
           {/* 9 Theme Presets (4 dark + 4 light + Material You) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {THEME_PRESETS.map((preset) => {
-              const active = state.theme.id === preset.id;
+              const isPresetActive = (state.useV4ExpressiveTheme === false) && !state.activeCustomThemeId;
+              const active = isPresetActive && (state.theme.id === preset.id);
               return (
                 <button
                   key={preset.id}
@@ -436,8 +507,8 @@ export function SistemaView() {
                     style={{ backgroundColor: preset.isDark ? '#0E1113' : '#F4F7F6' }}
                   >
                     <span className="h-3 w-8 rounded-full" style={{ backgroundColor: preset.seedColor }} />
-                    <span className="text-[10px] font-mono-tabular" style={{ color: preset.isDark ? '#9BA6AE' : '#52625D' }}>
-                      {preset.isDark ? 'Oscuro' : 'Claro'}
+                    <span className={`text-[10px] font-mono-tabular font-medium ${active ? 'text-[var(--ac-accent)] font-semibold' : ''}`} style={{ color: active ? undefined : preset.isDark ? '#9BA6AE' : '#52625D' }}>
+                      {active ? 'Activo' : preset.isDark ? 'Oscuro' : 'Claro'}
                     </span>
                   </div>
                   <p className="text-xs font-medium mt-2 leading-tight truncate">{preset.name}</p>
@@ -496,7 +567,9 @@ export function SistemaView() {
 
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-[var(--ac-ink-muted)]">Desenfoque (blur)</span>
+                    <span className="text-[var(--ac-ink-muted)]">
+                      {state.uxMode === 'principiante' ? 'Suavidad de fondo' : 'Desenfoque (blur)'}
+                    </span>
                     <span className="font-mono-tabular">{state.theme.blurPx}px</span>
                   </div>
                   <input
@@ -558,22 +631,23 @@ export function SistemaView() {
                   className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  JSON
+                  {state.uxMode === 'principiante' ? 'Exportar' : 'JSON'}
                 </button>
               </div>
 
-              {/* QR payload 1:1 with AtlasViewModel */}
               <div className="pt-4 border-t border-[var(--ac-border)] space-y-2.5">
                 <div className="flex items-center gap-2">
                   <QrCode className="w-4 h-4 text-[var(--ac-accent)]" />
-                  <p className="text-xs font-semibold">Compartir tema vía QR (`atlascore-theme://v1/`)</p>
+                  <p className="text-xs font-semibold">
+                    {state.uxMode === 'principiante' ? 'Compartir tema con código' : 'Compartir tema vía QR (`atlascore-theme://v1/`)'}
+                  </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={qrPayload}
                     onChange={(e) => setQrPayload(e.target.value)}
-                    placeholder="atlascore-theme://v1/carbon|#34BFA4|dark|1.00|expressive"
+                    placeholder={state.uxMode === 'principiante' ? 'Pega aquí el código del tema' : 'atlascore-theme://v1/carbon|#34BFA4|dark|1.00|expressive'}
                     className="flex-1 px-3 py-2 text-xs font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
                   />
                   <button
@@ -581,14 +655,14 @@ export function SistemaView() {
                     onClick={handleGenerateQrPayload}
                     className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
                   >
-                    Generar QR
+                    {state.uxMode === 'principiante' ? 'Crear código' : 'Generar QR'}
                   </button>
                   <button
                     type="button"
                     onClick={handleImportQrPayload}
                     className="ac-btn-primary px-3 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
                   >
-                    Importar QR
+                    {state.uxMode === 'principiante' ? 'Usar código' : 'Importar QR'}
                   </button>
                 </div>
               </div>
@@ -598,26 +672,45 @@ export function SistemaView() {
               <h2 className="font-display text-lg font-semibold">Mis temas guardados ({state.customThemes.length})</h2>
               {state.customThemes.length === 0 ? (
                 <p className="text-xs text-[var(--ac-ink-muted)] py-4">
-                  Guarda tu combinación de acento, blur y radio en un toque o impórtala por QR desde el APK.
+                  {state.uxMode === 'principiante'
+                    ? 'Guarda tu combinación de colores favorita en un toque o pega un código compartido.'
+                    : 'Guarda tu combinación de acento, blur y radio en un toque o impórtala por QR desde el APK.'}
                 </p>
               ) : (
                 <ul className="divide-y divide-[var(--ac-border)]">
-                  {state.customThemes.map((ct) => (
-                    <li key={ct.customId} className="py-3 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setState((prev) => ({ ...prev, theme: { ...ct } }))}
-                        className="flex items-center gap-3 min-w-0 text-left"
-                      >
-                        <span
-                          className="w-8 h-8 rounded-lg border border-black/10 shrink-0"
-                          style={{ backgroundColor: ct.seedColor }}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium truncate">{ct.name}</p>
-                          <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">{ct.seedColor}</p>
-                        </div>
-                      </button>
+                  {state.customThemes.map((ct) => {
+                    const isCustomActive = (state.useV4ExpressiveTheme === false) && state.activeCustomThemeId === ct.customId;
+                    return (
+                      <li key={ct.customId} className="py-3 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              useV4ExpressiveTheme: false,
+                              activeCustomThemeId: ct.customId,
+                              darkModePreference: ct.isDark ? 'dark' : 'light',
+                              theme: { ...ct },
+                            }))
+                          }
+                          className="flex items-center gap-3 min-w-0 text-left"
+                        >
+                          <span
+                            className="w-8 h-8 rounded-lg border border-black/10 shrink-0"
+                            style={{ backgroundColor: ct.seedColor }}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="text-sm font-medium truncate">{ct.name}</p>
+                              {isCustomActive && (
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
+                                  Activo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">{ct.seedColor}</p>
+                          </div>
+                        </button>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -650,8 +743,9 @@ export function SistemaView() {
                         </button>
                       </div>
                     </li>
-                  ))}
-                </ul>
+                  );
+                })}
+              </ul>
               )}
             </div>
           </div>
@@ -660,28 +754,35 @@ export function SistemaView() {
 
       {tab === 'permisos' && (
         <div className="space-y-6">
+          <OemAndDhizukuPanel />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="ac-surface p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
-                <h2 className="font-display text-lg font-semibold">WRITE_SECURE_SETTINGS y AxManager</h2>
+                <h2 className="font-display text-lg font-semibold">
+                  {state.uxMode === 'principiante' ? 'Permiso permanente tras reiniciar' : 'WRITE_SECURE_SETTINGS y AxManager'}
+                </h2>
               </div>
               <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                Conceder `WRITE_SECURE_SETTINGS` permite que `Settings.Global` y `Settings.Secure` funcionen incluso si reinicias el teléfono y Shizuku aún no se ha reactivado.
+                {state.uxMode === 'principiante'
+                  ? 'Permite que tus ajustes seguros sigan funcionando incluso después de reiniciar el teléfono, sin tener que repetir el permiso cada vez.'
+                  : 'Conceder `WRITE_SECURE_SETTINGS` permite que `Settings.Global` y `Settings.Secure` funcionen incluso si reinicias el teléfono y Shizuku aún no se ha reactivado.'}
               </p>
               <div className="ac-surface-muted p-3.5 space-y-1 text-xs">
                 <p>
-                  Estado WRITE_SECURE_SETTINGS:{' '}
+                  {state.uxMode === 'principiante' ? 'Permiso permanente:' : 'Estado WRITE_SECURE_SETTINGS:'}{' '}
                   <strong className={state.hasWriteSecureSettings ? 'text-[var(--ac-ok)]' : 'text-[var(--ac-warn)]'}>
                     {state.hasWriteSecureSettings ? 'Concedido' : 'Pendiente'}
                   </strong>
                 </p>
-                <p>
-                  AxManager:{' '}
-                  <strong className="text-[var(--ac-ink-muted)]">
-                    {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
-                  </strong>
-                </p>
+                {state.uxMode !== 'principiante' && (
+                  <p>
+                    AxManager:{' '}
+                    <strong className="text-[var(--ac-ink-muted)]">
+                      {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
+                    </strong>
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -741,31 +842,60 @@ export function SistemaView() {
                 <h2 className="font-display text-lg font-semibold">Política de Privacidad (PRIVACY.md)</h2>
               </div>
               <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                Atlas Core funciona sin cuentas obligatorias, sin telemetría, sin analítica ni publicidad. Todo el estado se guarda localmente en tu dispositivo (AES-256-GCM en el diario y respaldos).
+                {state.uxMode === 'principiante'
+                  ? 'Atlas Core funciona sin cuentas obligatorias, sin anuncios y sin enviarte publicidad. Todo se guarda protegido dentro de tu teléfono.'
+                  : 'Atlas Core funciona sin cuentas obligatorias, sin telemetría, sin analítica ni publicidad. Todo el estado se guarda localmente en tu dispositivo (AES-256-GCM en el diario y respaldos).'}
               </p>
               <ul className="space-y-1.5 text-xs text-[var(--ac-ink)] list-disc list-inside leading-relaxed">
-                <li><strong>Accesibilidad Zero-Touch:</strong> `canRetrieveWindowContent="false"`; solo lee el nombre del paquete al abrir/cerrar apps.</li>
-                <li><strong>VPN Firewall local (10.0.0.2/32):</strong> sumidero offline en el propio equipo; no envía tráfico a servidores externos.</li>
-                <li><strong>Shizuku / UID 2000:</strong> únicamente ejecuta comandos validados en la Allowlist con snapshot previo y rollback.</li>
-                <li><strong>DNS e informes:</strong> tu hostname DNS y posibles claves se enmascaran y redactan en exportaciones de diagnóstico.</li>
+                {state.uxMode === 'principiante' ? (
+                  <>
+                    <li><strong>Detección automática de juegos:</strong> solo mira qué aplicación abres, nunca lee tus mensajes ni contenido.</li>
+                    <li><strong>Bloqueador de red local:</strong> trabaja dentro de tu teléfono sin mandar tus datos a servidores externos.</li>
+                    <li><strong>Permisos protegidos:</strong> solo realiza acciones seguras aprobadas con copia previa.</li>
+                    <li><strong>Privacidad en informes:</strong> oculta automáticamente tu dirección de filtro y claves si exportas un diagnóstico.</li>
+                  </>
+                ) : (
+                  <>
+                    <li><strong>Accesibilidad Zero-Touch:</strong> `canRetrieveWindowContent="false"`; solo lee el nombre del paquete al abrir/cerrar apps.</li>
+                    <li><strong>VPN Firewall local (10.0.0.2/32):</strong> sumidero offline en el propio equipo; no envía tráfico a servidores externos.</li>
+                    <li><strong>Shizuku / UID 2000:</strong> únicamente ejecuta comandos validados en la Allowlist con snapshot previo y rollback.</li>
+                    <li><strong>DNS e informes:</strong> tu hostname DNS y posibles claves se enmascaran y redactan en exportaciones de diagnóstico.</li>
+                  </>
+                )}
               </ul>
             </div>
 
             <div className="ac-surface p-6 space-y-3 border border-[var(--ac-warn)]/40">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-[var(--ac-warn)]" />
-                <h2 className="font-display text-lg font-semibold">Riesgos, UID 2000 y Descargo</h2>
+                <h2 className="font-display text-lg font-semibold">
+                  {state.uxMode === 'principiante' ? 'Cuidados y responsabilidades' : 'Riesgos, UID 2000 y Descargo'}
+                </h2>
               </div>
               <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                Shizuku / ADB (UID 2000) modifica ajustes reales del sistema Android. Aunque Atlas Core aplica P-S-E-V-J (Pre-check, Snapshot, Execute, Verify, Journal), guardas térmicas y rollback automático, cada OEM (Honor, HyperOS, One UI) responde de forma distinta.
+                {state.uxMode === 'principiante'
+                  ? 'Algunos ajustes modifican opciones reales de Android. Atlas Core revisa la temperatura y guarda una copia antes de cambiar algo, pero cada marca de teléfono responde distinto.'
+                  : 'Shizuku / ADB (UID 2000) modifica ajustes reales del sistema Android. Aunque Atlas Core aplica P-S-E-V-J (Pre-check, Snapshot, Execute, Verify, Journal), guardas térmicas y rollback automático, cada OEM (Honor, HyperOS, One UI) responde de forma distinta.'}
               </p>
               <ul className="space-y-1 text-xs text-[var(--ac-ink)] list-disc list-inside">
-                <li><strong>Seguro:</strong> animaciones, Wi-Fi throttle, lectura y diagnóstico (reversibles).</li>
-                <li><strong>Normal:</strong> Hz, DNS privado, GameManager y wm size/density (snapshot previo).</li>
-                <li><strong>Avanzado / Experto:</strong> `fstrim`, ART `bg-dexopt`, congelación de paquetes o SystemUI (confirmación explícita).</li>
+                {state.uxMode === 'principiante' ? (
+                  <>
+                    <li><strong>Seguro:</strong> velocidad visual, ahorro de Wi-Fi y revisión (fáciles de deshacer).</li>
+                    <li><strong>Normal:</strong> fluidez, filtro de internet y tamaño de pantalla (con copia previa).</li>
+                    <li><strong>Avanzado / Experto:</strong> limpieza profunda de almacenamiento y pausa de apps (te pide confirmación).</li>
+                  </>
+                ) : (
+                  <>
+                    <li><strong>Seguro:</strong> animaciones, Wi-Fi throttle, lectura y diagnóstico (reversibles).</li>
+                    <li><strong>Normal:</strong> Hz, DNS privado, GameManager y wm size/density (snapshot previo).</li>
+                    <li><strong>Avanzado / Experto:</strong> `fstrim`, ART `bg-dexopt`, congelación de paquetes o SystemUI (confirmación explícita).</li>
+                  </>
+                )}
               </ul>
               <p className="text-[11px] text-[var(--ac-ink-muted)] pt-1">
-                Software provisto «tal cual» sin garantía implícita. Usa siempre el rollback del Diario o el Modo Banco / Emergencia si notas comportamientos inesperados.
+                {state.uxMode === 'principiante'
+                  ? 'Si notas algo extraño, usa «Deshacer» en el Diario o activa el Modo Banco.'
+                  : 'Software provisto «tal cual» sin garantía implícita. Usa siempre el rollback del Diario o el Modo Banco / Emergencia si notas comportamientos inesperados.'}
               </p>
             </div>
           </div>
@@ -778,7 +908,7 @@ export function SistemaView() {
             <h2 className="font-display text-lg font-semibold">Idioma de la interfaz</h2>
             <div className="flex gap-2">
               {([
-                { id: 'es', label: 'Español latino' },
+                { id: 'es', label: 'Español' },
                 { id: 'en', label: 'English' },
               ] as const).map((l) => (
                 <button
@@ -847,9 +977,13 @@ export function SistemaView() {
       {tab === 'respaldo' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="ac-surface p-6 space-y-4">
-            <h2 className="font-display text-lg font-semibold">Respaldo cifrado AES-256-GCM</h2>
+            <h2 className="font-display text-lg font-semibold">
+              {state.uxMode === 'principiante' ? 'Copia de seguridad protegida' : 'Respaldo cifrado AES-256-GCM'}
+            </h2>
             <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-              PBKDF2 (120 000 iteraciones) + AES-256-GCM + verificación SHA-256. Contraseña opcional.
+              {state.uxMode === 'principiante'
+                ? 'Tu copia se guarda protegida y verificada para que nadie pueda abrirla sin tu permiso. La contraseña es opcional.'
+                : 'PBKDF2 (120 000 iteraciones) + AES-256-GCM + verificación SHA-256. Contraseña opcional.'}
             </p>
             <div>
               <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Contraseña de cifrado (opcional)</label>
@@ -963,110 +1097,80 @@ export function SistemaView() {
                   <p className="font-mono-tabular font-semibold">
                     {c.channel} · v{c.version} ({c.code}) · {c.date}
                   </p>
-                  <p className="text-[var(--ac-ink-muted)]">{c.notes}</p>
-                  <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">SHA-256: {c.sha256}</p>
+                  <p className="text-[var(--ac-ink-muted)]">{humanizeForBeginners(c.notes, state.uxMode === 'principiante')}</p>
+                  {state.uxMode !== 'principiante' && (
+                    <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">SHA-256: {c.sha256}</p>
+                  )}
                 </li>
               ))}
             </ul>
             <p className="text-[11px] text-[var(--ac-ink-muted)]">
-              Android impide bajar de versionCode: el rollback de update consiste en restaurar datos e instalar la versión previa firmada. Nunca se descargan APKs en segundo plano.
+              {state.uxMode === 'principiante'
+                ? 'Por seguridad de Android, para volver a una versión anterior debes restaurar tus datos e instalar esa versión firmada. Nunca se descarga nada sin tu permiso.'
+                : 'Android impide bajar de versionCode: el rollback de update consiste en restaurar datos e instalar la versión previa firmada. Nunca se descargan APKs en segundo plano.'}
             </p>
           </div>
         </div>
       )}
 
-      {tab === 'roadmap' && (
+      {tab === 'creditos' && (
         <div className="space-y-6">
-          <div className="ac-surface p-6 space-y-3">
-            <button
-              type="button"
-              onClick={toggleParityExpanded}
-              aria-expanded={parityExpanded}
-              aria-controls="atlas-parity-matrix-panel"
-              className="w-full flex items-center justify-between gap-3 text-left min-h-[44px] ac-focus"
-            >
-              <div>
-                <h2 className="font-display text-lg font-semibold">
-                  Matriz de paridad Web / APK / Teléfono real (v{APP_VERSION})
-                </h2>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  {PARITY_MATRIX.length} funciones · {parityExpanded ? 'Ocultar tabla' : 'Oculta por defecto — pulsa para expandir o exportar'}
-                </p>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* John Credit */}
+            <div className="ac-surface p-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center font-display font-bold text-lg">
+                  J
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-semibold">John</h2>
+                  <p className="text-xs text-[var(--ac-ink-muted)]">Creador y Arquitecto Principal de Atlas Core</p>
+                </div>
               </div>
-              {parityExpanded ? (
-                <ChevronUp className="w-5 h-5 shrink-0 text-[var(--ac-ink-muted)]" />
-              ) : (
-                <ChevronDown className="w-5 h-5 shrink-0 text-[var(--ac-ink-muted)]" />
-              )}
-            </button>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => exportParity('json')}
-                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Exportar JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => exportParity('md')}
-                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Markdown
-              </button>
-              <button
-                type="button"
-                onClick={() => exportParity('csv')}
-                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Download className="w-3.5 h-3.5" />
-                CSV
-              </button>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                Diseñador de la arquitectura reactiva PSEVJ, creador del motor de temas Material 3 Expressive,
+                de las guardas térmicas preventivas y del sistema de control granular de rendimiento y ahorro.
+              </p>
+              <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap gap-2 text-[11px] font-mono-tabular">
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Arquitectura PSEVJ</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Material 3 Expressive</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Guardas térmicas</span>
+              </div>
             </div>
 
-            {parityExpanded && (
-              <div id="atlas-parity-matrix-panel" className="overflow-x-auto pt-2 border-t border-[var(--ac-border)]">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
-                      <th className="py-2.5 px-3 font-medium">Fase</th>
-                      <th className="py-2.5 px-3 font-medium">Función</th>
-                      <th className="py-2.5 px-3 font-medium">Dónde</th>
-                      <th className="py-2.5 px-3 font-medium">Web</th>
-                      <th className="py-2.5 px-3 font-medium">APK</th>
-                      <th className="py-2.5 px-3 font-medium">Teléfono real</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--ac-border)]">
-                    {PARITY_MATRIX.map((row) => (
-                      <tr key={`${row.phase}-${row.item}`}>
-                        <td className="py-2.5 px-3 font-mono-tabular whitespace-nowrap">{row.phase}</td>
-                        <td className="py-2.5 px-3 font-medium">{row.item}</td>
-                        <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.where}</td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">{row.web}</td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">{row.android}</td>
-                        <td className="py-2.5 px-3 text-[var(--ac-ink-muted)] whitespace-nowrap">{row.realPhone}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {/* Lilith Credit */}
+            <div className="ac-surface p-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center font-display font-bold text-lg">
+                  L
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-semibold">Lilith</h2>
+                  <p className="text-xs text-[var(--ac-ink-muted)]">Asistente de Inteligencia Local</p>
+                </div>
               </div>
-            )}
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                Inteligencia artificial que opera íntegramente en tu dispositivo, sin dependencias de la nube ni recolección de datos.
+                Reconoce comandos por voz («Código 12»), asiste en la supervisión de batería y temperatura, y traduce detalles complejos a lenguaje claro.
+              </p>
+              <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap gap-2 text-[11px] font-mono-tabular">
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Voz Código 12</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">100% Local / On-Device</span>
+                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Filtro anti-jerga</span>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="ac-surface p-6 space-y-3">
-              <h2 className="font-display text-lg font-semibold">OSS y SBOM básico</h2>
+              <h2 className="font-display text-lg font-semibold">Código abierto y licencias</h2>
               <ul className="divide-y divide-[var(--ac-border)] text-xs">
                 {OSS_SBOM.map((item) => (
                   <li key={item.name} className="py-2 flex items-center justify-between gap-2">
                     <span className="font-medium">
                       {item.name} <span className="font-mono-tabular text-[var(--ac-ink-muted)]">{item.version}</span>
                     </span>
-                    <span className="text-[var(--ac-ink-muted)]">{item.license}</span>
+                    <span className="text-[var(--ac-ink-muted)] font-mono-tabular">{item.license}</span>
                   </li>
                 ))}
               </ul>
@@ -1074,31 +1178,41 @@ export function SistemaView() {
 
             <div className="ac-surface p-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
-                <h2 className="font-display text-lg font-semibold">Créditos oficiales</h2>
-                <p className="text-sm font-medium">Atlas Core v{APP_VERSION} (Apex Singularity) · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
+                <h2 className="font-display text-lg font-semibold">Atlas Core v{APP_VERSION}</h2>
+                <p className="text-sm font-medium">Price627-SAS · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                  Desarrollado por John · Price627-SAS. Co-creado con Lilith — arquitectura, IA y diseño.
-                  «Tu equipo, en su mejor punto.»
+                  «Tu equipo, en su mejor punto.» Creado por John en colaboración con Lilith.
+                  Sin cuentas obligatorias, sin telemetría intrusiva y sin publicidad.
                 </p>
                 <p className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
                   Repo: Price627-SAS/atlas-core-android · docs/ATLAS_CORE_SPEC.md
                 </p>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Sin cuentas obligatorias, sin telemetría y sin publicidad.
-                </p>
               </div>
               <button
                 type="button"
-                onClick={resetState}
+                onClick={() => setConfirmFullReset(true)}
                 className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[40px] w-fit inline-flex items-center gap-1.5 text-[var(--ac-danger)] ac-focus"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Restablecer estado local
+                Restablecer estado local (No se puede deshacer)
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmFullReset}
+        title="Restablecer todo Atlas Core (No se puede deshacer)"
+        description="Se restaurarán temas, perfiles, listas editables, reglas de juegos y ajustes locales a valores de fábrica y se limpiará el estado guardado."
+        warning="Esta acción no se puede deshacer. Si quieres conservar tu configuración, crea primero un respaldo en la pestaña Respaldo."
+        requireSecondCheck
+        secondCheckLabel="Entiendo que esta acción no se puede deshacer y borrará mi configuración local actual."
+        confirmLabel="Restablecer de fábrica"
+        danger
+        onClose={() => setConfirmFullReset(false)}
+        onConfirm={() => resetState()}
+      />
 
       <ConfirmModal
         open={confirmOnlineTranslate}

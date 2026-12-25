@@ -67,10 +67,10 @@ fun isZeroTouchAccessibilityEnabled(context: Context): Boolean {
 @Composable
 fun ZeroTouchMasterCard(
     config: ApexEngineConfig,
-    advancedMode: Boolean = false,
     userServiceBound: Boolean,
     onToggleZeroTouch: (Boolean) -> Unit,
-    onOpenAccessibilitySettings: () -> Unit
+    onOpenAccessibilitySettings: () -> Unit,
+    isBeginner: Boolean = false
 ) {
     val ac = LocalAtlasColors.current
     val context = LocalContext.current
@@ -90,13 +90,17 @@ fun ZeroTouchMasterCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Automatización Zero-Touch (Accesibilidad)",
+                        if (isBeginner) "Detección automática de juegos" else "Automatización Zero-Touch (Accesibilidad)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ac.ink
                     )
                     Text(
-                        if (advancedMode) "Detecta entrada y salida de juegos vía TYPE_WINDOW_STATE_CHANGED (canRetrieveWindowContent=false)." else "Detecta cuando entras y sales de un juego para optimizar solo, sin leer tu pantalla.",
+                        if (isBeginner) {
+                            "Detecta cuándo abres y cierras un juego sin leer el contenido de tu pantalla."
+                        } else {
+                            "Detecta entrada y salida de juegos vía TYPE_WINDOW_STATE_CHANGED (canRetrieveWindowContent=false)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
@@ -112,7 +116,11 @@ fun ZeroTouchMasterCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (advancedMode) "Servicio: ${if (serviceActive) "Activo" else "Inactivo"} · Shizuku UserService: ${if (userServiceBound) "AIDL conectado" else "Modo shell"}" else "Automatización: ${if (serviceActive) "activa" else "inactiva"} · Conexión: ${if (userServiceBound) "lista" else "básica"}",
+                    text = if (isBeginner) {
+                        "Servicio: ${if (serviceActive) "Activo" else "Inactivo"} · Asistente: ${if (userServiceBound) "Conectado" else "Básico"}"
+                    } else {
+                        "Servicio: ${if (serviceActive) "Activo" else "Inactivo"} · Shizuku UserService: ${if (userServiceBound) "AIDL conectado" else "Modo shell"}"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (serviceActive) ac.ok else ac.warn,
                     modifier = Modifier.weight(1f)
@@ -131,14 +139,13 @@ fun ZeroTouchMasterCard(
 @Composable
 fun ApexOverlayAndCrosshairCard(
     config: ApexEngineConfig,
-    advancedMode: Boolean = false,
     onToggleOverlayDefault: (Boolean) -> Unit,
     onLaunchTestOverlay: () -> Unit,
     onStopOverlay: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
     onUpdateCrosshair: (Boolean, CrosshairStyle, String, Int) -> Unit,
-    onUpdateOverlayStyle: (Int, String, Int) -> Unit,
-    onToggleOledPixelShift: (Boolean) -> Unit = {}
+    onToggleOledPixelShift: (Boolean) -> Unit = {},
+    isBeginner: Boolean = false
 ) {
     val ac = LocalAtlasColors.current
     val context = LocalContext.current
@@ -163,13 +170,17 @@ fun ApexOverlayAndCrosshairCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "HUD flotante + Mira táctica",
+                        if (isBeginner) "Panel flotante de juego y mira" else "HUD Flotante Compose + Mira Táctica",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ac.ink
                     )
                     Text(
-                        if (advancedMode) "FPS reales SurfaceFlinger + píldora arrastrable + retícula central FLAG_NOT_TOUCHABLE." else "Muestra FPS reales en una píldora que puedes mover; la mira central no bloquea tus toques.",
+                        if (isBeginner) {
+                            "Muestra datos en pantalla mientras juegas, sin estorbar tus toques ni tapar botones."
+                        } else {
+                            "FPS reales SurfaceFlinger + píldora arrastrable + retícula central FLAG_NOT_TOUCHABLE."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
@@ -180,58 +191,19 @@ fun ApexOverlayAndCrosshairCard(
                 )
             }
 
-            Text("Aspecto del HUD", fontWeight = FontWeight.Medium, color = ac.ink)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Color:", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
-                paletteColors.forEach { hex ->
-                    val color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(ac.accent)
-                    val selected = config.overlayColorHex.equals(hex, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .background(color, CircleShape)
-                            .border(if (selected) 2.5.dp else 1.dp, if (selected) ac.ink else ac.border, CircleShape)
-                            .clickable {
-                                onUpdateOverlayStyle(config.overlaySizePercent, hex, config.overlayOpacityPercent)
-                            }
-                    )
-                }
-            }
-            Column {
-                Text("Tamaño: ${config.overlaySizePercent}%", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
-                Slider(
-                    value = config.overlaySizePercent.toFloat(),
-                    onValueChange = { value ->
-                        onUpdateOverlayStyle(value.toInt(), config.overlayColorHex, config.overlayOpacityPercent)
-                    },
-                    valueRange = 75f..125f
-                )
-            }
-            Column {
-                Text("Opacidad: ${config.overlayOpacityPercent}%", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
-                Slider(
-                    value = config.overlayOpacityPercent.toFloat(),
-                    onValueChange = { value ->
-                        onUpdateOverlayStyle(config.overlaySizePercent, config.overlayColorHex, value.toInt())
-                    },
-                    valueRange = 35f..100f
-                )
-            }
-            Text("Arrastra la píldora para cambiar su posición; el ajuste se conserva en este dispositivo.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Protección OLED (Pixel Shift ±2 px)", fontWeight = FontWeight.Medium, color = ac.ink)
                     Text(
-                        "Desplaza píldora y mira cada 45 s en ciclo circular para evitar quemado.",
+                        if (isBeginner) "Cuidado de pantalla (cambio suave)" else "Protección OLED (Pixel Shift ±2 px)",
+                        fontWeight = FontWeight.Medium,
+                        color = ac.ink
+                    )
+                    Text(
+                        "Mueve ligeramente el indicador cada 45 s para evitar marcas en pantalla.",
                         style = MaterialTheme.typography.labelSmall,
                         color = ac.inkMuted
                     )
@@ -338,7 +310,8 @@ fun ApexFirewallAndHibernationCard(
     onStartFirewallVpn: () -> Unit,
     onStopFirewallVpn: () -> Unit,
     onToggleHibernationPackage: (String) -> Unit,
-    onFreeHibernationNow: () -> Unit
+    onFreeHibernationNow: () -> Unit,
+    isBeginner: Boolean = false
 ) {
     val ac = LocalAtlasColors.current
     val context = LocalContext.current
@@ -366,13 +339,17 @@ fun ApexFirewallAndHibernationCard(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Firewall VPN Local (10.0.0.2/32) e Hibernación Segura",
+                if (isBeginner) "Cortafuegos por app e hibernación" else "Firewall VPN Local (10.0.0.2/32) e Hibernación Segura",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = ac.ink
             )
             Text(
-                "Enruta únicamente apps elegidas a un sumidero offline sin afectar tu juego, y permite hibernar apps secundarias con am force-stop validado.",
+                if (isBeginner) {
+                    "Bloquea el acceso a internet solo a las apps que elijas y pausa apps secundarias para que no gasten recursos."
+                } else {
+                    "Enruta únicamente apps elegidas a un sumidero offline sin afectar tu juego, y permite hibernar apps secundarias con am force-stop validado."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )
@@ -473,7 +450,11 @@ fun ApexFirewallAndHibernationCard(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Hibernar seleccionadas ahora (Standby + AppOps + force-stop)", fontSize = 11.sp, color = ac.accent)
+                Text(
+                    if (isBeginner) "Pausar apps seleccionadas ahora" else "Hibernar seleccionadas ahora (Standby + AppOps + force-stop)",
+                    fontSize = 11.sp,
+                    color = ac.accent
+                )
             }
         }
     }
@@ -486,7 +467,8 @@ fun ApexUltraSessionControlsCard(
     onToggleWifiLowLatency: (Boolean) -> Unit,
     onToggleDndPolicyInGame: (Boolean) -> Unit,
     onTogglePreferGameOverlay: (Boolean) -> Unit,
-    onOpenDndPolicySettings: () -> Unit
+    onOpenDndPolicySettings: () -> Unit,
+    isBeginner: Boolean = false
 ) {
     val ac = LocalAtlasColors.current
     Surface(
@@ -497,13 +479,17 @@ fun ApexUltraSessionControlsCard(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Apex Ultra: Red Baja Latencia, DND y Game Overlay",
+                if (isBeginner) "Controles de partida (Wi-Fi y No molestar)" else "Apex Ultra: Red Baja Latencia, DND y Game Overlay",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = ac.ink
             )
             Text(
-                "Capacidades nativas v4.2.0 sin root con rollback automático al terminar la partida.",
+                if (isBeginner) {
+                    "Mejora la estabilidad del Wi-Fi y evita distracciones mientras juegas. Todo vuelve a su estado previo al salir."
+                } else {
+                    "Capacidades nativas v4.2.2 sin root con rollback automático al terminar la partida."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )
@@ -514,8 +500,12 @@ fun ApexUltraSessionControlsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Wi-Fi Baja Latencia (WifiLock)", fontWeight = FontWeight.Medium, color = ac.ink)
-                    Text("Adquiere WIFI_MODE_FULL_LOW_LATENCY en Wi-Fi activo.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    Text(if (isBeginner) "Wi-Fi estable para jugar" else "Wi-Fi Baja Latencia (WifiLock)", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text(
+                        if (isBeginner) "Prioriza la respuesta del Wi-Fi mientras estás en partida." else "Adquiere WIFI_MODE_FULL_LOW_LATENCY en Wi-Fi activo.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
                 }
                 Switch(checked = config.wifiLowLatencyEnabled, onCheckedChange = onToggleWifiLowLatency)
             }
@@ -526,9 +516,10 @@ fun ApexUltraSessionControlsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Bloquear llamadas y banners en partida (DND)", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text(if (isBeginner) "Silenciar avisos en partida" else "Bloquear llamadas y banners en partida (DND)", fontWeight = FontWeight.Medium, color = ac.ink)
                     Text(
                         if (hasDndPolicyAccess) "Acceso a No Molestar concedido (restauración exacta)."
+                        else if (isBeginner) "Necesita permiso de No Molestar."
                         else "Concede acceso No Molestar o usa respaldo Shizuku.",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (hasDndPolicyAccess) ac.ok else ac.warn
@@ -543,7 +534,7 @@ fun ApexUltraSessionControlsCard(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Conceder acceso No Molestar (DND)", fontSize = 12.sp, color = ac.accent)
+                    Text("Conceder acceso No Molestar", fontSize = 12.sp, color = ac.accent)
                 }
             }
 
@@ -553,8 +544,12 @@ fun ApexUltraSessionControlsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Preferir Game Overlay 3D nativo", fontWeight = FontWeight.Medium, color = ac.ink)
-                    Text("Usa device_config game_overlay antes de recurrir a wm size.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                    Text(if (isBeginner) "Usar modo de juego del sistema" else "Preferir Game Overlay 3D nativo", fontWeight = FontWeight.Medium, color = ac.ink)
+                    Text(
+                        if (isBeginner) "Mantiene los botones y textos del juego proporcionados." else "Usa device_config game_overlay antes de recurrir a wm size.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.inkMuted
+                    )
                 }
                 Switch(checked = config.preferNativeGameOverlay, onCheckedChange = onTogglePreferGameOverlay)
             }

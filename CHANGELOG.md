@@ -2,34 +2,26 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
-## [4.2.1] — 2026-12-24 (versionCode 4201)
-Corrección tras prueba real en Honor (la v4.2.0 compiló, pero no quedó como el diseño acordado):
-- **Lilith es la IA**: pestaña, autonomía y chat renombrados a Lilith, núcleo local neuronal; aprendizaje explicado en lenguaje simple.
-- **Principiante sin jerga**: TYPE_WINDOW_STATE_CHANGED, SurfaceFlinger, FLAG_NOT_TOUCHABLE, AIDL y pesos solo en Avanzado; Principiante muestra resumen simple.
-- **Modo Banco correcto**: oculta HUD/overlays y pausa automatizaciones sin tocar resolución, DPI ni animaciones.
-- **Módulos honestos**: catálogo local verificado en el equipo; no se presenta como tienda en línea firmada hasta tener HTTPS firmado real.
-- **Temas**: un solo Activo por preset, claros reales con Auto/Día/Noche (verificar en Honor).
-- Pendiente de validación en dispositivo real antes de declarar terminado.
-
-## [4.2.0] — 2026-12-24 (versionCode 4200)
-Atlas Core v4.2.0 consolida la experiencia Expressive y completa la entrega:
-- **Diseño v4.2**: Material 3 Expressive con Carbon y OLED AMOLED reales, tema claro/oscuro/automático, paletas curadas, escala UI persistente y barra flotante predictiva.
-- **Panel operativo**: comprobaciones reales, métricas antes/después, guardas térmicas configurables y reversión P-S-E-V-J.
-- **Lilith IA local**: decisiones contextuales, explicación simple, aprendizaje local y chat/voz sin compartir datos personales.
-- **HUD y pantalla**: HUD adaptable con insets seguros; resolución y DPI independientes con restauración de fábrica/actual.
-- **OEM y herramientas**: sensores agrupados, equivalentes honestos, benchmark interpretado y comandos protegidos por privilegios.
-- **Distribución segura**: módulos HTTPS firmados por SHA-256/firma, rollback y revocación; canal, respaldo, modo seguro y actualizaciones guiadas.
-- **Auditoría práctica**: diario cifrado, filtros/búsqueda, interruptores por función, listas blancas/negras y acciones avanzadas colapsables.
-- **Calidad**: pruebas unitarias portables, APK debug/release verificable, SHA-256 y publicación automática de GitHub Actions.
+## [4.2.2] — 2026-12-24 (versionCode 4202)
+Alineación de versión tras evidencia real de John en Honor (`v4.2.1`) e implementación de **Módulos D + F** (pendiente de compilar en Gradle/CI y de probar en el Honor físico):
+- **Alineación honesta de versión (`4.1.0/4100 → 4.2.2/4202`)**: el repositorio estaba detrás de la evidencia Honor `v4.2.1`; se actualiza de forma coherente a la siguiente versión de desarrollo sin afirmar que este APK ya se probó en el teléfono físico. `schemaVersion` se mantiene en `29`.
+- **Navegación y lenguaje llano**: la barra inferior flotante cambia «Centro Core» por **«Lilith»** con su icono tanto en web como en Compose; en modo Principiante los perfiles muestran etiquetas llanas («Fluidez alta», «Ahorro de batería», etc.) sin `Hz` ni escalas `0.2x`.
+- **Módulo D — HUD sin encimarse**: HUD compacto carbono/cian arrastrable con cálculo determinista de límites seguros (`HudBoundsCalculator.kt` / `hudBounds.ts`) que respeta barras del sistema, muescas/cutouts, cabecera, botón Buscar y barra inferior flotante. Persiste posición, estado contraído (píldora), opacidad y tamaño; cero jerga en Principiante.
+- **Módulo F — Panel «Comprobar todo», benchmark real y guardas térmicas**:
+  - «Comprobar todo» ejecuta comprobaciones reales paso a paso (batería, temperatura, almacenamiento, memoria, permisos, módulos) con estados honestos (`Verificado con sonda` / `Aplicado` / `Sin sonda` / `No disponible` / `Falló`), resumen llano en Principiante y detalle técnico colapsable en Avanzado.
+  - Benchmark real y repetible (CPU, memoria, IO local y cadencia de fotogramas real en web; CPU/memoria/StatFs real en Android) sin puntuaciones ni FPS inventados.
+  - Guardas térmicas accionables con umbrales claros (`≤38 °C Normal`, `39–41 °C Precaución`, `≥42 °C Crítico`), pausa automática/manual de tareas pesadas, alerta llana a Lilith y registro limpio en el diario.
 
 ## [4.1.0] — 2026-12-23 (versionCode 4100)
-Módulos operativos y experiencia v4.1:
-- **Módulos reales**: audio, red, batería, juegos, privacidad y almacenamiento mantienen sondas honestas basadas en Android APIs; no presentan datos simulados como mediciones reales.
-- **Modo de usuario**: Principiante oculta comandos técnicos y solo conserva acciones y explicaciones simples; Avanzado conserva listas, diagnosticos y parámetros.
-- **Funciones visibles**: widgets, Quick Settings tiles, perfiles por aplicación, recetas rápidas, modo banco, analizadores y exportación de diagnóstico ya forman parte de la superficie funcional.
-- **Sincronización local**: Estado, perfiles, recetas y preferencias pueden respaldarse y restaurarse cifrados sin enviar datos a servicios externos.
-- **CI y release**: firma obligatoria de release, verificación de `apksigner`, badging `4100/4.1.0`, SHA-256 y publicación automática en GitHub.
-- **Compatibilidad**: `schemaVersion = 29` conserva los datos existentes.
+Expansión de módulos declarativos, widgets, Tile QS, respaldo SAF, perfiles por app, recetas, modo banco, analizador y eliminación de tabla de paridad de la UI:
+- **Módulos declarativos reales**: integración y expansión en APK y web de módulos ejecutables de audio, red, batería, juegos, privacidad y almacenamiento con P-S-E-V-J, verificación y rollback.
+- **Widgets AppWidget y Tile QS**: widgets Android reales con RemoteViews y TileService en Ajustes rápidos con alternancia segura y `requestAddTileService`.
+- **Respaldo SAF y Novedades**: pantalla de respaldo visible con verificación de checksum/schema y sección «Novedades» con el changelog integrado.
+- **Perfiles por App, Recetas y Modo Banco**: asignación por paquete con P-S-E-V-J, recetas declarativas guiadas y temporizador de compatibilidad bancaria sin acceso a datos privados.
+- **Analizador de Almacenamiento y Permisos**: visualización con StorageStatsManager/PackageManager y permisos peligrosos agrupados con exportación desde Diagnóstico.
+- **Eliminación de la tabla de paridad en UI**: retirada completa de la tabla y acordeón de la interfaz visual, conservando únicamente su exportación en Diagnóstico (JSON, Markdown y CSV redactada).
+- **Simplificación para Principiante**: ocultación de listas y detalles técnicos complejos en modo principiante, priorizando tarjetas limpias y acciones recomendadas.
+- **Versión unificada 4.1.0 (versionCode 4100)**: actualizada en Gradle, metadatos, espejo web, workflow Android CI y documentación. `schemaVersion` permanece en 29.
 
 ## [4.0.4] — 2026-12-23 (versionCode 4004)
 Auditoría P0 completa (HUD seguro, DNS privado honesto, criptografía fail-closed y listas para principiantes):

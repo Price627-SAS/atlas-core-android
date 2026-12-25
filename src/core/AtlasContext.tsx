@@ -5,6 +5,7 @@ import {
   JournalEntry,
   JournalStatus,
   JournalStepTrace,
+  ProbeStatus,
   RiskLevel,
   ThemeConfig,
   ToolSettings,
@@ -12,6 +13,7 @@ import {
 import { createInitialState, resolveTodoListoTarget } from './defaults';
 import { encryptJournalEntry, GENESIS_HASH, sha256Hex } from './crypto';
 import { getThermalZone, validateAllowlistCommand } from './allowlist';
+import { humanizeForBeginners } from './antiJargon';
 
 const STORAGE_KEY = 'atlas_core_state_v2_9';
 const LEGACY_STORAGE_KEY = 'atlas_core_state_v2_8';
@@ -26,6 +28,8 @@ export interface PsevjParams {
   requiresFstrimGuards?: boolean;
   skipAllowlist?: boolean;
   riskOverrideConfirmed?: boolean;
+  probeStatus?: ProbeStatus;
+  exitCode?: number;
   keyPath?: string;
   beforeValue?: unknown;
   afterValue?: unknown;
@@ -47,12 +51,19 @@ export interface ToastMessage {
   tone: 'ok' | 'warn' | 'danger' | 'info';
 }
 
+export interface ReversibleBannerAction {
+  entryId: string;
+  label: string;
+}
+
 interface AtlasContextValue {
   state: AtlasState;
   setState: React.Dispatch<React.SetStateAction<AtlasState>>;
   executePsevj: (params: PsevjParams) => Promise<PsevjOutcome>;
   rollbackEntry: (entryId: string) => Promise<void>;
   rollbackAll: () => Promise<number>;
+  lastReversibleAction: ReversibleBannerAction | null;
+  dismissLastReversible: () => void;
   runTodoListo: () => Promise<{ touched: number; message: string }>;
   applyProfile: (profileId: string) => Promise<void>;
   exitActiveProfile: () => Promise<void>;
@@ -238,8 +249,13 @@ function loadPersistedState(): AtlasState {
 export function AtlasProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AtlasState>(() => loadPersistedState());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [lastReversibleAction, setLastReversibleAction] = useState<ReversibleBannerAction | null>(null);
   const stateRef = React.useRef(state);
   stateRef.current = state;
+
+  const dismissLastReversible = useCallback(() => {
+    setLastReversibleAction(null);
+  }, []);
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -264,7 +280,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     applyThemeToDocument(state.theme, state.darkModePreference);
     const root = document.documentElement;
-    if (state.v4Palette) {
+    const isV4Active = (state.useV4ExpressiveTheme !== false) && !state.activeCustomThemeId;
+    if (isV4Active && state.v4Palette) {
       root.setAttribute('data-v4-palette', state.v4Palette);
     } else {
       root.removeAttribute('data-v4-palette');
@@ -274,7 +291,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.removeAttribute('data-oled');
     }
-  }, [state.theme, state.darkModePreference, state.v4Palette, state.oledBlackEnabled]);
+  }, [state.theme, state.darkModePreference, state.v4Palette, state.useV4ExpressiveTheme, state.activeCustomThemeId, state.oledBlackEnabled]);
 
   // Honest browser telemetry probe (real APIs only; never fabricates unavailable hardware values)
   useEffect(() => {
@@ -417,7 +434,12 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           snapshotLabel: params.snapshotLabel ?? 'N/A',
           steps,
         });
-        pushToast('Acción UID 2000 bloqueada: autoriza Shizuku o concede WSS.', 'warn');
+        pushToast(
+          current.uxMode === 'principiante'
+            ? 'Necesitas conceder el permiso del sistema para hacer este cambio.'
+            : 'Acción UID 2000 bloqueada: autoriza Shizuku o concede WSS.',
+          'warn',
+        );
         return { ok: false, status: 'BLOCKED_PRIVILEGE', message: detail, entryId: id };
       }
 
@@ -547,15 +569,62 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           snapshotLabel: snapLabel,
           steps,
         });
-        pushToast('FAILED_VERIFICATION: se aplicó rollback automático.', 'danger');
+        pushToast(
+          current.uxMode === 'principiante'
+            ? 'No se pudo comprobar el cambio y se restauró el estado anterior.'
+            : 'FAILED_VERIFICATION: se aplicó rollback automático.',
+          'danger',
+        );
         return { ok: false, status: 'FAILED_VERIFICATION', message: detail, entryId: id };
       }
 
       setState((prev) => params.apply(prev));
-      steps.push({ phase: 'Verify', status: 'ok', detail: 'Estado persistido y verificado correctamente.', at: now() });
 
-      const finalStatus: JournalStatus = params.riskOverrideConfirmed ? 'RISK_OVERRIDE' : 'OK';
-      steps.push({ phase: 'Journal', status: 'ok', detail: 'Sellado con AES-256-GCM + cadena SHA-256.', at: now() });
+      const probeStatus: ProbeStatus = params.probeStatus ?? 'VERIFIED_WITH_PROBE';
+      const isNoProbe = probeStatus === 'APPLIED_NO_PROBE';
+      const isProbeFailed = probeStatus === 'PROBE_FAILED';
+
+      if (isNoProbe) {
+        steps.push({
+          phase: 'Verify',
+          status: 'blocked',
+          detail: 'Aplicado, sin comprobación posterior; no verificado.',
+          at: now(),
+        });
+      } else if (isProbeFailed) {
+        steps.push({
+          phase: 'Verify',
+          status: 'fail',
+          detail: params.diagnosticDetail ?? 'La comprobación posterior falló.',
+          at: now(),
+        });
+      } else {
+        steps.push({
+          phase: 'Verify',
+          status: 'ok',
+          detail: 'Estado persistido y verificado correctamente.',
+          at: now(),
+        });
+      }
+
+      const finalStatus: JournalStatus = params.riskOverrideConfirmed
+        ? 'RISK_OVERRIDE'
+        : isProbeFailed
+          ? 'FAILED_VERIFICATION'
+          : 'OK';
+
+      steps.push({
+        phase: 'Journal',
+        status: 'ok',
+        detail: isNoProbe
+          ? 'Guardado con estado: Aplicado sin sonda (no verificado).'
+          : 'Sellado con AES-256-GCM + cadena SHA-256.',
+        at: now(),
+      });
+
+      const resolvedDiag =
+        params.diagnosticDetail ??
+        (isNoProbe ? 'Aplicado, sin comprobación posterior; no verificado.' : undefined);
 
       await appendJournal({
         id,
@@ -565,18 +634,40 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         command: params.command,
         risk: params.risk,
         status: finalStatus,
+        probeStatus,
+        exitCode: params.exitCode,
         reversible: params.reversible ?? true,
         rolledBack: false,
         keyPath: params.keyPath,
         beforeValue: params.beforeValue,
         afterValue: params.afterValue,
-        diagnosticDetail: params.diagnosticDetail,
+        diagnosticDetail: resolvedDiag,
         snapshotLabel: snapLabel,
         steps,
       });
 
-      pushToast(`${params.action} · P-S-E-V-J verificado`, 'ok');
-      return { ok: true, status: finalStatus, message: 'Aplicado y verificado.', entryId: id };
+      const beginnerMode = current.uxMode === 'principiante';
+      const friendlyAction = beginnerMode ? humanizeForBeginners(params.action, true) : params.action;
+      if (!isProbeFailed && (params.reversible ?? true)) {
+        setLastReversibleAction({ entryId: id, label: friendlyAction });
+      }
+      const toastMsg = isNoProbe
+        ? beginnerMode
+          ? 'Cambio aplicado sin comprobación posterior (no verificado).'
+          : `${params.action} · Aplicado sin sonda (no verificado)`
+        : beginnerMode
+          ? `${friendlyAction} · Listo`
+          : `${params.action} · P-S-E-V-J verificado`;
+
+      pushToast(toastMsg, isNoProbe ? 'warn' : 'ok');
+      return {
+        ok: !isProbeFailed,
+        status: finalStatus,
+        message: isNoProbe
+          ? 'Aplicado, sin comprobación posterior; no verificado.'
+          : 'Aplicado y verificado.',
+        entryId: id,
+      };
     },
     [appendJournal, pushToast],
   );
@@ -618,6 +709,39 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         const pkgId = keyPath.replace('package.doze:', '');
         return { ...prev, packages: prev.packages.map((p) => (p.id === pkgId ? { ...p, dozeWhitelisted: Boolean(value) } : p)) };
       }
+      if (keyPath === 'apex.firewallActive') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, firewallActive: Boolean(value) } };
+      }
+      if (keyPath === 'apex.overlayLiveVisible') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, overlayLiveVisible: Boolean(value) } };
+      }
+      if (keyPath === 'apex.oledPixelShiftEnabled') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, oledPixelShiftEnabled: Boolean(value) } };
+      }
+      if (keyPath === 'apex.wifiLowLatencyEnabled') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, wifiLowLatencyEnabled: Boolean(value) } };
+      }
+      if (keyPath === 'apex.dndPolicyInGameEnabled') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, dndPolicyInGameEnabled: Boolean(value) } };
+      }
+      if (keyPath === 'apex.preferNativeGameOverlay') {
+        return { ...prev, apexConfig: { ...prev.apexConfig, preferNativeGameOverlay: Boolean(value) } };
+      }
+      if (keyPath === 'theme.snapshot' && typeof value === 'object' && value !== null) {
+        const v = value as Partial<AtlasState>;
+        return {
+          ...prev,
+          darkModePreference: v.darkModePreference ?? prev.darkModePreference,
+          v4Palette: v.v4Palette ?? prev.v4Palette,
+          useV4ExpressiveTheme: v.useV4ExpressiveTheme ?? prev.useV4ExpressiveTheme,
+          activeCustomThemeId: v.activeCustomThemeId !== undefined ? v.activeCustomThemeId : prev.activeCustomThemeId,
+          oledBlackEnabled: v.oledBlackEnabled ?? prev.oledBlackEnabled,
+          theme: v.theme ? { ...prev.theme, ...v.theme } : prev.theme,
+        };
+      }
+      if (keyPath === 'heavyTasksPausedByThermal') {
+        return { ...prev, heavyTasksPausedByThermal: Boolean(value) };
+      }
       return prev;
     });
   }, []);
@@ -632,6 +756,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         journal: prev.journal.map((j) => (j.id === entryId ? { ...j, rolledBack: true } : j)),
       }));
+      setLastReversibleAction((prev) => (prev?.entryId === entryId ? null : prev));
 
       const now = new Date().toISOString();
       await appendJournal({
@@ -653,7 +778,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           { phase: 'Journal', status: 'ok', detail: 'Rollback sellado en el diario.', at: now },
         ],
       });
-      pushToast(`Rollback completado para: ${target.action}`, 'ok');
+      pushToast(`Cambio revertido: ${humanizeForBeginners(target.action, stateRef.current.uxMode === 'principiante')}`, 'ok');
     },
     [appendJournal, pushToast, restoreKeyValue],
   );
@@ -709,7 +834,10 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
       return { touched: 0, message: msg };
     }
     if (current.privilegeMode === 'none') {
-      const msg = 'Modo solo lectura activo: autoriza Shizuku o concede WRITE_SECURE_SETTINGS.';
+      const msg =
+        current.uxMode === 'principiante'
+          ? 'Modo de solo lectura: activa el permiso del sistema para hacer ajustes.'
+          : 'Modo solo lectura activo: autoriza Shizuku o concede WRITE_SECURE_SETTINGS.';
       pushToast(msg, 'warn');
       return { touched: 0, message: msg };
     }
@@ -833,7 +961,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.0).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.2).', 'info');
   }, [pushToast]);
 
   return (
@@ -844,6 +972,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
         executePsevj,
         rollbackEntry,
         rollbackAll,
+        lastReversibleAction,
+        dismissLastReversible,
         runTodoListo,
         applyProfile,
         exitActiveProfile,

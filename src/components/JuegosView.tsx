@@ -6,6 +6,7 @@ import { GameEntry, GameMode, RefreshMode, ResolutionScalePercent } from '../typ
 
 export function JuegosView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
+  const isBeginner = state.uxMode === 'principiante';
   const [query, setQuery] = useState('');
   const [showNotInstalled, setShowNotInstalled] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(
@@ -305,7 +306,9 @@ export function JuegosView() {
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Juegos</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            GameManager (`cmd game mode` / `set`), frametimes (`dumpsys gfxinfo`), compilación ART y Auto-reparación post-partida. En el APK la detección usa PackageManager + `&lt;queries&gt;` + Shizuku `pm list packages`.
+            {isBeginner
+              ? 'Elige un juego para darle más fluidez, cuidar la temperatura y recuperar tus ajustes al terminar.'
+              : 'GameManager (`cmd game mode` / `set`), frametimes (`dumpsys gfxinfo`), compilación ART y Auto-reparación post-partida. En el APK la detección usa PackageManager + <queries> + Shizuku `pm list packages`.'}
           </p>
         </div>
         <button
@@ -327,13 +330,23 @@ export function JuegosView() {
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-            <h2 className="font-display text-base font-semibold">Automatización Zero-Touch (Accesibilidad)</h2>
+            <h2 className="font-display text-base font-semibold">
+              {isBeginner ? 'Detección automática de juegos' : 'Automatización Zero-Touch (Accesibilidad)'}
+            </h2>
           </div>
           <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-            Detecta entrada y salida de juegos vía <span className="font-mono-tabular">TYPE_WINDOW_STATE_CHANGED</span> (<span className="font-mono-tabular">canRetrieveWindowContent=false</span>) y ejecuta rollback automático al salir o reiniciar (<span className="font-mono-tabular">BootRecoveryReceiver</span>).
+            {isBeginner ? (
+              'Reconoce cuando abres o cierras un juego para mejorar tu partida y dejar todo como estaba al salir, sin leer mensajes ni contenido de tu pantalla.'
+            ) : (
+              <>
+                Detecta entrada y salida de juegos vía <span className="font-mono-tabular">TYPE_WINDOW_STATE_CHANGED</span> (<span className="font-mono-tabular">canRetrieveWindowContent=false</span>) y ejecuta rollback automático al salir o reiniciar (<span className="font-mono-tabular">BootRecoveryReceiver</span>).
+              </>
+            )}
           </p>
           <p className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
-            Estado: {state.apexConfig.zeroTouchEnabled ? 'Activo en vista previa' : 'Inactivo'} · Shizuku UserService: {state.apexConfig.userServiceBound ? 'AIDL conectado' : 'Respaldo Shell UID 2000'}
+            {isBeginner
+              ? `Estado: ${state.apexConfig.zeroTouchEnabled ? 'Activo en vista previa' : 'Inactivo'} · Requiere app Android para detección real`
+              : `Estado: ${state.apexConfig.zeroTouchEnabled ? 'Activo en vista previa' : 'Inactivo'} · Shizuku UserService: ${state.apexConfig.userServiceBound ? 'AIDL conectado' : 'Respaldo Shell UID 2000'}`}
           </p>
         </div>
         <label className="inline-flex items-center gap-2.5 shrink-0 cursor-pointer">
@@ -371,10 +384,9 @@ export function JuegosView() {
               {state.activeGameSession.thermalDegraded ? ' · Degradado térmico' : ''}
             </p>
             <p className="text-xs text-[var(--ac-ink-muted)]">
-              Snapshot guardado (escala previa {state.activeGameSession.prevAnimationScale}x
-              {state.activeGameSession.usedGameOverlay ? ' · Game Overlay 3D' : ''}
-              {state.activeGameSession.wifiLockHeld ? ' · WifiLock baja latencia' : ''}
-              {state.settings.dndActive ? ' · DND activo' : ''} · listos para rollback).
+              {isBeginner
+                ? 'Tus ajustes previos quedaron guardados para restaurarse automáticamente al salir.'
+                : `Snapshot guardado (escala previa ${state.activeGameSession.prevAnimationScale}x${state.activeGameSession.usedGameOverlay ? ' · Game Overlay 3D' : ''}${state.activeGameSession.wifiLockHeld ? ' · WifiLock baja latencia' : ''}${state.settings.dndActive ? ' · DND activo' : ''} · listos para rollback).`}
             </p>
           </div>
           <button
@@ -392,7 +404,9 @@ export function JuegosView() {
         <div className="ac-surface-muted px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--ac-warn)]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Anti-conflictos: el ahorro del sistema (`low_power = 1`) está activo y puede entrar en conflicto con GameManager rendimiento.
+            {isBeginner
+              ? 'Aviso: el ahorro de batería está encendido y puede reducir la fluidez en tus juegos.'
+              : 'Anti-conflictos: el ahorro del sistema (`low_power = 1`) está activo y puede entrar en conflicto con GameManager rendimiento.'}
           </span>
         </div>
       )}
@@ -440,7 +454,9 @@ export function JuegosView() {
                 onChange={(e) => setNewInstalledPreview(e.target.checked)}
                 className="h-4 w-4 accent-[var(--ac-accent)]"
               />
-              Marcar como instalado en vista previa web (en el APK se valida automáticamente con PackageManager)
+              {isBeginner
+                ? 'Marcar como instalado en esta vista previa web (en Android se detecta solo)'
+                : 'Marcar como instalado en vista previa web (en el APK se valida automáticamente con PackageManager)'}
             </label>
             <button type="submit" className="ac-btn-primary px-4 py-2 text-sm font-medium min-h-[40px] ac-focus">
               Validar y guardar
@@ -509,7 +525,9 @@ export function JuegosView() {
                 <div className="min-w-0">
                   <h2 className="font-display text-xl font-semibold">{selected.name}</h2>
                   <p className="font-mono-tabular text-xs text-[var(--ac-ink-muted)] mt-1 break-all">
-                    {selected.packageName} · {selected.region} · Objetivo {selected.targetFps} FPS / {selected.targetHz} Hz · Escala {selected.downscaleFactor ?? 1.0}x
+                    {isBeginner
+                      ? `${selected.region} · Objetivo fluido`
+                      : `${selected.packageName} · ${selected.region} · Objetivo ${selected.targetFps} FPS / ${selected.targetHz} Hz · Escala ${selected.downscaleFactor ?? 1.0}x`}
                   </p>
                 </div>
                 {selected.isCustom && (
@@ -528,7 +546,9 @@ export function JuegosView() {
               </div>
 
               <div>
-                <p className="text-xs text-[var(--ac-ink-muted)] mb-2">Modo GameManager oficial (cmd game mode)</p>
+                <p className="text-xs text-[var(--ac-ink-muted)] mb-2">
+                  {isBeginner ? 'Modo para este juego' : 'Modo GameManager oficial (cmd game mode)'}
+                </p>
                 <div className="grid grid-cols-3 gap-2">
                   {([
                     { id: 'standard', label: 'Estándar' },
@@ -558,19 +578,23 @@ export function JuegosView() {
                 return (
                   <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold">Perfil Individual Apex Ultra</p>
+                      <p className="text-xs font-semibold">{isBeginner ? 'Ajustes propios para este juego' : 'Perfil Individual Apex Ultra'}</p>
                       <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">
-                        {resPct === 100
-                          ? 'Nativa (wm size reset · sin game_overlay)'
-                          : (selected.useGameOverlay ?? true) && state.apexConfig.preferNativeGameOverlay
-                            ? `Game Overlay 3D (${downscaleForPercent(resPct)}x @ ${selected.targetFps} FPS · UI intacta)`
-                            : `${scalePreview.widthPx}×${scalePreview.heightPx} · ${scalePreview.dpi} dpi`}
+                        {isBeginner
+                          ? resPct === 100 ? 'Calidad original' : 'Más fluidez visual'
+                          : resPct === 100
+                            ? 'Nativa (wm size reset · sin game_overlay)'
+                            : (selected.useGameOverlay ?? true) && state.apexConfig.preferNativeGameOverlay
+                              ? `Game Overlay 3D (${downscaleForPercent(resPct)}x @ ${selected.targetFps} FPS · UI intacta)`
+                              : `${scalePreview.widthPx}×${scalePreview.heightPx} · ${scalePreview.dpi} dpi`}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Resolución proporcional / Game Overlay 3D</p>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">
+                          {isBeginner ? 'Calidad de imagen del juego' : 'Resolución proporcional / Game Overlay 3D'}
+                        </p>
                         <div className="grid grid-cols-3 gap-1.5">
                           {([100, 85, 75] as ResolutionScalePercent[]).map((pct) => (
                             <button
@@ -583,14 +607,18 @@ export function JuegosView() {
                                   : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
                               }`}
                             >
-                              {pct === 100 ? '100% Nativa' : `${pct}%`}
+                              {isBeginner
+                                ? pct === 100 ? 'Original' : pct === 85 ? 'Equilibrio' : 'Ágil'
+                                : pct === 100 ? '100% Nativa' : `${pct}%`}
                             </button>
                           ))}
                         </div>
                       </div>
 
                       <div>
-                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">Frecuencia objetivo (Hz)</p>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] mb-1.5">
+                          {isBeginner ? 'Suavidad de pantalla' : 'Frecuencia objetivo (Hz)'}
+                        </p>
                         <div className="grid grid-cols-3 gap-1.5">
                           {(['60', '90', '120'] as RefreshMode[]).map((hz) => (
                             <button
@@ -603,7 +631,9 @@ export function JuegosView() {
                                   : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
                               }`}
                             >
-                              {hz} Hz
+                              {isBeginner
+                                ? hz === '60' ? 'Ahorro' : hz === '90' ? 'Media' : 'Alta'
+                                : `${hz} Hz`}
                             </button>
                           ))}
                         </div>
@@ -646,7 +676,9 @@ export function JuegosView() {
               {/* Game Intervention + gfxinfo + Sesión Apex */}
               <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
                 <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Game Intervention (`cmd game set`), frametimes (`dumpsys gfxinfo`) y sesión Apex con rollback:
+                  {isBeginner
+                    ? 'Acciones rápidas para mejorar fluidez y empezar a jugar:'
+                    : 'Game Intervention (`cmd game set`), frametimes (`dumpsys gfxinfo`) y sesión Apex con rollback:'}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -654,26 +686,26 @@ export function JuegosView() {
                     onClick={() => applyGameIntervention(selected, 90, 0.85)}
                     className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
                   >
-                    90 FPS · 0.85x
+                    {isBeginner ? 'Más fluidez' : '90 FPS · 0.85x'}
                   </button>
                   <button
                     type="button"
                     onClick={() => inspectGfxFrametime(selected)}
                     className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
                   >
-                    Medir Jank (gfxinfo)
+                    {isBeginner ? 'Revisar tirones' : 'Medir Jank (gfxinfo)'}
                   </button>
                   <button
                     type="button"
                     onClick={() => startSessionWithDnd(selected)}
                     className="ac-btn-primary px-3 py-2 text-xs font-medium min-h-[38px] ac-focus"
                   >
-                    Iniciar sesión Apex
+                    {isBeginner ? 'Empezar partida' : 'Iniciar sesión Apex'}
                   </button>
                 </div>
                 {selected.lastGfxReport && (
                   <p className="text-xs font-mono-tabular text-[var(--ac-accent)]">
-                    {selected.lastGfxReport}
+                    {isBeginner ? 'Vista previa web: la lectura real de fluidez se realiza en la app Android.' : selected.lastGfxReport}
                   </p>
                 )}
               </div>
@@ -681,13 +713,17 @@ export function JuegosView() {
               <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-medium">Optimización AOT bajo demanda (`cmd package compile -f`)</p>
+                    <p className="text-sm font-medium">
+                      {isBeginner ? 'Preparar juego para abrir más rápido' : 'Optimización AOT bajo demanda (`cmd package compile -f`)'}
+                    </p>
                     <p className="text-xs text-[var(--ac-ink-muted)]">
-                      {selected.aotCompiledMode
-                        ? `Compilado previamente (${selected.aotCompiledMode})`
-                        : selected.artCompiled
-                          ? 'Compilado previamente con cmd package compile'
-                          : 'Reduce micro-stuttering compilando dex → nativo (timeout 60 s en APK)'}
+                      {isBeginner
+                        ? selected.artCompiled ? 'Ya optimizado anteriormente.' : 'Ayuda a reducir micro-tirones en la app Android.'
+                        : selected.aotCompiledMode
+                          ? `Compilado previamente (${selected.aotCompiledMode})`
+                          : selected.artCompiled
+                            ? 'Compilado previamente con cmd package compile'
+                            : 'Reduce micro-stuttering compilando dex → nativo (timeout 60 s en APK)'}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -724,7 +760,9 @@ export function JuegosView() {
               <div>
                 <h3 className="font-display text-lg font-semibold">HUD real de sesión</h3>
                 <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Telemetría de temperatura, batería, RAM, Hz y cronómetro sin superposiciones invasivas.
+                  {isBeginner
+                    ? 'Temperatura, batería, memoria y tiempo de juego sin estorbar tus controles.'
+                    : 'Telemetría de temperatura, batería, RAM, Hz y cronómetro sin superposiciones invasivas.'}
                 </p>
               </div>
             </div>
@@ -747,7 +785,8 @@ export function JuegosView() {
               <div className="ac-surface-muted p-3">
                 <p className="text-[11px] text-[var(--ac-ink-muted)]">RAM / Panel</p>
                 <p className="font-mono-tabular text-base font-semibold mt-0.5">
-                  {state.telemetry.ramUsedGb !== null ? `${state.telemetry.ramUsedGb} GB` : 'N/D'} · {selected?.targetHz ?? state.settings.refreshMode} Hz
+                  {state.telemetry.ramUsedGb !== null ? `${state.telemetry.ramUsedGb} GB` : 'N/D'}
+                  {!isBeginner ? ` · ${selected?.targetHz ?? state.settings.refreshMode} Hz` : ''}
                 </p>
               </div>
               <div className="ac-surface-muted p-3">
@@ -810,7 +849,7 @@ export function JuegosView() {
                     <span className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">No instalado</span>
                   </div>
                   <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] mt-1 break-all">
-                    {g.packageName} · {g.region}
+                    {isBeginner ? g.region : `${g.packageName} · ${g.region}`}
                   </p>
                 </div>
               ))}

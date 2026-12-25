@@ -1,9 +1,20 @@
 import React, { useState } from 'react';
-import { Download, Lock, RotateCcw, Search, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Lock,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+} from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { decryptJournalEntry, redactDiagnosticText, verifyJournalChain } from '../core/crypto';
 import { PARITY_MATRIX } from '../core/defaults';
 import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
+import { beginnerJournalStatusLabel, formatStorageTrimStatus, humanizeForBeginners } from '../core/antiJargon';
 import { JournalEntry, JournalStatus } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -24,10 +35,16 @@ export function DiarioView() {
   const [chainResult, setChainResult] = useState<{ valid: boolean; checked: number; brokenAtId: string | null } | null>(null);
   const [decryptedId, setDecryptedId] = useState<string | null>(null);
   const [decryptedText, setDecryptedText] = useState<string>('');
+  const [expandedTechIds, setExpandedTechIds] = useState<Record<string, boolean>>({});
   const [showClearModal, setShowClearModal] = useState(false);
   const [diagResults, setDiagResults] = useState<DiagCheck[] | null>(null);
 
+  const isBeginner = state.uxMode === 'principiante';
   const newestReversible = state.journal.find((j) => j.reversible && !j.rolledBack && j.keyPath);
+
+  const toggleTech = (id: string) => {
+    setExpandedTechIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const filtered = state.journal.filter((j) => {
     if (statusFilter !== 'ALL' && j.status !== statusFilter) return false;
@@ -35,8 +52,8 @@ export function DiarioView() {
     const q = search.toLowerCase();
     return (
       j.action.toLowerCase().includes(q) ||
-      j.command.toLowerCase().includes(q) ||
-      j.moduleId.toLowerCase().includes(q) ||
+      (!isBeginner && j.command.toLowerCase().includes(q)) ||
+      (!isBeginner && j.moduleId.toLowerCase().includes(q)) ||
       (j.diagnosticDetail?.toLowerCase().includes(q) ?? false)
     );
   });
@@ -46,8 +63,12 @@ export function DiarioView() {
     setChainResult(res);
     pushToast(
       res.valid
-        ? `Cadena SHA-256 íntegra (${res.checked} entradas verificadas).`
-        : `Integridad rota en ${res.brokenAtId}.`,
+        ? isBeginner
+          ? `Tu historial está íntegro (${res.checked} registro${res.checked === 1 ? '' : 's'}).`
+          : `Cadena SHA-256 íntegra (${res.checked} entradas verificadas).`
+        : isBeginner
+          ? 'Se detectó un registro que no coincide.'
+          : `Integridad rota en ${res.brokenAtId}.`,
       res.valid ? 'ok' : 'danger',
     );
   };
@@ -58,14 +79,14 @@ export function DiarioView() {
       setDecryptedId(entry.id);
       setDecryptedText(JSON.stringify(plain, null, 2));
     } catch {
-      pushToast('No se pudo descifrar la entrada (clave inválida o rotada).', 'danger');
+      pushToast('No se pudo abrir el detalle cifrado.', 'danger');
     }
   };
 
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.2.0',
+        app: 'Atlas Core v4.2.2',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -75,6 +96,8 @@ export function DiarioView() {
         entries: state.journal.map((j) => ({
           seq: j.seq,
           status: j.status,
+          probeStatus: j.probeStatus ?? 'NOT_APPLICABLE',
+          exitCode: j.exitCode,
           moduleId: j.moduleId,
           command: j.command,
           diagnosticDetail: j.diagnosticDetail,
@@ -86,14 +109,11 @@ export function DiarioView() {
       2,
     );
     const redacted = redactDiagnosticText(raw, state.settings.privateDnsHost);
-    const blob = new Blob([redacted], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `atlas-core-diario-redactado-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    pushToast('Diario exportado con DNS privado y secretos redactados.', 'ok');
+    downloadTextFile(`atlas-core-diario-redactado-${Date.now()}.json`, redacted, 'application/json');
+    pushToast(
+      isBeginner ? 'Historial exportado sin datos privados.' : 'Diario exportado con DNS privado y secretos redactados.',
+      'ok',
+    );
   };
 
   const handleRunSafeDiagnostic = async () => {
@@ -101,18 +121,22 @@ export function DiarioView() {
     const hasPrivateDns = Boolean(state.settings.privateDnsHost.trim());
     const checks: DiagCheck[] = [
       {
-        id: 'diag.shizuku',
-        label: 'Conexión con Shizuku',
-        desc: 'Comprueba si el modo actual permite cambios sin root.',
-        before: state.privilegeMode === 'shizuku' ? 'Shizuku seleccionado' : 'Solo lectura',
-        after: 'Sin cambios (espejo web)',
+        id: 'diag.priv',
+        label: isBeginner ? 'Permiso para hacer ajustes' : 'Conexión con Shizuku',
+        desc: isBeginner
+          ? 'Comprueba si Atlas Core puede aplicar mejoras seguras.'
+          : 'Comprueba si el modo actual permite cambios sin root.',
+        before: state.privilegeMode === 'shizuku' ? 'Disponible' : 'Solo lectura',
+        after: 'Sin cambios',
         status: state.privilegeMode === 'shizuku' ? 'OK' : 'READ_ONLY',
-        detail: 'En el APK nativo consulta Shizuku.pingBinder() y UID 2000 real.',
+        detail: isBeginner
+          ? 'En la app Android se comprueba el permiso real del sistema.'
+          : 'En el APK nativo consulta Shizuku.pingBinder() y UID 2000 real.',
       },
       {
         id: 'diag.thermal',
         label: 'Temperatura y batería',
-        desc: 'Verifica que el equipo esté en zona segura.',
+        desc: 'Verifica que el equipo esté en una zona segura.',
         before: `${state.telemetry.tempC !== null ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (sim)' : ''}` : 'N/D'} · ${state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'N/D'}`,
         after:
           state.telemetry.tempC === null
@@ -120,7 +144,7 @@ export function DiarioView() {
             : state.telemetry.tempC <= 38
               ? 'Normal'
               : state.telemetry.tempC >= 42
-                ? 'Crítico'
+                ? 'Alta'
                 : 'Precaución',
         status:
           state.telemetry.tempC === null
@@ -132,112 +156,97 @@ export function DiarioView() {
                 : 'OK',
         detail:
           state.telemetry.tempC === null
-            ? 'El navegador no expone temperatura real; el APK lee sensores nativos.'
+            ? 'El navegador no expone temperatura real; la app Android lee el sensor.'
             : state.telemetry.tempC <= 38
-              ? 'Zona térmica normal (≤38 °C).'
-              : 'Guarda térmica activa: mantenimiento pesado en pausa.',
+              ? 'Temperatura normal.'
+              : 'Protección por calor activa.',
       },
       {
         id: 'diag.anim',
-        label: 'Animaciones (perfil intacto)',
-        desc: 'Lee la escala actual sin cambiar tu perfil.',
+        label: 'Fluidez y animaciones',
+        desc: 'Lee tu ajuste actual sin cambiar tu perfil.',
         before: `${state.settings.animationScale}x`,
-        after: `Sin cambios (perfil ${state.activeProfileId})`,
+        after: `Sin cambios (${state.activeProfileId})`,
         status: 'OK',
-        detail: 'En el APK nativo lee las 3 claves (window, transition, animator).',
+        detail: isBeginner ? 'Tu perfil permanece igual.' : 'En el APK lee window, transition y animator.',
       },
       {
-        id: 'diag.hz',
-        label: 'Fluidez de pantalla (Hz)',
-        desc: 'Verifica el objetivo de refresco configurado.',
-        before: `${state.settings.refreshMode} Hz`,
+        id: 'diag.net',
+        label: isBeginner ? 'Filtro seguro de internet' : 'DNS privado (protegido)',
+        desc: 'Solo lectura: nunca modifica tu conexión.',
+        before: hasPrivateDns ? 'Configurado (oculto)' : 'Automático',
         after: 'Sin cambios',
         status: 'OK',
-        detail: 'Nota honesta: en paneles dinámicos LTPO/OEM los Hz varían según el contenido.',
-      },
-      {
-        id: 'diag.dns',
-        label: 'DNS privado (protegido)',
-        desc: 'Solo lectura: nunca cambia ni desactiva tu DNS privado.',
-        before: hasPrivateDns ? '[DNS_PRIVADO_REDACTADO]' : 'Automático del operador',
-        after: 'Sin cambios',
-        status: 'OK',
-        detail: hasPrivateDns
-          ? 'DNS privado protegido: no se vuelve automático sin tu confirmación.'
-          : 'Sin DNS privado personalizado configurado.',
-      },
-      {
-        id: 'diag.game_set',
-        label: 'Game Intervention (modo numérico 1/2/3)',
-        desc: 'Valida que cmd game set no envíe texto "performance".',
-        before: 'cmd game set --mode 2',
-        after: 'Validado (sin NumberFormatException)',
-        status: 'OK',
-        detail: '1=estándar, 2=rendimiento, 3=batería.',
-      },
-      {
-        id: 'diag.risk',
-        label: 'Acciones de Riesgo / Avanzadas',
-        desc: 'SystemUI (pkill), TRIM, ART y Lista Negra.',
-        before: 'Protegidas',
-        after: 'Omitidas sin confirmar',
-        status: 'SKIPPED_RISK',
-        detail: 'El diagnóstico nunca ejecuta Riesgo ni cambia tu DNS o perfil sin tu confirmación.',
+        detail: isBeginner
+          ? 'Tu conexión está protegida y no se alteró.'
+          : 'DNS privado protegido: no se vuelve automático sin confirmación.',
       },
       {
         id: 'diag.journal',
-        label: 'Integridad del Diario cifrado',
-        desc: 'Comprueba la cadena SHA-256 de los registros.',
-        before: `${state.journal.length} entradas`,
+        label: isBeginner ? 'Seguridad del historial' : 'Integridad del Diario cifrado',
+        desc: isBeginner
+          ? 'Comprueba que ningún registro haya sido modificado.'
+          : 'Comprueba la cadena SHA-256 de los registros.',
+        before: `${state.journal.length} registro(s)`,
         after: chain.valid ? 'Íntegro' : 'Revisar',
         status: chain.valid ? 'OK' : 'FAIL',
-        detail: chain.valid ? `Cadena verificada (${chain.checked} entradas).` : `Discrepancia en ${chain.brokenAtId}.`,
+        detail: chain.valid
+          ? isBeginner
+            ? 'Todos los registros están en orden.'
+            : `Cadena verificada (${chain.checked} entradas).`
+          : 'Se detectó una diferencia en el historial.',
       },
     ];
     setDiagResults(checks);
-    pushToast(`Diagnóstico completado: ${checks.filter((c) => c.status === 'OK').length}/${checks.length} OK (DNS y perfil sin cambios).`, 'ok');
+    pushToast(
+      `Comprobación completa: ${checks.filter((c) => c.status === 'OK').length}/${checks.length} bien.`,
+      'ok',
+    );
   };
 
   const handleExportDiagnosticReport = (format: 'json' | 'md' | 'csv' = 'json') => {
     if (!diagResults) return;
     if (format === 'csv') {
-      const csv = parityMatrixToCsv(PARITY_MATRIX);
-      downloadTextFile(`atlas-core-paridad-${Date.now()}.csv`, csv, 'text/csv;charset=utf-8');
-      pushToast('Tabla de paridad exportada en CSV (sin datos personales).', 'ok');
+      downloadTextFile(`atlas-core-paridad-${Date.now()}.csv`, parityMatrixToCsv(PARITY_MATRIX), 'text/csv;charset=utf-8');
+      pushToast('Exportación CSV lista.', 'ok');
       return;
     }
     if (format === 'md') {
-      const header = `# Atlas Core v4.2.0 — Informe de Diagnóstico y Paridad\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n- DNS privado: ${state.settings.privateDnsHost ? '[DNS_PRIVADO_REDACTADO]' : 'Automático'}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
-      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.2.0')}`, state.settings.privateDnsHost);
-      downloadTextFile(`atlas-core-diagnostico-paridad-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
-      pushToast('Informe de diagnóstico + paridad exportado en Markdown (redactado).', 'ok');
+      const header = `# Atlas Core v4.2.2 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.2.2')}`, state.settings.privateDnsHost);
+      downloadTextFile(`atlas-core-diagnostico-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
+      pushToast('Informe Markdown exportado (redactado).', 'ok');
       return;
     }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.2.0',
+        app: 'Atlas Core v4.2.2',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
         activeProfileId: state.activeProfileId,
         checks: diagResults,
-        parityMatrix: PARITY_MATRIX,
       },
       null,
       2,
     );
-    const redacted = redactDiagnosticText(raw, state.settings.privateDnsHost);
-    downloadTextFile(`atlas-core-diagnostico-seguro-${Date.now()}.json`, redacted, 'application/json');
-    pushToast('Reporte de diagnóstico seguro + tabla de paridad exportado (JSON redactado).', 'ok');
+    downloadTextFile(
+      `atlas-core-diagnostico-seguro-${Date.now()}.json`,
+      redactDiagnosticText(raw, state.settings.privateDnsHost),
+      'application/json',
+    );
+    pushToast('Reporte de diagnóstico exportado (redactado).', 'ok');
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Diario de cambios</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Diario de cambios</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            Historial cifrado (AES-256-GCM) para revisar qué cambió antes y después, o revertirlo.
+            {isBeginner
+              ? 'Aquí ves qué cambió en lenguaje claro y puedes deshacerlo cuando quieras.'
+              : 'Historial cifrado (AES-256-GCM) con trazas completas, sondas reales y restauración segura.'}
           </p>
         </div>
 
@@ -248,23 +257,25 @@ export function DiarioView() {
             className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap border-[var(--ac-accent)] text-[var(--ac-accent)] ac-focus"
           >
             <Stethoscope className="w-3.5 h-3.5" />
-            Prueba / Diagnóstico
+            Comprobar estado
           </button>
-          <button
-            type="button"
-            onClick={handleVerifyChain}
-            className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Verificar SHA-256
-          </button>
+          {!isBeginner && (
+            <button
+              type="button"
+              onClick={handleVerifyChain}
+              className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Verificar SHA-256
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportRedacted}
             className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
           >
             <Download className="w-3.5 h-3.5" />
-            Exportar redactado
+            {isBeginner ? 'Exportar copia' : 'Exportar redactado'}
           </button>
           <button
             type="button"
@@ -278,7 +289,7 @@ export function DiarioView() {
           <button
             type="button"
             onClick={() => rollbackAll()}
-            className="ac-btn-primary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
+            className="ac-btn-gradient px-3.5 py-2 text-xs font-bold min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Deshacer todo
@@ -296,39 +307,41 @@ export function DiarioView() {
       </div>
 
       {diagResults && (
-        <div className="ac-surface p-5 space-y-3 border border-[var(--ac-accent)]/40">
+        <div className="ac-card-expressive p-5 space-y-3 border-[var(--ac-border-strong)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-semibold">Resultado Prueba / Diagnóstico seguro</h2>
+              <h2 className="font-display text-base font-semibold">Resultado de la comprobación</h2>
               <p className="text-xs text-[var(--ac-ink-muted)]">
-                Sin cambiar tu DNS ni perfil, ni ejecutar acciones de Riesgo sin confirmar.
+                No se modificó tu conexión ni tu perfil.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => handleExportDiagnosticReport('json')}
-                className="ac-btn-primary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Download className="w-3.5 h-3.5" />
-                JSON + Paridad
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExportDiagnosticReport('md')}
                 className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
               >
                 <Download className="w-3.5 h-3.5" />
-                Markdown
+                Exportar JSON
               </button>
-              <button
-                type="button"
-                onClick={() => handleExportDiagnosticReport('csv')}
-                className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Paridad CSV
-              </button>
+              {!isBeginner && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleExportDiagnosticReport('md')}
+                    className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] ac-focus"
+                  >
+                    Markdown
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportDiagnosticReport('csv')}
+                    className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] ac-focus"
+                  >
+                    Exportar CSV
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setDiagResults(null)}
@@ -352,12 +365,18 @@ export function DiarioView() {
                 <div key={c.id} className="ac-surface-muted p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold">{c.label}</p>
-                    <span className="font-mono-tabular text-[10px] font-semibold" style={{ color: tone }}>
-                      {c.status}
+                    <span className="text-[11px] font-semibold" style={{ color: tone }}>
+                      {c.status === 'OK'
+                        ? 'Bien'
+                        : c.status === 'READ_ONLY'
+                          ? 'Solo lectura'
+                          : c.status === 'WARN'
+                            ? 'Atención'
+                            : 'Revisar'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--ac-ink-muted)]">{c.desc}</p>
-                  <p className="font-mono-tabular text-[11px]">
+                  <p className="text-[11px]">
                     Antes: {c.before} · Después: {c.after}
                   </p>
                   <p className="text-[11px]" style={{ color: tone }}>
@@ -370,9 +389,9 @@ export function DiarioView() {
         </div>
       )}
 
-      {chainResult && (
+      {chainResult && !isBeginner && (
         <div
-          className="p-4 rounded-[var(--ac-radius-sm)] border text-sm"
+          className="p-4 rounded-[16px] border text-sm"
           style={{
             backgroundColor: chainResult.valid ? 'var(--ac-ok-soft)' : 'var(--ac-danger-soft)',
             borderColor: chainResult.valid ? 'var(--ac-ok)' : 'var(--ac-danger)',
@@ -384,7 +403,7 @@ export function DiarioView() {
         </div>
       )}
 
-      {/* Filters */}
+      {/* Search + filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -392,81 +411,94 @@ export function DiarioView() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar acción, comando o detalle…"
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface)] ac-focus"
+            placeholder={isBeginner ? 'Buscar un cambio…' : 'Buscar acción, comando o detalle…'}
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] ac-focus"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'ALL' | JournalStatus)}
-          className="px-3 py-2 text-xs rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface)] min-h-[40px] ac-focus"
+          className="px-3 py-2 text-xs rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] min-h-[40px] ac-focus"
         >
-          <option value="ALL">Todos los estados ({state.journal.length})</option>
-          <option value="OK">OK</option>
-          <option value="ROLLED_BACK">ROLLED_BACK</option>
-          <option value="FAILED_VERIFICATION">FAILED_VERIFICATION</option>
-          <option value="BLOCKED_THERMAL">BLOCKED_THERMAL</option>
-          <option value="BLOCKED_PRIVILEGE">BLOCKED_PRIVILEGE</option>
-          <option value="BLOCKED_ALLOWLIST">BLOCKED_ALLOWLIST</option>
-          <option value="RISK_OVERRIDE">RISK_OVERRIDE</option>
+          <option value="ALL">Todos ({state.journal.length})</option>
+          <option value="OK">{isBeginner ? 'Completado' : 'OK'}</option>
+          <option value="ROLLED_BACK">{isBeginner ? 'Deshecho' : 'ROLLED_BACK'}</option>
+          <option value="FAILED_VERIFICATION">{isBeginner ? 'No comprobado' : 'FAILED_VERIFICATION'}</option>
+          <option value="BLOCKED_THERMAL">{isBeginner ? 'Pausado por calor' : 'BLOCKED_THERMAL'}</option>
+          <option value="BLOCKED_PRIVILEGE">{isBeginner ? 'Requiere permiso' : 'BLOCKED_PRIVILEGE'}</option>
+          <option value="BLOCKED_ALLOWLIST">{isBeginner ? 'No permitido' : 'BLOCKED_ALLOWLIST'}</option>
         </select>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="ac-surface p-10 text-center space-y-2">
+        <div className="ac-card-expressive p-10 text-center space-y-2">
           <Lock className="w-6 h-6 mx-auto text-[var(--ac-ink-muted)]" />
-          <p className="text-sm font-medium">Sin transacciones registradas en esta vista.</p>
+          <p className="text-sm font-medium">Todavía no hay cambios registrados en esta vista.</p>
           <p className="text-xs text-[var(--ac-ink-muted)]">
-            Ejecuta «Todo listo» en Inicio o ajusta un control en Herramientas para generar tu primera entrada cifrada P-S-E-V-J.
+            Pulsa «Comprobar todo» en el Panel o ajusta una opción en Herramientas para ver aquí el historial.
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((entry) => {
             const isDecrypted = decryptedId === entry.id;
+            const isTechOpen = Boolean(expandedTechIds[entry.id]);
+            const isTrimLike =
+              entry.probeStatus === 'APPLIED_NO_PROBE' ||
+              entry.probeStatus === 'PROBE_FAILED' ||
+              /fstrim/i.test(entry.command);
+            const trimInfo = isTrimLike ? formatStorageTrimStatus(entry.probeStatus, isBeginner) : null;
+
             const statusColor =
-              entry.status === 'OK'
-                ? 'var(--ac-ok)'
-                : entry.status === 'ROLLED_BACK'
-                  ? 'var(--ac-ink-muted)'
-                  : entry.status === 'FAILED_VERIFICATION' || entry.status === 'BLOCKED_ALLOWLIST' || entry.status === 'BLOCKED_THERMAL'
-                    ? 'var(--ac-danger)'
-                    : 'var(--ac-warn)';
+              entry.probeStatus === 'APPLIED_NO_PROBE'
+                ? 'var(--ac-warn)'
+                : entry.probeStatus === 'PROBE_FAILED' || entry.status === 'FAILED_VERIFICATION' || entry.status === 'BLOCKED_ALLOWLIST' || entry.status === 'BLOCKED_THERMAL'
+                  ? 'var(--ac-danger)'
+                  : entry.status === 'ROLLED_BACK'
+                    ? 'var(--ac-ink-muted)'
+                    : 'var(--ac-ok)';
+
+            const statusLabel = isBeginner
+              ? beginnerJournalStatusLabel(entry.status, entry.probeStatus)
+              : entry.probeStatus === 'APPLIED_NO_PROBE'
+                ? 'APPLIED_NO_PROBE'
+                : entry.probeStatus === 'PROBE_FAILED'
+                  ? 'PROBE_FAILED'
+                  : entry.status;
+
+            const simpleTitle = humanizeForBeginners(entry.action, isBeginner);
+            const simpleDetail = trimInfo
+              ? trimInfo.summary
+              : entry.diagnosticDetail
+                ? humanizeForBeginners(entry.diagnosticDetail, isBeginner)
+                : null;
+
             return (
-              <div key={entry.id} className="ac-surface p-5 space-y-3">
+              <div key={entry.id} className="ac-card-expressive p-5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                       <span className="font-mono-tabular text-[var(--ac-ink-muted)]">#{entry.seq}</span>
-                      <span className="font-mono-tabular font-semibold" style={{ color: statusColor }}>
-                        {entry.status}
+                      <span className="font-semibold" style={{ color: statusColor }}>
+                        {statusLabel}
                       </span>
                       <span className="text-[var(--ac-ink-muted)]">·</span>
                       <span className="text-[var(--ac-ink-muted)]">
                         {new Date(entry.timestamp).toLocaleString()}
                       </span>
-                      <span className="text-[var(--ac-ink-muted)]">·</span>
-                      <span className="text-[var(--ac-ink-muted)]">{entry.risk}</span>
                     </div>
-                    <h2 className="font-display text-base font-semibold mt-1">{entry.action}</h2>
-                    <p className="font-mono-tabular text-xs text-[var(--ac-ink-muted)] mt-0.5 break-all">
-                      {entry.command}
-                    </p>
-                    {entry.diagnosticDetail && (
-                      <p className="text-xs text-[var(--ac-warn)] mt-1 leading-snug">
-                        Causa / detalle: {entry.diagnosticDetail}
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">{simpleTitle}</h2>
+                    {simpleDetail && (
+                      <p
+                        className="text-xs leading-relaxed"
+                        style={{ color: entry.probeStatus === 'APPLIED_NO_PROBE' ? 'var(--ac-warn)' : 'var(--ac-ink-muted)' }}
+                      >
+                        {simpleDetail}
                       </p>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => (isDecrypted ? setDecryptedId(null) : handleDecrypt(entry))}
-                      className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[36px] ac-focus"
-                    >
-                      {isDecrypted ? 'Ocultar payload' : 'Descifrar AES-256'}
-                    </button>
                     {entry.reversible && !entry.rolledBack && (
                       <button
                         type="button"
@@ -474,46 +506,78 @@ export function DiarioView() {
                         className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[36px] inline-flex items-center gap-1 ac-focus"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        Revertir
+                        Deshacer
                       </button>
                     )}
                     {entry.rolledBack && (
-                      <span className="text-xs text-[var(--ac-ink-muted)]">Revertido</span>
+                      <span className="text-xs text-[var(--ac-ink-muted)]">Deshecho</span>
+                    )}
+                    {!isBeginner && (
+                      <button
+                        type="button"
+                        onClick={() => toggleTech(entry.id)}
+                        className="ac-btn-secondary px-3 py-2 text-xs font-medium min-h-[36px] inline-flex items-center gap-1 ac-focus"
+                      >
+                        <span>Ver detalle técnico</span>
+                        {isTechOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
                     )}
                   </div>
                 </div>
 
-                {/* P-S-E-V-J Step timeline */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-[var(--ac-border)] text-[11px]">
-                  {entry.steps.map((st, idx) => (
-                    <div key={`${entry.id}_${idx}`} className="ac-surface-muted p-2">
-                      <p className="font-semibold">
-                        {st.phase} · {st.status === 'ok' ? 'OK' : st.status === 'fail' ? 'Fallo' : 'Bloq.'}
+                {/* Detalle técnico íntegro SOLO en modo Avanzado/Experto colapsable */}
+                {!isBeginner && isTechOpen && (
+                  <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <p className="font-mono-tabular text-[var(--ac-ink-muted)] break-all">
+                        cmd: {entry.command}
+                        {typeof entry.exitCode === 'number' ? ` · exit=${entry.exitCode}` : ''}
+                        {entry.probeStatus ? ` · probe=${entry.probeStatus}` : ''}
                       </p>
-                      <p className="text-[var(--ac-ink-muted)] mt-0.5 leading-snug line-clamp-2">{st.detail}</p>
+                      <button
+                        type="button"
+                        onClick={() => (isDecrypted ? setDecryptedId(null) : handleDecrypt(entry))}
+                        className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] ac-focus"
+                      >
+                        {isDecrypted ? 'Ocultar payload' : 'Descifrar AES-256'}
+                      </button>
                     </div>
-                  ))}
-                </div>
 
-                <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)] break-all">
-                  SHA-256: {entry.hash.slice(0, 28)}… ← Prev: {entry.prevHash.slice(0, 18)}… · AAD: {entry.encrypted.aad}
-                </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                      {entry.steps.map((st, idx) => (
+                        <div key={`${entry.id}_${idx}`} className="ac-surface-muted p-2">
+                          <p className="font-semibold">
+                            {st.phase} · {st.status === 'ok' ? 'OK' : st.status === 'fail' ? 'Fallo' : 'Sin sonda/Bloq.'}
+                          </p>
+                          <p className="text-[var(--ac-ink-muted)] mt-0.5 leading-snug">{st.detail}</p>
+                        </div>
+                      ))}
+                    </div>
 
-                {isDecrypted && (
-                  <pre className="p-3 ac-surface-muted text-[11px] font-mono-tabular overflow-x-auto max-h-56">
-                    {decryptedText}
-                  </pre>
+                    <p className="font-mono-tabular text-[10px] text-[var(--ac-ink-muted)] break-all">
+                      SHA-256: {entry.hash.slice(0, 28)}… ← Prev: {entry.prevHash.slice(0, 18)}… · AAD: {entry.encrypted.aad}
+                    </p>
+
+                    {isDecrypted && (
+                      <pre className="p-3 ac-surface-muted text-[11px] font-mono-tabular overflow-x-auto max-h-56">
+                        {decryptedText}
+                      </pre>
+                    )}
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
       )}
+
       <ConfirmModal
         open={showClearModal}
-        title="Limpiar diario"
-        description={`Se borrarán SOLO los ${state.journal.length} registros del historial. NO se borran tus snapshots, ajustes, perfiles, clave de cifrado ni una sesión de juego activa.`}
-        warning="Antes de confirmar puedes pulsar «Exportar redactado» para guardar una copia sin datos sensibles."
+        title="Limpiar diario (No se puede deshacer)"
+        description={`Se borrarán SOLO los ${state.journal.length} registros del historial. NO se borran tus copias previas, ajustes, perfiles ni claves de seguridad.`}
+        warning="No se puede deshacer una vez borrados los registros. Antes de confirmar puedes pulsar «Exportar copia» para guardar un respaldo."
+        requireSecondCheck
+        secondCheckLabel="Confirmo que quiero borrar los registros del diario y entiendo que no se puede deshacer."
         confirmLabel="Sí, limpiar registros"
         danger
         onClose={() => setShowClearModal(false)}
