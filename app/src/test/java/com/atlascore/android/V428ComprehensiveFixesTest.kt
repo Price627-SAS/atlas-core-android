@@ -14,7 +14,6 @@ import com.atlascore.android.core.system.DeveloperOptionsRegistry
 import com.atlascore.android.core.system.GpuHardwareInfo
 import com.atlascore.android.core.system.GpuInspector
 import com.atlascore.android.core.system.HwuiRendererMode
-import com.atlascore.android.core.system.HwuiRendererMode
 import com.atlascore.android.core.system.IndependentDisplayState
 import com.atlascore.android.core.system.StorageSafetyClass
 import com.atlascore.android.core.system.StorageScanStatus

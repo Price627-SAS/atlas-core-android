@@ -107,7 +107,6 @@ import com.atlascore.android.core.system.DuplicateFileGroup
 import com.atlascore.android.core.system.GpuHardwareInfo
 import com.atlascore.android.core.system.GpuInspector
 import com.atlascore.android.core.system.HwuiRendererMode
-import com.atlascore.android.core.system.HwuiRendererMode
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.StorageOverviewReport
 import com.atlascore.android.core.system.TrashVaultBatch

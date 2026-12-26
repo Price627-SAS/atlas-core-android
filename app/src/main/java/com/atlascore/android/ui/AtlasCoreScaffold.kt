@@ -4304,7 +4304,7 @@ private fun DesarrolladorScreen(vm: AtlasViewModel) {
                         bgColor = if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) ac.okSoft else ac.warnSoft
                     )
                     AtlasPillLabel(
-                        text = "GPU: ${gpuInfo.socManufacturer}",
+                        text = "GPU: ${gpuInfo?.socManufacturer}",
                         color = ac.accent,
                         bgColor = ac.accentSoft
                     )
