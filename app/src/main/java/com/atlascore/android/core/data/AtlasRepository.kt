@@ -62,9 +62,12 @@ class AtlasRepository(private val context: Context) {
         val migrated = state.copy(
             allowlist = mergedAllowlist,
             blacklist = mergedBlacklist,
-            onlineAiConfig = migratedOnline,
-            aiModelName = migratedLegacyModelField,
-            aiApiEndpoint = migratedEndpoint
+            onlineAiConfig = com.atlascore.android.core.model.OnlineAiConfig(),
+            aiConversations = emptyList(),
+            activeAiConversationId = null,
+            aiModelName = AtlasPersistedState().aiModelName,
+            aiApiEndpoint = AtlasPersistedState().aiApiEndpoint,
+            lilithLowRiskAutoApproveToolIds = emptySet()
         )
         return when {
             migrated.schemaVersion < 26 -> migrated.copy(

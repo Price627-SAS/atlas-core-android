@@ -1,4 +1,4 @@
-import { AtlasRoute, HerramientasCategory, IaSubSection, LimpiarSubTab, NavSection } from '../types/atlas';
+import { AtlasRoute, HerramientasCategory, LimpiarSubTab, NavSection } from '../types/atlas';
 
 export interface NavHistoryState {
   entries: AtlasRoute[];
@@ -8,16 +8,7 @@ export interface NavHistoryState {
 export function normalizeRoute(input: NavSection | AtlasRoute): AtlasRoute {
   const raw: AtlasRoute = typeof input === 'string' ? { section: input } : { ...input };
   if (raw.section === 'modulos' || raw.section === 'sistema' || raw.section === 'diario' || raw.section === 'auditoria') {
-    return {
-      section: 'ia',
-      iaSub: raw.section,
-    };
-  }
-  if (raw.section === 'ia') {
-    return {
-      section: 'ia',
-      iaSub: raw.iaSub ?? 'hub',
-    };
+    return { section: raw.section };
   }
   if (raw.section === 'herramientas') {
     return {
@@ -38,7 +29,6 @@ export function routesEqual(a: AtlasRoute, b: AtlasRoute): boolean {
   return (
     a.section === b.section &&
     (a.category ?? undefined) === (b.category ?? undefined) &&
-    (a.iaSub ?? undefined) === (b.iaSub ?? undefined) &&
     (a.limpiarTab ?? undefined) === (b.limpiarTab ?? undefined)
   );
 }
@@ -88,14 +78,6 @@ const CATEGORY_LABELS: Record<HerramientasCategory, string> = {
   avanzado: 'Avanzado',
 };
 
-const IA_SUB_LABELS: Record<IaSubSection, string> = {
-  hub: 'Lilith',
-  modulos: 'Complementos',
-  sistema: 'Mi teléfono',
-  diario: 'Diario',
-  auditoria: 'Comprobaciones',
-};
-
 const LIMPIAR_SUB_LABELS: Record<LimpiarSubTab, string> = {
   memoria: 'Memoria RAM',
   archivos: 'Archivos y cachés',
@@ -112,10 +94,14 @@ export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
       return ['Limpiar', LIMPIAR_SUB_LABELS[route.limpiarTab ?? 'memoria']];
     case 'herramientas':
       return ['Panel', CATEGORY_LABELS[route.category ?? 'pantalla']];
-    case 'ia':
-      return route.iaSub && route.iaSub !== 'hub'
-        ? ['Lilith', IA_SUB_LABELS[route.iaSub]]
-        : ['Lilith'];
+    case 'modulos':
+      return ['Catálogo'];
+    case 'sistema':
+      return ['Ajustes'];
+    case 'diario':
+      return ['Diario'];
+    case 'auditoria':
+      return ['Permisos'];
     default:
       return ['Panel'];
   }
@@ -123,7 +109,7 @@ export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
 
 export function isSecondaryRoute(route: AtlasRoute): boolean {
   if (route.section === 'herramientas') return true;
-  if (route.section === 'ia' && route.iaSub && route.iaSub !== 'hub') return true;
+  if (route.section === 'modulos' || route.section === 'sistema' || route.section === 'diario' || route.section === 'auditoria') return true;
   if (route.section === 'limpiar' && route.limpiarTab && route.limpiarTab !== 'memoria') return true;
   return false;
 }

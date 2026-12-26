@@ -438,7 +438,7 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
               {onNavigate && (
                 <button
                   type="button"
-                  onClick={() => onNavigate({ section: 'ia', iaSub: 'sistema' })}
+                  onClick={() => onNavigate({ section: 'sistema' })}
                   className="ac-btn-secondary w-full py-2.5 text-xs font-semibold ac-focus"
                 >
                   Abrir todos los temas Claro / Oscuro →
@@ -1037,7 +1037,7 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
                   {onNavigate && (
                     <button
                       type="button"
-                      onClick={() => onNavigate({ section: 'ia', iaSub: 'auditoria' })}
+                      onClick={() => onNavigate({ section: 'auditoria' })}
                       className="text-xs font-semibold text-[var(--ac-accent)] hover:underline shrink-0 ac-focus"
                     >
                       Permisos por app →

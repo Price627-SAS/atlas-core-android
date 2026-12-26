@@ -196,6 +196,11 @@ function applyThemeToDocument(theme: ThemeConfig, pref: DarkModePreference) {
 
 function loadPersistedState(): AtlasState {
   try {
+    try {
+      window.sessionStorage.removeItem('atlas.pendingLilithPrompt');
+    } catch {
+      // Session storage can be unavailable in private browsing.
+    }
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     const base = createInitialState();
     if (!raw) return base;
@@ -215,6 +220,10 @@ function loadPersistedState(): AtlasState {
         ...parsed,
         version: 29,
         allowlist: base.allowlist,
+        aiMessages: [],
+        aiConversations: [],
+        activeAiConversationId: '',
+        onlineAiConfig: base.onlineAiConfig,
         theme: { ...base.theme, ...(parsed.theme ?? {}) },
         settings: { ...base.settings, ...(parsed.settings ?? {}) },
         telemetry: { ...base.telemetry, ...(parsed.telemetry ?? {}) },
@@ -225,44 +234,30 @@ function loadPersistedState(): AtlasState {
         })),
       };
     }
-    const rawOnline = (parsed.onlineAiConfig ?? base.onlineAiConfig) as unknown as Record<string, unknown>;
-    const rawProvider = (typeof rawOnline?.provider === 'string' ? rawOnline.provider : 'local') as NonNullable<AtlasState['onlineAiConfig']>['provider'];
-    const rawModel = typeof rawOnline?.model === 'string' ? rawOnline.model : 'atlas-neural-local';
-    const rawCustomized = rawOnline?.modelCustomized === true;
-    const isDeprecatedGemini =
-      rawProvider === 'gemini' &&
-      ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro', 'gemini-2.0-flash', 'gemini-2.0-pro', 'gemini-2.0-flash-thinking'].includes(rawModel.trim());
-    const migratedModel =
-      rawProvider === 'gemini' && (isDeprecatedGemini || (!rawCustomized && (rawModel === '' || rawModel === 'gemini-2.5-flash')))
-        ? 'gemini-3.5-flash-lite'
-        : rawModel;
-    const sanitizedOnlineConfig = {
-      provider: rawProvider,
-      model: migratedModel,
-      baseUrl: typeof rawOnline?.baseUrl === 'string' ? rawOnline.baseUrl : '',
-      modelCustomized: rawCustomized,
-      enableWebSearchGrounding: rawOnline?.enableWebSearchGrounding !== false,
-    };
-
+    const savedProfiles = Array.isArray(parsed.profiles)
+      ? parsed.profiles.map((profile) =>
+          profile.id === LILITH_AI_PROFILE_ID
+            ? {
+                ...profile,
+                name: 'Ajuste automático',
+                description: 'Adapta algunos ajustes con reglas locales, dentro de límites seguros y con opción de revertir.',
+              }
+            : profile,
+        )
+      : base.profiles;
     return {
       ...base,
       ...parsed,
       allowlist: base.allowlist,
-      onlineAiConfig: sanitizedOnlineConfig,
-      aiConversations:
-        Array.isArray(parsed.aiConversations) && parsed.aiConversations.length > 0
-          ? parsed.aiConversations
-          : base.aiConversations,
+      aiMessages: [],
+      aiConversations: [],
+      activeAiConversationId: '',
+      onlineAiConfig: base.onlineAiConfig,
       frozenAppRecords: Array.isArray(parsed.frozenAppRecords) ? parsed.frozenAppRecords : [],
-      lilithActionLog: Array.isArray(parsed.lilithActionLog) ? parsed.lilithActionLog : [],
-      lilithLowRiskAutoApproveToolIds: Array.isArray(parsed.lilithLowRiskAutoApproveToolIds)
-        ? parsed.lilithLowRiskAutoApproveToolIds
-        : [],
-      profiles: Array.isArray(parsed.profiles)
-        ? (parsed.profiles.some((p) => p.id === LILITH_AI_PROFILE_ID)
-            ? parsed.profiles
-            : [...parsed.profiles, ...DEFAULT_PROFILES.filter((p) => p.id === LILITH_AI_PROFILE_ID)])
-        : base.profiles,
+      lilithLowRiskAutoApproveToolIds: [],
+      profiles: savedProfiles.some((profile) => profile.id === LILITH_AI_PROFILE_ID)
+        ? savedProfiles
+        : [...savedProfiles, ...DEFAULT_PROFILES.filter((profile) => profile.id === LILITH_AI_PROFILE_ID)],
       lilithAdaptiveProfile: parsed.lilithAdaptiveProfile
         ? {
             ...createInitialLilithAdaptiveState(),

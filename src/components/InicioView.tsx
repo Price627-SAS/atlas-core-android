@@ -7,14 +7,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CloudSun,
   Cpu,
   ExternalLink,
   Gamepad2,
   Gauge,
   MemoryStick,
-  MessageSquare,
-  Mic,
   Monitor,
   Moon,
   PauseCircle,
@@ -23,7 +20,6 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
   Thermometer,
   Trash2,
@@ -54,7 +50,6 @@ import {
   LilithProfileSignals,
 } from '../core/lilithAdaptiveProfile';
 import { ConfirmModal } from './ConfirmModal';
-import { LilithAvatar } from './LilithAvatar';
 
 interface InicioViewProps {
   onNavigate: (target: NavSection | AtlasRoute) => void;
@@ -80,7 +75,6 @@ export function InicioView({ onNavigate }: InicioViewProps) {
   const [checkProgress, setCheckProgress] = useState<{ done: number; total: number; current: string } | null>(null);
   const [checkItems, setCheckItems] = useState<SystemCheckItem[]>([]);
   const [showCheckTech, setShowCheckTech] = useState(false);
-  const [voiceHeroStatus, setVoiceHeroStatus] = useState<{ kind: 'idle' | 'listening' | 'error'; text: string } | null>(null);
 
   const [runningBench, setRunningBench] = useState(false);
   const [benchHistory, setBenchHistory] = useState<RealBenchmarkRun[]>(() =>
@@ -120,7 +114,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     [state],
   );
 
-  // Auto-pause heavy tasks and notify Lilith when temperature crosses caution/critical threshold
+  // Pause heavy tasks when the measured temperature crosses a caution threshold.
   useEffect(() => {
     if (thermalGuard.shouldPauseHeavyTasks && !state.heavyTasksPausedByThermal) {
       const alertText =
@@ -137,7 +131,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             role: 'local',
             text: alertText,
             at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.8',
+            model: 'Reglas locales de Atlas Core',
           },
         ],
       }));
@@ -164,7 +158,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
             : 'Tareas pesadas reanudadas. Seguiré vigilando la temperatura.',
           at: new Date().toISOString(),
-          model: 'Lilith IA v4.2.8',
+          model: 'Reglas locales de Atlas Core',
         },
       ],
     }));
@@ -233,73 +227,6 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     } finally {
       setRunningBench(false);
     }
-  };
-
-  const handleQuickVoiceCheck = () => {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-      };
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setVoiceHeroStatus({
-        kind: 'error',
-        text: 'Tu navegador no tiene micrófono de voz integrado. Pulsa «Escribir» o «Clima de hoy».',
-      });
-      pushToast('Voz no compatible aquí; usa Escribir o «Clima de hoy».', 'info');
-      return;
-    }
-    try {
-      const rec = new SpeechRec();
-      rec.lang = state.locale === 'en' ? 'en-US' : 'es-ES';
-      setVoiceHeroStatus({ kind: 'listening', text: 'Escuchando… dime en qué te ayudo (por ejemplo, «Clima de hoy»).' });
-      rec.onresult = (e) => {
-        const transcript = e.results[0]?.[0]?.transcript ?? '';
-        setVoiceHeroStatus({ kind: 'idle', text: `Escuché «${transcript}». Abriendo chat con Lilith.` });
-        try {
-          window.sessionStorage.setItem('atlas.pendingLilithPrompt', transcript);
-        } catch {
-          // ignore
-        }
-        onNavigate({ section: 'ia', iaSub: 'hub' });
-      };
-      rec.onerror = () => {
-        setVoiceHeroStatus({
-          kind: 'error',
-          text: 'No pudimos activar el micrófono. Puedes escribir directamente con Lilith.',
-        });
-      };
-      rec.onend = () => {
-        setVoiceHeroStatus((prev) => (prev?.kind === 'listening' ? null : prev));
-      };
-      rec.start();
-    } catch {
-      setVoiceHeroStatus({
-        kind: 'error',
-        text: 'No fue posible iniciar el micrófono. Usa Escribir o «Clima de hoy».',
-      });
-    }
-  };
-
-  const handleOpenWeather = () => {
-    try {
-      window.sessionStorage.setItem('atlas.pendingLilithPrompt', '¿Cuál es el clima de hoy?');
-    } catch {
-      // ignore
-    }
-    onNavigate({ section: 'ia', iaSub: 'hub' });
   };
 
   const handleSelectMode = (pref: DarkModePreference) => {
@@ -458,7 +385,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             { id: 'pantalla', label: 'Pantalla', icon: Monitor, action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }) },
             { id: 'memoria', label: 'Memoria', icon: MemoryStick, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }) },
             { id: 'banco', label: 'Modo Banco', icon: ShieldCheck, action: () => onNavigate({ section: 'herramientas', category: 'apps' }) },
-            { id: 'diario', label: 'Diario', icon: BookLock, action: () => onNavigate({ section: 'ia', iaSub: 'diario' }) },
+            { id: 'diario', label: 'Diario', icon: BookLock, action: () => onNavigate({ section: 'diario' }) },
             { id: 'juegos', label: 'Juegos', icon: Gamepad2, action: () => onNavigate({ section: 'juegos' }) },
             { id: 'modulos', label: 'Módulos', icon: Blocks, action: () => onNavigate({ section: 'modulos' }) },
             { id: 'sistema', label: 'Sistema', icon: Settings, action: () => onNavigate({ section: 'sistema' }) },
@@ -479,87 +406,14 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </div>
       </section>
 
-      {/* 1. Hero Lilith IA Pulido (Avatar vectorial SVG + botones claros + Clima de hoy + estado de voz) */}
       <section className="ac-hero-glow p-5 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
-          <LilithAvatar size="lg" listening={voiceHeroStatus?.kind === 'listening'} />
-          <div className="min-w-0 flex-1 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ac-ink-muted)]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ac-accent)]">
-                <Sparkles className="w-3.5 h-3.5" />
-                Lilith IA
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Asistente privada en tu equipo</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">Atlas Core v4.2.8</span>
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance">
-              Hola, soy Lilith. ¿Revisamos cómo está tu equipo hoy?
-            </h1>
-            <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed max-w-2xl">
-              {isBeginner
-                ? 'Te acompaño para cuidar batería, temperatura, espacio y apps congeladas en lenguaje sencillo, sin cambiar nada sin tu permiso.'
-                : 'Supervisión local con comprobaciones reales de 12 puntos, proveedores IA opcionales y respaldo reversible en diario cifrado.'}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={handleQuickVoiceCheck}
-                className={`px-5 py-3 text-sm font-bold min-h-[46px] inline-flex items-center gap-2 rounded-full transition-all ac-focus ${
-                  voiceHeroStatus?.kind === 'listening'
-                    ? 'bg-[var(--ac-danger)] text-white shadow-lg animate-pulse'
-                    : 'ac-btn-gradient'
-                }`}
-                aria-label="Hablar con Lilith"
-              >
-                <Mic className="w-4 h-4 shrink-0" />
-                <span>{voiceHeroStatus?.kind === 'listening' ? 'Escuchando…' : 'Hablar con Lilith'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate({ section: 'ia', iaSub: 'hub' })}
-                className="ac-btn-secondary px-4 py-3 text-sm font-semibold min-h-[46px] inline-flex items-center gap-2 rounded-full ac-focus"
-              >
-                <MessageSquare className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-                <span>Escribir</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenWeather}
-                className="px-4 py-3 text-xs sm:text-sm font-semibold min-h-[46px] rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-accent)] inline-flex items-center gap-2 transition-colors ac-focus"
-              >
-                <CloudSun className="w-4 h-4 text-[var(--ac-accent-secondary,var(--ac-ok))] shrink-0" />
-                <span>Clima de hoy</span>
-              </button>
-            </div>
-
-            {voiceHeroStatus && (
-              <div
-                role="status"
-                className={`mt-2 px-3.5 py-2 rounded-[14px] text-xs font-medium flex items-center justify-between gap-2 border ${
-                  voiceHeroStatus.kind === 'error'
-                    ? 'bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] border-[var(--ac-danger)]/40'
-                    : voiceHeroStatus.kind === 'listening'
-                      ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border-[var(--ac-accent)]/40'
-                      : 'bg-[var(--ac-surface-2)] text-[var(--ac-ink)] border-[var(--ac-border)]'
-                }`}
-              >
-                <span>{voiceHeroStatus.text}</span>
-                <button
-                  type="button"
-                  onClick={() => setVoiceHeroStatus(null)}
-                  className="underline text-[11px] shrink-0"
-                >
-                  Ocultar
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <p className="text-xs font-semibold text-[var(--ac-accent)]">Atlas Core</p>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance mt-2">
+          Tu teléfono, de un vistazo
+        </h1>
+        <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed max-w-2xl mt-2">
+          Revisa el estado del equipo, elige un perfil o busca una herramienta. Los cambios se aplican solo con tu permiso.
+        </p>
       </section>
 
       {/* 2. Tarjeta «Todo listo» con CPU / RAM / Batería + Botón «Comprobar todo» paso a paso */}
@@ -892,7 +746,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             const disabled = disableLilithAdaptiveProfile(aiProf);
             setState((prev) => ({ ...prev, lilithAdaptiveProfile: disabled }));
             applyProfile(prevId);
-            pushToast(`Modo IA · Lilith apagado. Perfil «${prevId}» restaurado.`, 'ok');
+            pushToast(`Ajuste automático detenido. Perfil «${prevId}» restaurado.`, 'ok');
           };
           const handleRevertLast = () => {
             const last = aiProf.history[0];
@@ -911,7 +765,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               },
               settings: { ...prev.settings, animationScale: last.previousScale, refreshMode: last.previousHz },
             }));
-            pushToast('Último ajuste de Lilith revertido.', 'ok');
+            pushToast('Último ajuste automático revertido.', 'ok');
           };
           const handleClearLearning = () => {
             const cleared = clearLilithAdaptiveLearning(aiProf);
@@ -924,7 +778,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-base font-semibold text-[var(--ac-accent)]">
-                    Modo IA · Lilith activo
+                    Ajuste automático activo
                   </h3>
                   <p className="text-xs text-[var(--ac-ink)] mt-0.5">{aiProf.lastReason}</p>
                 </div>
@@ -1323,7 +1177,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             </button>
             <button
               type="button"
-              onClick={() => onNavigate({ section: 'ia', iaSub: 'sistema' })}
+              onClick={() => onNavigate({ section: 'sistema' })}
               className="text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
             >
               Ver todos los temas →
@@ -1478,21 +1332,21 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </section>
       )}
 
-      {/* Créditos visibles John / Lilith */}
+      {/* Identidad del producto */}
       <footer className="pt-4 border-t border-[var(--ac-border)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--ac-ink-muted)]">
         <p>
           Espejo web honesto: los sensores y ajustes exclusivos del teléfono solo se ejecutan en la app Android.
         </p>
         <p className="font-medium text-[var(--ac-ink)]">
-          Créditos: John (Arquitecto) · Lilith (IA local) · Atlas Core v4.2.8
+          Atlas Core · Price627-SAS
         </p>
       </footer>
 
       <ConfirmModal
         open={showLilithAuthModal}
-        title="Autorizar «Modo IA · Lilith»"
-        description="Al activarlo, permites que Lilith ajuste solo este perfil dentro de límites seguros (escalas 0.1 / 0.2 / 0.5 / 1.0x y 60 / 90 / 120 Hz) usando únicamente señales reales disponibles."
-        warning="Aprendizaje 100 % local con línea base antes/después y reversión automática si no mejora o empeora. Nunca toca apps críticas ni ajustes fuera de límites. En navegador algunos sensores no están disponibles."
+        title="Autorizar el ajuste automático"
+        description="Permite que Atlas Core aplique reglas locales a este perfil dentro de límites seguros y con opción de revertir."
+        warning="Solo usa datos disponibles en el dispositivo. En el navegador algunos sensores no están disponibles."
         confirmLabel="Autorizar y activar"
         onClose={() => setShowLilithAuthModal(false)}
         onConfirm={async () => {
@@ -1528,7 +1382,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             ? applyLilithAdaptiveDecision(enabledState, dec, signals)
             : { ...enabledState, lastReason: dec.reason, unavailableSensors: dec.unavailableSignals };
           await executePsevj({
-            action: 'Activar Modo IA · Lilith (autorizado)',
+            action: 'Activar ajuste automático',
             moduleId: 'atlas.profiles',
             command: 'atlas profile apply modo_ia_lilith',
             risk: 'Seguro',

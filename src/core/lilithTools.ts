@@ -656,15 +656,15 @@ export function sectionToAtlasRoute(section: string): AtlasRoute {
     case 'juegos':
       return { section: 'juegos' };
     case 'tienda':
-      return { section: 'ia', iaSub: 'modulos' };
+      return { section: 'modulos' };
     case 'lilith':
-      return { section: 'ia', iaSub: 'hub' };
+      return { section: 'inicio' };
     case 'auditoria':
-      return { section: 'ia', iaSub: 'auditoria' };
+      return { section: 'auditoria' };
     case 'diario':
-      return { section: 'ia', iaSub: 'diario' };
+      return { section: 'diario' };
     case 'sistema':
-      return { section: 'ia', iaSub: 'sistema' };
+      return { section: 'sistema' };
     default:
       return { section: 'inicio' };
   }

@@ -304,7 +304,7 @@ export async function runRealSystemChecks(
             : 'Apps en espera y congeladas bajo control.',
       techDetail: `frozen=${frozenCount} bootUncontained=${bootActive} auditedPkgs=${state.packages.length}`,
       fixActionLabel: frozenCount > 0 ? 'Ver congeladas' : 'Revisar apps',
-      fixRoute: { section: 'ia', iaSub: 'auditoria' },
+      fixRoute: { section: 'auditoria' },
     },
     'Permisos sensibles',
   );
@@ -327,7 +327,7 @@ export async function runRealSystemChecks(
           : 'Sin permisos sensibles inusuales en las apps analizadas.',
       techDetail: `sensitivePackages=${riskyPermsCount} sensitiveSettingsHidden=${Boolean(state.settings.sensitiveSettingsHidden)}`,
       fixActionLabel: 'Revisar permisos',
-      fixRoute: { section: 'ia', iaSub: 'auditoria' },
+      fixRoute: { section: 'auditoria' },
     },
     'Conexión y filtro de internet',
   );
@@ -388,7 +388,7 @@ export async function runRealSystemChecks(
         : 'Modo de solo lectura seleccionado. Activa el asistente en Android si deseas hacer cambios.',
       techDetail: `privilegeMode=${state.privilegeMode} writeSecure=${state.hasWriteSecureSettings} (APK comprueba Shizuku/Dhizuku reales)`,
       fixActionLabel: 'Ver vías en Mi teléfono',
-      fixRoute: { section: 'ia', iaSub: 'sistema' },
+      fixRoute: { section: 'sistema' },
     },
     'Módulos activos y revocados',
   );
@@ -411,7 +411,7 @@ export async function runRealSystemChecks(
           : `Todo verificado: ${enabledCount} funciones base y ${storeCount} complemento(s) de la tienda activos.`,
       techDetail: `baseEnabled=${enabledCount}/${state.modules.length} storeInstalled=${storeCount} revoked=${revokedCount}`,
       fixActionLabel: 'Abrir Complementos',
-      fixRoute: { section: 'ia', iaSub: 'modulos' },
+      fixRoute: { section: 'modulos' },
     },
     'Diario, respaldo y guardas',
   );
@@ -432,7 +432,7 @@ export async function runRealSystemChecks(
         : 'Diario cifrado y respaldo al día, con reversión rápida disponible.',
       techDetail: `journalEntries=${state.journal.length} lastBackupAt=${state.lastBackupAt ?? 'null'} guardsActive=${guardsOn}`,
       fixActionLabel: !hasBackup ? 'Crear respaldo' : 'Ver diario',
-      fixRoute: !hasBackup ? { section: 'ia', iaSub: 'sistema' } : { section: 'ia', iaSub: 'diario' },
+      fixRoute: !hasBackup ? { section: 'sistema' } : { section: 'diario' },
     },
     'Finalizado',
   );

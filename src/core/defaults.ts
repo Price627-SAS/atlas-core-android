@@ -123,7 +123,7 @@ export const DEFAULT_PROFILES: AtlasProfile[] = [
   { id: 'privacidad', name: 'Privacidad', description: '0.1x, DNS protegido y menor escaneo Wi-Fi.', isBuiltIn: true, target: { animationScale: '0.1', refreshMode: '60', wifiScanThrottling: true, warmLight: false } },
   { id: 'rendimiento', name: 'Rendimiento', description: 'Animaciones 0.0x y máxima respuesta térmica.', isBuiltIn: true, target: { animationScale: '0.0', refreshMode: '120', wifiScanThrottling: true, warmLight: false } },
   { id: 'personalizado', name: 'Personalizado', description: 'Respeta tu escala elegida (0.0x–1.0x).', isBuiltIn: true, target: { animationScale: '0.2', refreshMode: '120', wifiScanThrottling: true, warmLight: false } },
-  { id: 'modo_ia_lilith', name: 'Modo IA · Lilith', description: 'Ajuste automático seguro dentro de tus límites con aprendizaje local y reversión.', isBuiltIn: true, target: { animationScale: '0.2', refreshMode: '90', wifiScanThrottling: true, warmLight: false } },
+  { id: 'modo_ia_lilith', name: 'Ajuste automático', description: 'Adapta algunos ajustes con reglas locales, dentro de límites seguros y con opción de revertir.', isBuiltIn: true, target: { animationScale: '0.2', refreshMode: '90', wifiScanThrottling: true, warmLight: false } },
 ];
 
 export function resolveTodoListoTarget(state: Pick<AtlasState, 'preferredAnimationScale' | 'activeProfileId' | 'profiles'>): AnimationScale {
@@ -508,35 +508,9 @@ export function createInitialState(): AtlasState {
     simulateVerifyFailure: false,
     autonomyLevel: 'safe',
     localModels: DEFAULT_LOCAL_MODELS,
-    aiMessages: [
-      {
-        id: 'welcome-local',
-        role: 'local',
-        text: 'Hola, soy Lilith, tu asistente de inteligencia en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme, escribirme o pedirme «Clima de hoy» o una revisión de tu equipo.',
-        at: new Date().toISOString(),
-        model: 'Lilith IA v4.2.8',
-        provider: 'local',
-      },
-    ],
-    aiConversations: [
-      {
-        id: 'conv_default',
-        title: 'Conversación principal',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        messages: [
-          {
-            id: 'welcome-local',
-            role: 'local',
-            text: 'Hola, soy Lilith, tu asistente de inteligencia en Atlas Core. Cuido tu teléfono optimizando batería, memoria y temperatura con total privacidad. Puedes hablarme, escribirme o pedirme «Clima de hoy» o una revisión de tu equipo.',
-            at: new Date().toISOString(),
-            model: 'Lilith IA v4.2.8',
-            provider: 'local',
-          },
-        ],
-      },
-    ],
-    activeAiConversationId: 'conv_default',
+    aiMessages: [],
+    aiConversations: [],
+    activeAiConversationId: '',
     onlineAiConfig: {
       provider: 'local',
       model: 'atlas-neural-local',

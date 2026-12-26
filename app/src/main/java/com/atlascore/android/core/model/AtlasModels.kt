@@ -898,6 +898,9 @@ object AtlasDefaults {
         else -> "equilibrado"
     }
 
+    fun shouldSyncActiveProfileWithRealScale(profileId: String): Boolean =
+        profileId !in setOf("trabajo", "estudio", "viaje", "noche", "privacidad", "rendimiento", "personalizado", "modo_ia_lilith")
+
     /**
      * Granular animation-scale adjustments MUST NOT overwrite the active preset profile
      * (e.g. Trabajo, Estudio, Noche) into Diario/Ahorro; they transition cleanly to "personalizado".
@@ -1050,7 +1053,7 @@ object AtlasDefaults {
         AtlasProfile("privacidad", "Privacidad", "0.1x, DNS protegido y menor escaneo Wi-Fi.", AnimationScale.X01, true),
         AtlasProfile("rendimiento", "Rendimiento", "Animaciones 0.0x y máxima respuesta térmica.", AnimationScale.X00, true, targetHzLabel = "120 Hz"),
         AtlasProfile("personalizado", "Personalizado", "Respeta tu escala elegida (0.0x–1.0x).", AnimationScale.X02, true),
-        AtlasProfile("modo_ia_lilith", "Modo IA · Lilith", "Ajuste automático seguro dentro de tus límites con aprendizaje local y reversión.", AnimationScale.X02, true, targetHzLabel = "90 Hz")
+        AtlasProfile("modo_ia_lilith", "Ajuste automático", "Adapta algunos ajustes con reglas locales, dentro de límites seguros y con opción de revertir.", AnimationScale.X02, true, targetHzLabel = "90 Hz")
     )
 
     val defaultGames = listOf(
