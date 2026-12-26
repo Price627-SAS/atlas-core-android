@@ -99,7 +99,7 @@ export function RamCleanerPanel() {
             </h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
               {isBeginner
-                ? 'Cierra tareas inactivas protegiendo tus apps de banco, mensajería y Lilith. No promete mejoras mágicas.'
+                ? 'Cierra tareas inactivas protegiendo tus apps de banco, mensajería y Atlas Core. No promete mejoras mágicas.'
                 : 'Niveles Suave, Fuerte y Máxima con protección de apps intocables, guardas térmicas/batería y lectura antes/después.'}
             </p>
           </div>
@@ -190,7 +190,7 @@ export function RamCleanerPanel() {
         open={confirmMaxima}
         title="Limpieza máxima de memoria — No se puede deshacer"
         description="Vas a cerrar procesos en segundo plano de forma agresiva. Las aplicaciones pausadas podrían cerrarse y perder trabajo o texto sin guardar."
-        warning="No se puede deshacer el cierre de procesos en curso. Se respetan estrictamente tus apps de banco, mensajería, Lilith y sistema."
+        warning="No se puede deshacer el cierre de procesos en curso. Se respetan estrictamente tus apps de banco, mensajería, Atlas Core y sistema."
         requireSecondCheck
         danger
         secondCheckLabel="Entiendo que esta acción cerrará apps en pausa y NO se puede deshacer."

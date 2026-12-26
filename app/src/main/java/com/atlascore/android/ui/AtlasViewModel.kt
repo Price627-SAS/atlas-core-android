@@ -91,6 +91,7 @@ import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.system.AnimationController
 import com.atlascore.android.core.system.AtlasRamCleanerGuard
 import com.atlascore.android.core.system.AtlasStorageCleaner
+import com.atlascore.android.core.system.StorageScanStatus
 import com.atlascore.android.core.system.AudioCapabilitiesReport
 import com.atlascore.android.core.system.AudioEffectsProbe
 import com.atlascore.android.core.system.BankModeAndDisplayManager
@@ -334,6 +335,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _cleanerScanning = MutableStateFlow(false)
     val cleanerScanning: StateFlow<Boolean> = _cleanerScanning.asStateFlow()
 
+    private val _cleanerScanStatus = MutableStateFlow(StorageScanStatus.IDLE)
+    val cleanerScanStatus: StateFlow<StorageScanStatus> = _cleanerScanStatus.asStateFlow()
+
     private val _cleanerScanProgress = MutableStateFlow<String?>(null)
     val cleanerScanProgress: StateFlow<String?> = _cleanerScanProgress.asStateFlow()
 
@@ -478,6 +482,24 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val warnings = mutableListOf<String>()
             try {
+                val migrationPrefs = getApplication<Application>()
+                    .getSharedPreferences("atlas_core_migrations", android.content.Context.MODE_PRIVATE)
+                if (!migrationPrefs.getBoolean("legacy_ai_ui_removed_v1", false)) {
+                    aiKeyStore.clearAllKeys()
+                    repository.update { state ->
+                        state.copy(
+                            onlineAiConfig = com.atlascore.android.core.model.OnlineAiConfig(),
+                            aiConversations = emptyList(),
+                            activeAiConversationId = null,
+                            aiModelName = AtlasPersistedState().aiModelName,
+                            aiApiEndpoint = AtlasPersistedState().aiApiEndpoint,
+                            lilithLowRiskAutoApproveToolIds = emptySet()
+                        )
+                    }.getOrThrow()
+                    check(migrationPrefs.edit().putBoolean("legacy_ai_ui_removed_v1", true).commit()) {
+                        "Could not save the legacy settings migration marker."
+                    }
+                }
                 val szStatus = shizukuBridge.queryStatus()
                 _shizukuStatus.value = szStatus
                 szStatus.error?.let { warnings += "Shizuku: $it" }
@@ -528,8 +550,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
                 _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
             }
-            runCatching { refreshAiConfiguredProvidersInternal() }
-            runCatching { ensureDefaultConversationThreadInternal() }
             runCatching { verifyCatalogAndRevocationsLocalInternal() }
 
             if (_shizukuStatus.value.binderAlive && _shizukuStatus.value.permissionGranted) {
@@ -553,8 +573,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun syncActiveProfileWithRealScale(realScale: Float) {
         val currentId = persistedState.value.activeProfileId
-        val specialProfiles = setOf("trabajo", "estudio", "viaje", "noche", "privacidad", "rendimiento", "personalizado")
-        if (currentId in specialProfiles) return
+        if (!AtlasDefaults.shouldSyncActiveProfileWithRealScale(currentId)) return
         val matchedId = AtlasDefaults.profileIdForAnimationScale(realScale)
         if (matchedId != currentId) {
             repository.update { it.copy(activeProfileId = matchedId) }
@@ -4854,12 +4873,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanHonorStorageAsync() {
-        if (_cleanerScanning.value) return
+        if (!_cleanerScanning.compareAndSet(false, true)) return
         storageScanCancelFlag.set(false)
         _cleanerScanError.value = null
+        _cleanerScanStatus.value = StorageScanStatus.RUNNING
+        _cleanerScanProgress.value = "Iniciando análisis de almacenamiento…"
         storageScanJob = viewModelScope.launch(Dispatchers.IO) {
-            _cleanerScanning.value = true
-            _cleanerScanProgress.value = "Iniciando análisis de almacenamiento…"
             try {
                 val report = AtlasStorageCleaner.scanHonorStorage(
                     context = getApplication(),
@@ -4882,19 +4901,34 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _cleanerScanError.value = report.errorCause
                 _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
                 _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+                _cleanerScanStatus.value = StorageScanStatus.terminal(report.canceled, report.errorCause)
                 _statusMessage.value = when {
+                    report.errorCause != null -> "${report.errorCause} Puedes volver a intentarlo."
                     report.canceled -> "Revisión detenida. Mostrando ${report.items.size} resultado(s) hasta el momento."
                     report.items.isEmpty() -> "Revisión completada: 0 archivos movibles encontrados (${report.overview.accessLevel.beginnerLabel})."
                     else -> "Revisión real lista: ${report.items.size} archivo(s), ${report.leftovers.size} resto(s), ${report.duplicates.size} duplicado(s)."
                 }
-            } catch (e: Throwable) {
+                _cleanerScanProgress.value = when (_cleanerScanStatus.value) {
+                    StorageScanStatus.SUCCEEDED -> "Revisión completada · ${report.items.size} resultado(s)"
+                    StorageScanStatus.CANCELLED -> "Revisión cancelada · ${report.items.size} resultado(s) parciales"
+                    else -> "Revisión fallida · Puedes volver a intentarlo"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _cleanerScanStatus.value = StorageScanStatus.CANCELLED
+                _cleanerScanProgress.value = "Revisión cancelada"
+                throw e
+            } catch (e: Exception) {
                 val err = "No se pudo completar el análisis (${e.javaClass.simpleName})."
                 _cleanerScanError.value = err
                 _statusMessage.value = err
+                _cleanerScanStatus.value = StorageScanStatus.FAILED
+                _cleanerScanProgress.value = "Revisión fallida · Puedes volver a intentarlo"
             } finally {
                 _cleanerScanning.value = false
-                _cleanerScanProgress.value = null
-                _cleanerScanProgressDetail.value = null
+                if (_cleanerScanStatus.value == StorageScanStatus.RUNNING) {
+                    _cleanerScanStatus.value = StorageScanStatus.CANCELLED
+                    _cleanerScanProgress.value = "Revisión cancelada"
+                }
             }
         }
     }

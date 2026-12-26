@@ -8,14 +8,14 @@ export type RamCleanerLevel = 'suave' | 'fuerte' | 'maxima';
 export interface ProtectedRamApp {
   id: string;
   name: string;
-  category: 'banco' | 'mensajeria' | 'ia' | 'sistema';
+  category: 'banco' | 'mensajeria' | 'sistema';
 }
 
 export const PROTECTED_RAM_APPS: ProtectedRamApp[] = [
   { id: 'app.bank.main', name: 'Aplicaciones de banca / finanzas', category: 'banco' },
   { id: 'app.chat.whatsapp', name: 'WhatsApp y mensajería principal', category: 'mensajeria' },
   { id: 'app.chat.telegram', name: 'Telegram', category: 'mensajeria' },
-  { id: 'app.atlas.lilith', name: 'Lilith IA local', category: 'ia' },
+  { id: 'com.atlascore.android', name: 'Atlas Core', category: 'sistema' },
   { id: 'android.system.ui', name: 'Barra del sistema y servicios vitales', category: 'sistema' },
 ];
 

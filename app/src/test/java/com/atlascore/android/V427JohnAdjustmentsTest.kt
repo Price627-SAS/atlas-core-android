@@ -13,6 +13,9 @@ import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.CleanerFileItem
 import com.atlascore.android.core.system.ScanIndexEntry
 import com.atlascore.android.core.system.StorageSafetyClass
+import com.atlascore.android.core.system.StorageScanStatus
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,6 +56,22 @@ class V427JohnAdjustmentsTest {
         assertEquals(29, st.schemaVersion)
         assertEquals("4.2.3", st.lastCatalogVersion)
         assertTrue(AtlasDefaults.builtInProfiles.any { it.id == LILITH_AI_PROFILE_ID })
+    }
+
+    @Test
+    fun adaptiveProfileRemainsSelectedAfterSerializationAndScaleSync() {
+        val selected = AtlasPersistedState(activeProfileId = LILITH_AI_PROFILE_ID)
+        val restored = Json.decodeFromString<AtlasPersistedState>(Json.encodeToString(selected))
+        assertEquals(LILITH_AI_PROFILE_ID, restored.activeProfileId)
+        assertFalse(AtlasDefaults.shouldSyncActiveProfileWithRealScale(restored.activeProfileId))
+        assertTrue(AtlasDefaults.shouldSyncActiveProfileWithRealScale("diario"))
+    }
+
+    @Test
+    fun storageScanAlwaysMapsToATerminalOutcome() {
+        assertEquals(StorageScanStatus.SUCCEEDED, StorageScanStatus.terminal(canceled = false, errorCause = null))
+        assertEquals(StorageScanStatus.FAILED, StorageScanStatus.terminal(canceled = false, errorCause = "timeout"))
+        assertEquals(StorageScanStatus.CANCELLED, StorageScanStatus.terminal(canceled = true, errorCause = null))
     }
 
     @Test

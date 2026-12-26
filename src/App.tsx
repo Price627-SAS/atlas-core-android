@@ -7,13 +7,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Blocks,
   CheckCircle2,
   ChevronRight,
   Gamepad2,
   Home,
   RotateCcw,
   Search,
-  Sparkles,
+  Settings,
   Trash2,
   X,
 } from 'lucide-react';
@@ -35,15 +36,19 @@ import { InicioView } from './components/InicioView';
 import { JuegosView } from './components/JuegosView';
 import { HerramientasView } from './components/HerramientasView';
 import { LimpiarView } from './components/LimpiarView';
-import { IaView } from './components/IaView';
+import { ModulosView } from './components/ModulosView';
+import { SistemaView } from './components/SistemaView';
+import { DiarioView } from './components/DiarioView';
+import { AuditoriaView } from './components/AuditoriaView';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ApexHudPreview } from './components/ApexHudPreview';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'inicio', label: 'Panel', icon: Home },
+  { id: 'inicio', label: 'Inicio', icon: Home },
   { id: 'juegos', label: 'Juegos', icon: Gamepad2 },
   { id: 'limpiar', label: 'Limpiar', icon: Trash2 },
-  { id: 'ia', label: 'Lilith', icon: Sparkles },
+  { id: 'modulos', label: 'Catálogo', icon: Blocks },
+  { id: 'sistema', label: 'Ajustes', icon: Settings },
 ];
 
 function AtlasMark() {
@@ -90,8 +95,7 @@ function AtlasShell() {
     if (backAvailable) {
       setNavHistory((prev) => goBackHistory(prev));
     } else if (secondary) {
-      const fallback: AtlasRoute =
-        currentRoute.section === 'ia' ? { section: 'ia', iaSub: 'hub' } : { section: 'inicio' };
+      const fallback: AtlasRoute = { section: 'inicio' };
       setNavHistory((prev) => pushRouteHistory(prev, fallback));
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -110,7 +114,7 @@ function AtlasShell() {
 
   return (
     <div className="min-h-screen flex bg-[var(--ac-bg)] text-[var(--ac-ink)]">
-      {/* Desktop Left Navigation Rail (4 destinos: Panel / Juegos / Limpiar / Lilith) */}
+      {/* Navegación principal */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 my-3 ml-4 rounded-[26px] border border-[var(--ac-border)] bg-[var(--ac-surface)]/95 backdrop-blur-xl shadow-lg sticky top-3 h-[calc(100vh-1.5rem)] z-20">
         <div className="px-5 h-16 flex items-center gap-3 border-b border-[var(--ac-border)]">
           <AtlasMark />
@@ -132,7 +136,7 @@ function AtlasShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => navigate(item.id === 'ia' ? { section: 'ia', iaSub: 'hub' } : item.id)}
+                onClick={() => navigate(item.id)}
                 aria-current={active ? 'page' : undefined}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-full min-h-[44px] transition-all whitespace-nowrap ac-focus ${
                   active
@@ -141,14 +145,14 @@ function AtlasShell() {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.id === 'ia' ? 'Lilith' : labels[item.id]}</span>
+                <span>{labels[item.id]}</span>
               </button>
             );
           })}
         </nav>
 
         <div className="p-4 border-t border-[var(--ac-border)] text-xs text-[var(--ac-ink-muted)] leading-snug rounded-b-[26px]">
-          <p className="font-medium text-[var(--ac-ink)]">John (Arquitecto) · Lilith (IA)</p>
+          <p className="font-medium text-[var(--ac-ink)]">Atlas Core · Price627-SAS</p>
           <p className="mt-0.5 font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">Price627-SAS · v4.2.8</p>
         </div>
       </aside>
@@ -280,19 +284,16 @@ function AtlasShell() {
               onNavigate={navigate}
             />
           )}
-          {section === 'ia' && (
-            <IaView
-              subSection={currentRoute.iaSub ?? 'hub'}
-              onChangeSubSection={(iaSub) => navigate({ section: 'ia', iaSub })}
-              onNavigate={navigate}
-            />
-          )}
+          {section === 'modulos' && <ModulosView />}
+          {section === 'sistema' && <SistemaView />}
+          {section === 'diario' && <DiarioView />}
+          {section === 'auditoria' && <AuditoriaView />}
         </main>
       </div>
 
-      {/* Floating Capsule Mobile Nav Bar (4 destinos: Panel / Juegos / Limpiar / Lilith) */}
+      {/* Navegación móvil */}
       <nav
-        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface)]/95 backdrop-blur-xl shadow-2xl h-16 px-2 grid grid-cols-4 items-center gap-1"
+        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface)]/95 backdrop-blur-xl shadow-2xl h-16 px-2 grid grid-cols-5 items-center gap-1"
         aria-label="Navegación principal"
       >
         {NAV_ITEMS.map((item) => {
@@ -302,7 +303,7 @@ function AtlasShell() {
             <button
               key={item.id}
               type="button"
-              onClick={() => navigate(item.id === 'ia' ? { section: 'ia', iaSub: 'hub' } : item.id)}
+              onClick={() => navigate(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center h-12 rounded-full transition-all ac-focus ${
                 active ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border border-[var(--ac-border-strong)]' : 'text-[var(--ac-ink-muted)] border border-transparent'

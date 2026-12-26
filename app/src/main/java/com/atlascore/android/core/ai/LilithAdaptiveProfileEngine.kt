@@ -62,7 +62,7 @@ data class LilithAdaptiveProfileState(
     val bounds: LilithProfileBounds = LilithProfileBounds(),
     val localRuleWeights: Map<String, Float> = emptyMap(),
     val history: List<LilithAdaptiveChangeRecord> = emptyList(),
-    val lastReason: String = "Inactivo: autoriza el perfil «Modo IA · Lilith» para empezar.",
+    val lastReason: String = "Inactivo: autoriza el perfil de ajuste automático para empezar.",
     val unavailableSensors: List<String> = emptyList()
 )
 
@@ -86,7 +86,7 @@ data class LilithLearningOutcome(
 )
 
 /**
- * Local, privacy-preserving adaptive profile engine for "Modo IA · Lilith".
+ * Local, privacy-preserving rule-based adaptive profile engine.
  * - Explicit user authorization required before adjusting anything.
  * - Strict safe bounds: never sets extreme scales, never touches critical apps/system.
  * - Uses only real available signals; explicitly reports unavailable sensors (zero invention).

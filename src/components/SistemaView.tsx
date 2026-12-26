@@ -1092,26 +1092,6 @@ export function SistemaView() {
               </div>
             </div>
 
-            {/* Lilith Credit */}
-            <div className="ac-surface p-6 space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center font-display font-bold text-lg">
-                  L
-                </div>
-                <div>
-                  <h2 className="font-display text-lg font-semibold">Lilith</h2>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">Asistente de Inteligencia Local</p>
-                </div>
-              </div>
-              <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                Reconoce comandos por voz, consulta «Clima de hoy» (cuando hay búsqueda web), asiste en la supervisión de batería y temperatura, y traduce detalles complejos a lenguaje claro.
-              </p>
-              <div className="pt-2 border-t border-[var(--ac-border)] flex flex-wrap gap-2 text-[11px] font-mono-tabular">
-                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Clima de hoy</span>
-                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Local + IA opcional</span>
-                <span className="px-2 py-0.5 rounded bg-[var(--ac-surface-2)]">Filtro anti-jerga</span>
-              </div>
-            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1134,7 +1114,7 @@ export function SistemaView() {
                 <h2 className="font-display text-lg font-semibold">Atlas Core v{APP_VERSION}</h2>
                 <p className="text-sm font-medium">Price627-SAS · <span className="font-mono-tabular text-xs">com.atlascore.android</span></p>
                 <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                  «Tu equipo, en su mejor punto.» Creado por John en colaboración con Lilith.
+                  «Tu equipo, en su mejor punto.» Desarrollado y mantenido por John para Price627-SAS.
                   Sin cuentas obligatorias, sin telemetría intrusiva y sin publicidad.
                 </p>
                 <p className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">

@@ -6,17 +6,14 @@ export type NavSection =
   | 'modulos'
   | 'auditoria'
   | 'diario'
-  | 'ia'
   | 'sistema';
 
 export type HerramientasCategory = 'pantalla' | 'rendimiento' | 'apps' | 'avanzado';
-export type IaSubSection = 'hub' | 'modulos' | 'sistema' | 'diario' | 'auditoria';
 export type LimpiarSubTab = 'memoria' | 'archivos' | 'restos';
 
 export interface AtlasRoute {
   section: NavSection;
   category?: HerramientasCategory;
-  iaSub?: IaSubSection;
   limpiarTab?: LimpiarSubTab;
 }
 

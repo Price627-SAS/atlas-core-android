@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.8 (Apex Singularity): accesos rápidos arriba del Panel sin scroll, Lilith IA con herramientas internas, Modo IA · Lilith con aprendizaje local, limpiador incremental agrupado, sin permiso de cámara ni Código 12.",
+  "description": "Atlas Core v4.2.8: herramientas de mantenimiento Android, perfiles con ajuste automático por reglas locales, catálogo de módulos y cambios reversibles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

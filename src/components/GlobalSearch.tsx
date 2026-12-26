@@ -98,37 +98,30 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       {
         id: 'nav-permisos-apps',
         title: 'Permisos por app, congeladas ahora y descongelar apps',
-        meta: 'Lilith › Comprobaciones',
+        meta: 'Ajustes › Permisos',
         keywords: 'permisos por app inicio automatico congelar descongelar accesibilidad fondo',
-        target: { section: 'ia', iaSub: 'auditoria' },
+        target: { section: 'auditoria' },
       },
       {
         id: 'nav-diario',
         title: 'Diario de cambios y botón Revertir',
-        meta: 'Lilith › Diario',
+        meta: 'Diario',
         keywords: 'diario historial deshacer revertir cambios copias',
-        target: { section: 'ia', iaSub: 'diario' },
+        target: { section: 'diario' },
       },
       {
         id: 'nav-complementos',
         title: `Tienda de complementos comprobados (${CATALOG_STORE_MODULES.length}) y listas seguras`,
-        meta: 'Lilith › Complementos',
+        meta: 'Catálogo',
         keywords: 'complementos modulos listas protegidas catalogo tienda',
-        target: { section: 'ia', iaSub: 'modulos' },
+        target: { section: 'modulos' },
       },
       {
         id: 'nav-telefono',
         title: 'Temas Claro/Oscuro, permisos del sistema (Shizuku/Dhizuku) y copias',
-        meta: 'Lilith › Mi teléfono',
+        meta: 'Ajustes',
         keywords: 'mi telefono temas claro oscuro copias respaldo shizuku dhizuku adb fabricante honor',
-        target: { section: 'ia', iaSub: 'sistema' },
-      },
-      {
-        id: 'nav-lilith',
-        title: 'Chat con Lilith IA, proveedores, clave segura y comandos por voz',
-        meta: 'Lilith · Chat y ajustes',
-        keywords: 'lilith ia voz clima hoy ayuda asistente chat gemini groq clave api',
-        target: { section: 'ia', iaSub: 'hub' },
+        target: { section: 'sistema' },
       },
     ];
 
@@ -154,9 +147,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       items.push({
         id: `store_${m.id}`,
         title: m.title,
-        meta: `Lilith › Tienda (${m.category})`,
+        meta: `Catálogo · ${m.category}`,
         keywords: `${m.title} ${m.beginnerSummary} ${m.category} ${m.tags.join(' ')}`,
-        target: { section: 'ia', iaSub: 'modulos' },
+        target: { section: 'modulos' },
       }),
     );
     if (!isBeginner) {
@@ -164,9 +157,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
         items.push({
           id: `m_${m.id}`,
           title: m.title,
-          meta: `Lilith › Complementos base · ${m.id}`,
+          meta: `Catálogo · ${m.id}`,
           keywords: `${m.title} ${m.id} ${m.category}`,
-          target: { section: 'ia', iaSub: 'modulos' },
+          target: { section: 'modulos' },
         }),
       );
     }

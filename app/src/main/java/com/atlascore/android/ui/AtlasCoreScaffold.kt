@@ -212,7 +212,7 @@ private enum class AtlasTab(val label: String, val icon: ImageVector) {
     INICIO("Panel", Icons.Rounded.Home),
     JUEGOS("Juegos", Icons.Rounded.SportsEsports),
     LIMPIAR("Limpiar", Icons.Rounded.CleaningServices),
-    IA("Lilith", Icons.Rounded.AutoAwesome),
+    IA("Panel", Icons.Rounded.Home),
     MODULOS("Complementos", Icons.Rounded.Extension),
     AUDITORIA("Permisos por app", Icons.Rounded.VerifiedUser),
     DIARIO("Diario", Icons.Rounded.Lock),
@@ -254,7 +254,6 @@ private data class SearchableFeatureItem(
 private val GLOBAL_SEARCH_CATALOG = listOf(
     SearchableFeatureItem("Comprobar todo el teléfono (12 puntos)", "Revisa memoria, batería, espacio, permisos, red y pantalla", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
     SearchableFeatureItem("Test de rendimiento e historial", "Mide rapidez actual y compárala contra tus pruebas anteriores", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
-    SearchableFeatureItem("Lilith IA — Chat y clave API", "Conversaciones, Gemini/Groq/OpenAI, voz y lectura en voz alta", RiskLevel.SEGURO, AtlasRoute(AtlasTab.IA)),
     SearchableFeatureItem("Congelar y descongelar aplicaciones", "Pausa apps secundarias y reactiva cualquier app pausada", RiskLevel.NORMAL, AtlasRoute(AtlasTab.AUDITORIA)),
     SearchableFeatureItem("Limpiar espacio, cachés y papelera", "Escaneo real seguro en Honor/Android con papelera reversible", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
     SearchableFeatureItem("Liberar memoria RAM", "Cierra apps en espera cuidando bancos y mensajería", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
@@ -278,12 +277,12 @@ private fun breadcrumbForRoute(route: AtlasRoute): String {
             1 -> "Limpiar › Archivos y cachés"
             else -> "Limpiar › Restos de apps"
         }
-        AtlasTab.IA -> "Lilith"
-        AtlasTab.MODULOS -> "Lilith › Complementos"
-        AtlasTab.SISTEMA -> "Lilith › Mi teléfono"
-        AtlasTab.DIARIO -> "Lilith › Diario"
+        AtlasTab.IA -> "Panel"
+        AtlasTab.MODULOS -> "Catálogo"
+        AtlasTab.SISTEMA -> "Ajustes › Mi teléfono"
+        AtlasTab.DIARIO -> "Ajustes › Diario"
         AtlasTab.AUDITORIA -> "Panel › Permisos por app"
-        AtlasTab.LISTAS -> "Lilith › Acciones permitidas"
+        AtlasTab.LISTAS -> "Ajustes › Acciones permitidas"
         AtlasTab.HERRAMIENTAS -> "Panel › ${route.category.label}"
         AtlasTab.OPTIMIZAR -> "Panel › Fluidez y reglas"
     }
@@ -429,15 +428,17 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 currentTab == AtlasTab.INICIO -> "panel"
                 currentTab == AtlasTab.JUEGOS -> "juegos"
                 currentTab == AtlasTab.LIMPIAR -> "limpiar"
-                currentTab in LILITH_HUB_TABS -> "core"
+                currentTab == AtlasTab.SISTEMA -> "settings"
+                currentTab in LILITH_HUB_TABS -> "catalog"
                 else -> "panel"
             }
             FloatingNavBar(
                 items = listOf(
-                    FloatingNavItem("panel", "Panel", Icons.Rounded.Home),
+                    FloatingNavItem("panel", "Inicio", Icons.Rounded.Home),
                     FloatingNavItem("juegos", "Juegos", Icons.Rounded.SportsEsports),
                     FloatingNavItem("limpiar", "Limpiar", Icons.Rounded.CleaningServices),
-                    FloatingNavItem("core", "Lilith", Icons.Rounded.AutoAwesome)
+                    FloatingNavItem("catalog", "Catálogo", Icons.Rounded.Extension),
+                    FloatingNavItem("settings", "Ajustes", Icons.Rounded.Settings)
                 ),
                 selectedId = selectedNavId,
                 onSelect = { id ->
@@ -445,7 +446,8 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                         "panel" -> AtlasRoute(AtlasTab.INICIO)
                         "juegos" -> AtlasRoute(AtlasTab.JUEGOS)
                         "limpiar" -> AtlasRoute(AtlasTab.LIMPIAR)
-                        else -> AtlasRoute(AtlasTab.IA)
+                        "settings" -> AtlasRoute(AtlasTab.SISTEMA)
+                        else -> AtlasRoute(AtlasTab.MODULOS)
                     }
                     navigateTo(targetRoute)
                 }
@@ -605,7 +607,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                         onOpenModules = { navigateTo(AtlasRoute(AtlasTab.MODULOS)) }
                     )
                     AtlasTab.MODULOS -> ModulosCatalogScreen(viewModel)
-                    AtlasTab.IA -> IaScreen(viewModel, onNavigateRoute = { navigateTo(it) })
+                    AtlasTab.IA -> ModulosCatalogScreen(viewModel)
                     AtlasTab.LISTAS -> ModulosListasScreen(viewModel)
                     AtlasTab.AUDITORIA -> AuditoriaScreen(viewModel)
                     AtlasTab.DIARIO -> DiarioScreen(
@@ -788,23 +790,9 @@ private fun InicioScreen(
     val lastRealBench by vm.lastRealBenchmark.collectAsState()
     val benchRunning by vm.realBenchmarkRunning.collectAsState()
     val benchComparison by vm.benchmarkComparison.collectAsState()
-    val voiceState by vm.voiceState.collectAsState()
-    val context = LocalContext.current
     var revealDns by remember { mutableStateOf(false) }
     var showAdbGuide by remember { mutableStateOf(false) }
     var showLilithProfileAuthDialog by remember { mutableStateOf(false) }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            vm.startVoiceListening { transcript ->
-                onNavigateRoute(AtlasRoute(AtlasTab.IA))
-                vm.submitAiMessage(transcript)
-            }
-        } else {
-            onNavigateRoute(AtlasRoute(AtlasTab.IA))
-        }
-    }
 
     val report = remember(snap) { AtlasDefaults.calculateHealthReport(snap) }
     val dnsDisplay = if (revealDns) snap.privateDnsHost else DiagnosticSanitizer.maskPrivateDnsHost(snap.privateDnsHost)
@@ -909,7 +897,7 @@ private fun InicioScreen(
             }
         }
 
-        // 1. Hero Lilith IA (Avatar geométrico vectorial cian-menta, botones claros y estados de voz reales)
+        // Resumen del panel
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -935,32 +923,27 @@ private fun InicioScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LilithAuraAvatar(
-                            sizeDp = 76.dp,
-                            isListening = voiceState.isListening,
-                            isSpeaking = voiceState.isSpeaking
-                        )
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Lilith IA · Atlas Core v${BuildConfig.VERSION_NAME}",
+                                text = "Atlas Core · v${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ac.accent,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Hola, soy Lilith. Tu equipo está cuidado.",
+                                text = "Tu teléfono, de un vistazo",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = ac.ink
                             )
                             Text(
                                 text = if (isBeginner) {
-                                    "Reviso memoria, temperatura, espacio y batería en palabras claras."
+                                    "Consulta el estado del teléfono y administra tus perfiles."
                                 } else {
-                                    "Asistente local y multi-proveedor con Keystore cifrado y verificación honesta."
+                                    "Comprobaciones locales y ajustes reversibles."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ac.inkMuted
@@ -968,101 +951,6 @@ private fun InicioScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                if (voiceState.isListening) {
-                                    vm.stopVoiceListening()
-                                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                    vm.startVoiceListening { transcript ->
-                                        onNavigate(AtlasTab.IA)
-                                        vm.submitAiMessage(transcript)
-                                    }
-                                } else {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (voiceState.isListening) ac.danger else ac.accent,
-                                contentColor = if (voiceState.isListening) Color.White else ac.accentInk
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier.weight(1.2f)
-                        ) {
-                            Icon(
-                                if (voiceState.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (voiceState.isListening) "Detener voz" else "Hablar con Lilith",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { onNavigate(AtlasTab.IA) },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, ac.borderStrong),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier.weight(0.9f)
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = ac.ink, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Escribir", fontSize = 12.sp, color = ac.ink, maxLines = 1)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                onNavigate(AtlasTab.IA)
-                                vm.submitAiMessage("¿Cuál es el clima de hoy?")
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.45f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Cloud, contentDescription = null, tint = ac.accent, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Clima de hoy",
-                                fontSize = 12.sp,
-                                color = ac.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (voiceState.isListening || voiceState.statusText != null || voiceState.errorText != null) {
-                        val hasErr = voiceState.errorText != null
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (hasErr) ac.dangerSoft else ac.accentSoft,
-                            border = BorderStroke(1.dp, if (hasErr) ac.danger.copy(alpha = 0.4f) else ac.accent.copy(alpha = 0.4f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = voiceState.errorText ?: voiceState.statusText ?: "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (hasErr) ac.danger else ac.accent,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1788,7 +1676,7 @@ private fun InicioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "Modo IA · Lilith activo",
+                            "Ajuste automático activo",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = ac.accent
@@ -1986,10 +1874,10 @@ private fun InicioScreen(
             }
         }
 
-        // Créditos John / Lilith
+        // Identidad y versión
         item {
             Text(
-                text = "Créditos: John (Arquitecto) · Lilith (IA) · Atlas Core v${BuildConfig.VERSION_NAME}",
+                text = "Atlas Core · Price627-SAS · v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
                 color = ac.inkMuted,
                 modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
@@ -2004,11 +1892,11 @@ private fun InicioScreen(
             titleContentColor = ac.ink,
             textContentColor = ac.inkMuted,
             onDismissRequest = { showLilithProfileAuthDialog = false },
-            title = { Text("Autorizar «Modo IA · Lilith»") },
+            title = { Text("Autorizar el ajuste automático") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Al activarlo, permites que Lilith ajuste solo este perfil dentro de límites seguros y usando únicamente señales reales disponibles (temperatura, RAM, batería, carga y red).",
+                        "Al activarlo, permites que Atlas Core aplique reglas locales a este perfil dentro de límites seguros y usando solo señales disponibles (temperatura, memoria, batería y red).",
                         color = ac.ink
                     )
                     Text(
@@ -2017,7 +1905,7 @@ private fun InicioScreen(
                         color = ac.inkMuted
                     )
                     Text(
-                        "Aprendizaje 100 % local: guarda línea base antes de cambiar y revierte automáticamente si las métricas empeoran o no mejoran. Puedes apagarlo y restaurar tu perfil anterior al instante, o borrar el aprendizaje.",
+                        "Los ajustes se registran antes de aplicarse y se pueden revertir. Puedes detener el modo y volver al perfil anterior cuando quieras.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.accent
                     )
@@ -2204,6 +2092,7 @@ private fun LimpiarScreen(
     val trashBatches by vm.trashBatches.collectAsState()
     val storageOverview by vm.storageOverview.collectAsState()
     val cleanerScanning by vm.cleanerScanning.collectAsState()
+    val cleanerScanStatus by vm.cleanerScanStatus.collectAsState()
     val scanProgress by vm.cleanerScanProgress.collectAsState()
     val scanProgressDetail by vm.cleanerScanProgressDetail.collectAsState()
     val scanWarnings by vm.cleanerWarnings.collectAsState()
@@ -2485,6 +2374,14 @@ private fun LimpiarScreen(
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.surface2)
                             scanProgress?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ac.accent) }
                         }
+                    } else {
+                        scanProgress?.let { progress ->
+                            Text(
+                                progress,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (cleanerScanStatus == com.atlascore.android.core.system.StorageScanStatus.FAILED) ac.danger else ac.inkMuted
+                            )
+                        }
                     }
                     scanError?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = ac.danger)
@@ -2505,7 +2402,15 @@ private fun LimpiarScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                                 onClick = { vm.scanHonorStorageAsync() },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Escanear espacio") }
+                            ) {
+                                Text(
+                                    if (cleanerScanStatus == com.atlascore.android.core.system.StorageScanStatus.FAILED) {
+                                        "Volver a intentar"
+                                    } else {
+                                        "Escanear espacio"
+                                    }
+                                )
+                            }
                         }
                         OutlinedButton(
                             enabled = safeCleanItems.isNotEmpty() && !cleanerScanning,
