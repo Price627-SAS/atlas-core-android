@@ -142,6 +142,7 @@ import com.atlascore.android.core.system.DhizukuStateKind
 import com.atlascore.android.core.system.DnsProfileSpec
 import com.atlascore.android.core.system.EffectVerifier
 import com.atlascore.android.core.system.GpuInspector
+import com.atlascore.android.core.system.HwuiRendererMode
 import com.atlascore.android.core.system.NetworkDnsProbe
 import com.atlascore.android.core.system.OemCompatibility
 import com.atlascore.android.core.system.OemPermissionGuides
@@ -2410,7 +2411,7 @@ private fun LimpiarScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
                             color = ac.surface2,
-                            border = BorderStroke(1.dp, if (out.blockedCount > 0) ac.warn else ac.ok)
+                            border = BorderStroke(1.dp, if (out.blockedPaths.size > 0) ac.warn else ac.ok)
                         ) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Resultado verificado", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
@@ -2907,7 +2908,7 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
                         color = ac.inkMuted
                     )
                 }
-                IconButton(onClick = { vm.refreshDevice() }) {
+                androidx.compose.material3.IconButton(onClick = { vm.refreshDevice() }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Reescanear juegos", tint = ac.accent)
                 }
             }
@@ -3653,7 +3654,7 @@ private fun HerramientasScreen(
                         Text("Leyendo información de hardware gráfico…", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
                     }
                 }
-                pendingHwuiMode?.let { mode ->
+                if (pendingHwuiMode != null) { val mode = pendingHwuiMode!!
                     AlertDialog(
                         containerColor = ac.surface,
                         titleContentColor = ac.ink,
@@ -4303,7 +4304,7 @@ private fun DesarrolladorScreen(vm: AtlasViewModel) {
                         bgColor = if (snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000) ac.okSoft else ac.warnSoft
                     )
                     AtlasPillLabel(
-                        text = "GPU: ${gpuInfo.vendor}",
+                        text = "GPU: ${gpuInfo.socManufacturer}",
                         color = ac.accent,
                         bgColor = ac.accentSoft
                     )
@@ -5649,7 +5650,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val bridgeReady = when (bridge.id) {
                                 "shizuku" -> if (sz.binderAlive && sz.permissionGranted) "Activo y autorizado" else if (snap.shizukuInstalled) "Instalado (falta iniciar/autorizar)" else "No instalado"
-                                "dhizuku" -> if (snap.dhizukuInstalled) "Instalado (ver ficha debajo)" else "No instalado"
+                                "dhizuku" -> if (com.atlascore.android.core.system.DhizukuBridge.queryStatus(context).installed) "Instalado (ver ficha debajo)" else "No instalado"
                                 else -> "Opcional"
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

@@ -229,10 +229,10 @@ fun AtlasHudOverlay(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onToggleExpand, modifier = Modifier.size(30.dp)) {
+                        androidx.compose.material3.IconButton(onClick = onToggleExpand, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Rounded.ExpandLess, contentDescription = "Minimizar", tint = Color.White)
                         }
-                        IconButton(onClick = onCloseOverlay, modifier = Modifier.size(30.dp)) {
+                        androidx.compose.material3.IconButton(onClick = onCloseOverlay, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "Cerrar HUD", tint = Color(0xFFA9B7C6))
                         }
                     }

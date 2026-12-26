@@ -104,7 +104,7 @@ fun FeatureCard(
                     )
                 }
             }
-            IconButton(onClick = onToggleFavorite) {
+            androidx.compose.material3.IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                     contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos",

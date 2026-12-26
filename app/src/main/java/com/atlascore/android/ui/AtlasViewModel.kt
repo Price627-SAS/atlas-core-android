@@ -107,6 +107,7 @@ import com.atlascore.android.core.system.DuplicateFileGroup
 import com.atlascore.android.core.system.GpuHardwareInfo
 import com.atlascore.android.core.system.GpuInspector
 import com.atlascore.android.core.system.HwuiRendererMode
+import com.atlascore.android.core.system.HwuiRendererMode
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.StorageOverviewReport
 import com.atlascore.android.core.system.TrashVaultBatch
@@ -4272,7 +4273,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             journalStore.saveListAtomic(updated)
             val after = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = after
-            syncActiveProfileWithRealScale(after.windowAnimationScale)
+            Unit
             _statusMessage.value = "Rollback aplicado: ${entry.action}"
         }
     }
@@ -4308,7 +4309,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             journalStore.saveListAtomic(updated)
             val after = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = after
-            syncActiveProfileWithRealScale(after.windowAnimationScale)
+            Unit
             _statusMessage.value = "Deshacer todo completado (${pending.size} entradas revertidas)."
         }
     }
