@@ -121,7 +121,7 @@ object LilithAdaptiveProfileEngine {
                 targetScale = currentScaleEnum,
                 targetHzLabel = state.currentHz,
                 targetWarmLight = state.currentWarmLight,
-                reason = "Modo IA · Lilith no está autorizado o está apagado.",
+                reason = "Ajuste automático no está autorizado o está apagado.",
                 withinSafeBounds = true,
                 availableSignals = available,
                 unavailableSignals = unavailable

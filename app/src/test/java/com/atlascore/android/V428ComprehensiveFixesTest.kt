@@ -87,14 +87,23 @@ class V428ComprehensiveFixesTest {
             assertTrue(xml.contains("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
         }
 
+        val guidesFile = listOf(
+            File("src/main/java/com/atlascore/android/core/system/OemPermissionGuides.kt"),
+            File("app/src/main/java/com/atlascore/android/core/system/OemPermissionGuides.kt")
+        ).firstOrNull { it.exists() }
+        if (guidesFile != null) {
+            val kt = guidesFile.readText()
+            assertTrue(kt.contains("RikkaApps/Shizuku"))
+            assertTrue(kt.contains("iamr0s/Dhizuku"))
+            assertFalse(kt.contains("AxManager", ignoreCase = true))
+        }
+
         val modulosFile = listOf(
             File("src/main/java/com/atlascore/android/ui/ModulosScreen.kt"),
             File("app/src/main/java/com/atlascore/android/ui/ModulosScreen.kt")
         ).firstOrNull { it.exists() }
         if (modulosFile != null) {
             val kt = modulosFile.readText()
-            assertTrue(kt.contains("RikkaApps/Shizuku"))
-            assertTrue(kt.contains("iamr0s/Dhizuku"))
             assertFalse(kt.contains("AxManager", ignoreCase = true))
         }
     }
@@ -111,9 +120,11 @@ class V428ComprehensiveFixesTest {
             path = "/storage/emulated/0/Download/installer-release.apk",
             sizeBytes = 12_000_000L,
             category = "apk",
-            safetyClass = StorageSafetyClass.REVIEW_BEFORE_DELETE
+            safetyClass = StorageSafetyClass.MANUAL_REVIEW
         )
         assertEquals("APK", apkItem.extensionLabel)
+        assertFalse(apkItem.safetyClass.autoSelectable)
+        assertEquals("Revisar antes", apkItem.safetyClass.beginnerLabel)
     }
 
     @Test

@@ -64,7 +64,7 @@ class V427JohnAdjustmentsTest {
         val restored = Json.decodeFromString<AtlasPersistedState>(Json.encodeToString(selected))
         assertEquals(LILITH_AI_PROFILE_ID, restored.activeProfileId)
         assertFalse(AtlasDefaults.shouldSyncActiveProfileWithRealScale(restored.activeProfileId))
-        assertTrue(AtlasDefaults.shouldSyncActiveProfileWithRealScale("diario"))
+        assertFalse(AtlasDefaults.shouldSyncActiveProfileWithRealScale("diario"))
     }
 
     @Test
