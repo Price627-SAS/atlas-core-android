@@ -54,6 +54,8 @@ class AllowlistExecutor(
         "ro.board.platform",
         "ro.soc.manufacturer",
         "ro.soc.model",
+        "ro.hardware",
+        "ro.chipname",
         "ro.product.cpu.abilist",
         "ro.config.zram"
     )
@@ -69,6 +71,8 @@ class AllowlistExecutor(
         "disable_window_blurs",
         "development_settings_enabled",
         "adb_enabled",
+        "stay_on_while_plugged_in",
+        "debug.force_rtl",
         "zen_mode",
         "low_power",
         "adaptive_battery_management_enabled",
@@ -81,6 +85,7 @@ class AllowlistExecutor(
         "font_scale",
         "accelerometer_rotation",
         "show_touches",
+        "pointer_location",
         "haptic_feedback_enabled",
         "peak_refresh_rate",
         "min_refresh_rate"
@@ -90,6 +95,8 @@ class AllowlistExecutor(
         "night_display_activated",
         "navigation_mode"
     )
+    private val allowedHwuiRenderers = setOf("skiagl", "skiavk", "angle")
+    private val allowedStayOnValues = setOf("0", "3", "7")
     private val packageNameRegex = Regex("""^[a-zA-Z0-9._]+$""")
     private val coreAnimRuleIds = setOf("wl.anim_window", "wl.anim_transition", "wl.anim_animator")
     private val protectedSystemPackages = ESSENTIAL_PROTECTED_PACKAGES
@@ -355,10 +362,18 @@ class AllowlistExecutor(
                 if (rest in allowedReadProps) true to ""
                 else false to "Propiedad getprop no permitida: \"$rest\"."
             }
-            "wl.wifi_throttle", "wl.show_touches", "wl.doze_aod", "wl.night_display", "wl.window_blur", "wl.accel_rotation",
+            "wl.wifi_throttle", "wl.show_touches", "wl.pointer_location", "wl.force_rtl", "wl.doze_aod", "wl.night_display", "wl.window_blur", "wl.accel_rotation",
             "wl.low_power", "wl.adaptive_bat" -> {
                 if (rest in allowedBinaryValues) true to ""
                 else false to "Valor binario inválido: \"$rest\" (permitidos: 0, 1)."
+            }
+            "wl.stay_on_plugged" -> {
+                if (rest in allowedStayOnValues) true to ""
+                else false to "Valor inválido para stay_on_while_plugged_in: \"$rest\" (permitidos: 0, 3, 7)."
+            }
+            "wl.hwui_renderer" -> {
+                if (rest in allowedHwuiRenderers) true to ""
+                else false to "Renderizador HWUI no permitido: \"$rest\" (permitidos: skiagl, skiavk, angle)."
             }
             "wl.cached_freezer" -> {
                 if (rest in setOf("enabled", "disabled", "device_default")) true to ""

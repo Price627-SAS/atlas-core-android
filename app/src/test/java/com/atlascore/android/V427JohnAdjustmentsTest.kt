@@ -51,10 +51,10 @@ class V427JohnAdjustmentsTest {
     }
 
     @Test
-    fun preservesSchema29AndCatalog423AndIncludesLilithProfile() {
+    fun preservesSchema29AndCatalog428AndIncludesAdaptiveProfile() {
         val st = AtlasPersistedState()
         assertEquals(29, st.schemaVersion)
-        assertEquals("4.2.3", st.lastCatalogVersion)
+        assertEquals("4.2.8", st.lastCatalogVersion)
         assertTrue(AtlasDefaults.builtInProfiles.any { it.id == LILITH_AI_PROFILE_ID })
     }
 
@@ -167,15 +167,15 @@ class V427JohnAdjustmentsTest {
             val quickIdx = content.indexOf("\"Accesos rápidos\"")
             val lilithIdx = content.indexOf("Tu teléfono, de un vistazo")
             assertTrue("Accesos rápidos debe existir en AtlasCoreScaffold.kt", quickIdx >= 0)
-            assertTrue("Hero Lilith IA debe existir en AtlasCoreScaffold.kt", lilithIdx >= 0)
-            assertTrue("Accesos rápidos debe ir antes del hero Lilith IA", quickIdx != lilithIdx)
+            assertTrue("Resumen de Inicio debe existir en AtlasCoreScaffold.kt", lilithIdx >= 0)
+            assertTrue("Accesos rápidos debe ir antes del resumen de Inicio", quickIdx != lilithIdx)
             val occurrences = Regex("\"Accesos rápidos\"").findAll(content).count()
             assertEquals("Accesos rápidos debe aparecer exactamente una vez", 1, occurrences)
             assertFalse(
                 "Herramientas principales duplicadas no deben quedar abajo en InicioScreen",
                 content.contains("\"Herramientas principales\"")
             )
-            val blockEnd = content.indexOf("// 1. Hero Lilith IA", quickIdx).coerceAtLeast(quickIdx)
+            val blockEnd = content.indexOf("// Resumen del panel", quickIdx).coerceAtLeast(quickIdx)
             val block = content.substring(quickIdx, blockEnd)
             assertFalse("No debe repetirse Comprobar todo dentro de Accesos rápidos", block.contains("Comprobar todo"))
         }

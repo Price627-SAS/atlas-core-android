@@ -29,8 +29,10 @@ export interface BankModeSession {
 export interface DisplayState {
   resolutionOverride: string | null; // e.g. "720x1600" or null (native)
   dpiOverride: number | null; // e.g. 360 or null (native)
+  smallestWidthDp?: number | null;
   resolutionProbe: ProbeStatus;
   dpiProbe: ProbeStatus;
+  smallestWidthProbe?: ProbeStatus;
 }
 
 export const BANK_MODE_DURATIONS_MIN = [15, 30, 60] as const;
@@ -55,6 +57,9 @@ export const SAFE_RES_MIN_H = 800;
 export const SAFE_RES_MAX_H = 4096;
 export const SAFE_DPI_MIN = 160;
 export const SAFE_DPI_MAX = 640;
+export const SAFE_SW_MIN = 320;
+export const SAFE_SW_MAX = 720;
+export const SMALLEST_WIDTH_PRESETS = [320, 360, 392, 411, 480] as const;
 
 export function parseAndValidateResolution(raw: string): { valid: boolean; normalized: string | null; reason: string } {
   const trimmed = raw.trim().toLowerCase();
@@ -90,6 +95,33 @@ export function parseAndValidateDpi(raw: string): { valid: boolean; normalized: 
     return { valid: false, normalized: null, reason: `Fuera de rango seguro (${SAFE_DPI_MIN}–${SAFE_DPI_MAX}).` };
   }
   return { valid: true, normalized: dpi, reason: 'Rango seguro validado.' };
+}
+
+export function parseAndValidateSmallestWidth(raw: string): { valid: boolean; normalized: number | null; reason: string } {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === '' || trimmed === 'reset' || trimmed === 'nativo' || trimmed === 'auto') {
+    return { valid: true, normalized: null, reason: 'Ancho mínimo nativo.' };
+  }
+  if (!/^\d{3}$/.test(trimmed)) {
+    return { valid: false, normalized: null, reason: `Introduce un ancho mínimo entre ${SAFE_SW_MIN} y ${SAFE_SW_MAX} dp.` };
+  }
+  const sw = Number(trimmed);
+  if (sw < SAFE_SW_MIN || sw > SAFE_SW_MAX) {
+    return { valid: false, normalized: null, reason: `Fuera de rango seguro (${SAFE_SW_MIN}–${SAFE_SW_MAX} dp).` };
+  }
+  return { valid: true, normalized: sw, reason: `Ancho mínimo validado (${sw} dp).` };
+}
+
+export function computeSmallestWidthDp(widthPx: number, heightPx: number, dpi: number): number {
+  const minSide = Math.max(480, Math.min(widthPx, heightPx));
+  const safeDpi = Math.max(120, Math.min(960, dpi));
+  return Math.round((minSide * 160) / safeDpi);
+}
+
+export function computeDpiForSmallestWidth(widthPx: number, heightPx: number, targetSwDp: number): number {
+  const minSide = Math.max(480, Math.min(widthPx, heightPx));
+  const safeSw = Math.max(SAFE_SW_MIN, Math.min(SAFE_SW_MAX, targetSwDp));
+  return Math.max(SAFE_DPI_MIN, Math.min(SAFE_DPI_MAX, Math.round((minSide * 160) / safeSw)));
 }
 
 /**
@@ -185,6 +217,20 @@ export function applyDpiOnly(current: DisplayState, nextDpi: number | null): Dis
   return {
     ...current,
     dpiOverride: nextDpi,
+    dpiProbe: 'APPLIED_NO_PROBE',
+  };
+}
+
+export function applySmallestWidthOnly(
+  current: DisplayState,
+  nextSwDp: number | null,
+  nextDpi: number | null,
+): DisplayState {
+  return {
+    ...current,
+    smallestWidthDp: nextSwDp,
+    dpiOverride: nextDpi,
+    smallestWidthProbe: 'APPLIED_NO_PROBE',
     dpiProbe: 'APPLIED_NO_PROBE',
   };
 }

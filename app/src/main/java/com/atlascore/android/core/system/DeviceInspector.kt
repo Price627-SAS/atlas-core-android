@@ -217,7 +217,6 @@ class DeviceInspector(private val context: Context) {
         }
 
         val shizukuInstalled = isPackageInstalled("moe.shizuku.privileged.api")
-        val axManagerInstalled = isPackageInstalled("frb.axeron.manager")
         val hasWriteSecure = runCatching {
             context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
                 PackageManager.PERMISSION_GRANTED
@@ -259,7 +258,6 @@ class DeviceInspector(private val context: Context) {
             vpnActive = vpnActive,
             privilegeMode = privilegeMode,
             shizukuInstalled = shizukuInstalled,
-            axManagerInstalled = axManagerInstalled,
             cachedAppsFreezer = cachedFreezer,
             lowPowerEnabled = lowPower,
             adaptiveBatteryEnabled = adaptiveBattery,

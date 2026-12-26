@@ -17,7 +17,7 @@ enum class RiskLevel(val label: String) {
 enum class ThermalZone { NORMAL, CAUTION, CRITICAL }
 
 @Serializable
-enum class PrivilegeMode { SHIZUKU_UID2000, AXMANAGER_UID2000, WRITE_SECURE_SETTINGS, READ_ONLY_NO_SHIZUKU }
+enum class PrivilegeMode { SHIZUKU_UID2000, WRITE_SECURE_SETTINGS, READ_ONLY_NO_SHIZUKU }
 
 @Serializable
 enum class ThemePreset(val displayName: String, val isDark: Boolean) {
@@ -152,7 +152,7 @@ data class ThermalGuardConfig(
 enum class JournalActor(val label: String) {
     USER("Usuario"),
     AUTOMATION("Automatización"),
-    AI_LOCAL("IA local"),
+    AI_LOCAL("Regla local"),
     SYSTEM("Sistema")
 }
 
@@ -228,7 +228,7 @@ enum class ExecutionMode(val label: String) {
     MANUAL("Manual"),
     AUTOMATICO("Automático"),
     DISPARADOR("Disparador"),
-    IA_LOCAL("IA local")
+    IA_LOCAL("Regla local")
 }
 
 @Serializable
@@ -714,7 +714,6 @@ data class DeviceSnapshot(
     val vpnActive: Boolean = false,
     val privilegeMode: PrivilegeMode = PrivilegeMode.READ_ONLY_NO_SHIZUKU,
     val shizukuInstalled: Boolean = false,
-    val axManagerInstalled: Boolean = false,
     val cachedAppsFreezer: String? = null,
     val fixedPerformanceMode: Boolean? = null,
     val lowPowerEnabled: Boolean? = null,
@@ -781,10 +780,12 @@ data class AtlasPersistedState(
     val useV4ExpressiveTheme: Boolean = true,
     val activeCustomThemeId: String? = null,
     val oledBlackEnabled: Boolean = false,
+    val highContrastEnabled: Boolean = false,
+    val uiDensity: String = "comfortable",
     val adaptiveAccentEnabled: Boolean = true,
     val aiAutonomyMode: AgentAutonomyMode = AgentAutonomyMode.PILOTO_INTELIGENTE,
-    val aiApiEndpoint: String = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-    val aiModelName: String = "gemini-3.5-flash-lite",
+    val aiApiEndpoint: String = "",
+    val aiModelName: String = "",
     val localLlmModelPath: String? = null,
     val installedStoreModuleIds: Set<String> = emptySet(),
     val sessionBenchmarks: List<SessionBenchmark> = emptyList(),
@@ -795,9 +796,11 @@ data class AtlasPersistedState(
     val cleanerSafTreeUris: List<String> = emptyList(),
     val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
     val lastCatalogSyncIso: String = "",
-    val lastCatalogVersion: String = "4.2.3",
+    val lastCatalogVersion: String = "4.2.8",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),
     val realBenchmarkHistory: List<RealBenchmarkHistoryEntry> = emptyList(),
+    val hwuiRendererOverride: String? = null,
+    val smallestWidthOverrideDp: Int? = null,
     val lilithActionLog: List<com.atlascore.android.core.ai.LilithToolAuditEntry> = emptyList(),
     val lilithLowRiskAutoApproveToolIds: Set<String> = emptySet(),
     val lilithAdaptiveProfile: com.atlascore.android.core.ai.LilithAdaptiveProfileState = com.atlascore.android.core.ai.LilithAdaptiveProfileState()
@@ -898,8 +901,11 @@ object AtlasDefaults {
         else -> "equilibrado"
     }
 
-    fun shouldSyncActiveProfileWithRealScale(profileId: String): Boolean =
-        profileId !in setOf("trabajo", "estudio", "viaje", "noche", "privacidad", "rendimiento", "personalizado", "modo_ia_lilith")
+    /**
+     * Profile selection MUST remain durable: never overwrite the user's chosen profile
+     * (Diario, Equilibrado, Ajuste automático, etc.) when probing system animation scales.
+     */
+    fun shouldSyncActiveProfileWithRealScale(@Suppress("UNUSED_PARAMETER") profileId: String): Boolean = false
 
     /**
      * Granular animation-scale adjustments MUST NOT overwrite the active preset profile
@@ -985,6 +991,10 @@ object AtlasDefaults {
         AllowlistRule("wl.wifi_throttle", "settings put global", "wifi_scan_throttle_enabled", "0 | 1", RiskLevel.SEGURO, true, "Limitación de escaneo Wi-Fi en segundo plano."),
         AllowlistRule("wl.window_blur", "settings put global", "disable_window_blurs", "0 | 1", RiskLevel.SEGURO, true, "Desactivar o activar desenfoque de ventanas."),
         AllowlistRule("wl.show_touches", "settings put system", "show_touches", "0 | 1", RiskLevel.SEGURO, true, "Indicador visual de toques en pantalla."),
+        AllowlistRule("wl.pointer_location", "settings put system", "pointer_location", "0 | 1", RiskLevel.SEGURO, true, "Coordenadas y trazo de puntero en pantalla (Opciones de desarrollador)."),
+        AllowlistRule("wl.stay_on_plugged", "settings put global", "stay_on_while_plugged_in", "0 | 3 | 7", RiskLevel.NORMAL, true, "Mantener pantalla activa mientras está cargando."),
+        AllowlistRule("wl.force_rtl", "settings put global", "debug.force_rtl", "0 | 1", RiskLevel.NORMAL, true, "Forzar dirección de diseño derecha a izquierda."),
+        AllowlistRule("wl.hwui_renderer", "setprop", "debug.hwui.renderer", "skiagl | skiavk | angle", RiskLevel.AVANZADO, true, "Motor de renderizado 2D HWUI (OpenGL ES / Vulkan / ANGLE)."),
         AllowlistRule("wl.accel_rotation", "settings put system", "accelerometer_rotation", "0 | 1", RiskLevel.SEGURO, true, "Alternar rotación automática."),
         AllowlistRule("wl.refresh_rate", "settings put system", "peak_refresh_rate", "60 | 90 | 120", RiskLevel.NORMAL, true, "Frecuencia máxima de pantalla según panel."),
         AllowlistRule("wl.min_refresh_rate", "settings put system", "min_refresh_rate", "60 | 90 | 120", RiskLevel.NORMAL, true, "Frecuencia mínima de pantalla (opcional según soporte LTPO/OEM)."),
@@ -1087,9 +1097,9 @@ object AtlasDefaults {
             id = "ctx.power_disconnected_save",
             name = "Cargador desconectado → Diario / Ahorro",
             trigger = ContextualTriggerKind.POWER_DISCONNECTED,
-            enabled = true,
+            enabled = false,
             actionProfileId = "diario",
-            note = "Vuelve automáticamente a un perfil eficiente al desconectar el cargador."
+            note = "Opcional: volver al perfil Diario al desconectar el cargador (desactivado por defecto para respetar tu perfil elegido)."
         ),
         ContextualRule(
             id = "ctx.pkg_replaced_auto_aot",
@@ -1271,7 +1281,7 @@ object AtlasDefaults {
         ParityRow("v2.8 Honor/MagicOS", "Verificación real Hz (Display.refreshRate + supportedModes)", "Herramientas", "Espejo", "Real (EffectVerifier)", "Pendiente validar"),
         ParityRow("v2.8 Honor/MagicOS", "SystemUI honesto (exit=1 → Requiere root) + cmd statusbar collapse", "Herramientas", "Espejo", "Real (sin falsos OK)", "Pendiente validar"),
         ParityRow("v2.8 Honor/MagicOS", "Guía WRITE_SECURE_SETTINGS (1 toque Shizuku + comando ADB)", "Inicio / Sistema", "N/A", "Real (Clipboard + pm grant)", "Pendiente validar"),
-        ParityRow("v2.8 Honor/MagicOS", "Compatibilidad AxManager honesta (frb.axeron.manager)", "Inicio / Sistema", "N/A", "Real (PackageManager)", "Pendiente validar"),
+        ParityRow("v2.8 Honor/MagicOS", "Puentes oficiales Shizuku (Play/GitHub) y Dhizuku (GitHub)", "Inicio / Sistema", "Real (guías)", "Real (PackageManager + Binder)", "Pendiente validar"),
         ParityRow("v2.8 Honor/MagicOS", "Alternativa Accesibilidad / Ajustes pantalla sin root", "Herramientas", "N/A", "Real (Intents nativos)", "Pendiente validar"),
         ParityRow("v2.8 Honor/MagicOS", "Etiqueta honesta «Requiere root» donde OEM/Android bloquea", "Global", "Espejo", "Real", "Pendiente validar")
     )

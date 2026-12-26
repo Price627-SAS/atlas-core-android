@@ -20,9 +20,10 @@ import { OEM_COMPAT_MATRIX, OSS_SBOM, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETT
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
 import { APP_VERSION, checkLatestGitHubRelease, WebUpdateCheckResult } from '../core/updateChecker';
-import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UpdateChannel, UxMode } from '../types/atlas';
+import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UiDensity, UpdateChannel, UxMode } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
+import { AUDITED_ANDROID_PERMISSIONS } from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
 
 export function SistemaView() {
@@ -292,6 +293,8 @@ export function SistemaView() {
                       v4Palette: state.v4Palette,
                       darkModePreference: state.darkModePreference,
                       oledBlackEnabled: state.oledBlackEnabled,
+                      highContrastEnabled: state.highContrastEnabled,
+                      uiDensity: state.uiDensity,
                       useV4ExpressiveTheme: state.useV4ExpressiveTheme,
                       activeCustomThemeId: state.activeCustomThemeId,
                       theme: state.theme,
@@ -311,6 +314,8 @@ export function SistemaView() {
                         v4Palette: 'apex_cyber',
                         darkModePreference: 'dark',
                         oledBlackEnabled: false,
+                        highContrastEnabled: false,
+                        uiDensity: 'comfortable',
                       }),
                     });
                   }}
@@ -364,25 +369,58 @@ export function SistemaView() {
                 );
               })}
             </div>
-            <div className="flex flex-wrap gap-6 pt-2 border-t border-[var(--ac-border)]">
-              <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(state.oledBlackEnabled)}
-                  onChange={(e) => setState((prev) => ({ ...prev, oledBlackEnabled: e.target.checked, darkModePreference: e.target.checked ? 'dark' : prev.darkModePreference }))}
-                  className="h-4 w-4 accent-[var(--ac-accent)]"
-                />
-                {state.uxMode === 'principiante' ? 'Negro profundo para ahorrar energía' : 'Negro puro OLED (#000000)'}
-              </label>
-              <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(state.adaptiveAccentEnabled ?? true)}
-                  onChange={(e) => setState((prev) => ({ ...prev, adaptiveAccentEnabled: e.target.checked }))}
-                  className="h-4 w-4 accent-[var(--ac-accent)]"
-                />
-                Acento adaptativo por estado
-              </label>
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--ac-border)]">
+              <div className="flex flex-wrap gap-5">
+                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.oledBlackEnabled)}
+                    onChange={(e) => setState((prev) => ({ ...prev, oledBlackEnabled: e.target.checked, darkModePreference: e.target.checked ? 'dark' : prev.darkModePreference }))}
+                    className="h-4 w-4 accent-[var(--ac-accent)]"
+                  />
+                  {state.uxMode === 'principiante' ? 'Negro profundo para ahorrar energía' : 'Negro puro OLED (#000000)'}
+                </label>
+                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.adaptiveAccentEnabled ?? true)}
+                    onChange={(e) => setState((prev) => ({ ...prev, adaptiveAccentEnabled: e.target.checked }))}
+                    className="h-4 w-4 accent-[var(--ac-accent)]"
+                  />
+                  Acento adaptativo por estado
+                </label>
+                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(state.highContrastEnabled)}
+                    onChange={(e) => setState((prev) => ({ ...prev, highContrastEnabled: e.target.checked }))}
+                    className="h-4 w-4 accent-[var(--ac-accent)]"
+                  />
+                  Alto Contraste (WCAG AAA)
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[var(--ac-ink-muted)]">Densidad visual:</span>
+                <div className="flex gap-1 p-1 ac-surface-muted">
+                  {([
+                    { id: 'compact', label: 'Compacta' },
+                    { id: 'comfortable', label: 'Normal' },
+                    { id: 'spacious', label: 'Amplia' },
+                  ] as { id: UiDensity; label: string }[]).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, uiDensity: d.id }))}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[32px] ac-focus ${
+                        (state.uiDensity ?? 'comfortable') === d.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -714,7 +752,7 @@ export function SistemaView() {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)]" />
                 <h2 className="font-display text-lg font-semibold">
-                  {state.uxMode === 'principiante' ? 'Permiso permanente tras reiniciar' : 'WRITE_SECURE_SETTINGS y AxManager'}
+                  {state.uxMode === 'principiante' ? 'Permiso permanente tras reiniciar' : 'WRITE_SECURE_SETTINGS (permanente)'}
                 </h2>
               </div>
               <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
@@ -729,14 +767,6 @@ export function SistemaView() {
                     {state.hasWriteSecureSettings ? 'Concedido' : 'Pendiente'}
                   </strong>
                 </p>
-                {state.uxMode !== 'principiante' && (
-                  <p>
-                    AxManager:{' '}
-                    <strong className="text-[var(--ac-ink-muted)]">
-                      {state.axManagerInstalled ? 'Instalado' : 'No detectado en este equipo (en APK se verifica por PackageManager)'}
-                    </strong>
-                  </p>
-                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -786,6 +816,65 @@ export function SistemaView() {
                   </li>
                 ))}
               </ul>
+            </div>
+          </div>
+
+          {/* Batería Sin restricciones + Auditoría de 6 permisos reales */}
+          <div className="ac-surface p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-semibold">Permisos declarados (solo necesarios) y Batería</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                  Atlas Core elimina micrófono, Bluetooth cercano, ubicación, cámara, contactos y SMS porque no los necesita. El botón de batería abre exactamente{' '}
+                  <span className="font-mono-tabular">ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS</span> para esta app (con respaldo al panel general) y comprueba el estado real al volver.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  pushToast(
+                    'En Android abre ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (package:com.atlascore.android) y reevalúa el estado antes/después al volver.',
+                    'info',
+                  )
+                }
+                className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] shrink-0 ac-focus"
+              >
+                Batería «Sin restricciones»
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {AUDITED_ANDROID_PERMISSIONS.map((perm) => (
+                <div
+                  key={perm.id}
+                  className="p-4 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-[var(--ac-ink)]">{perm.title}</h3>
+                      <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded-full border border-[var(--ac-border)] text-[var(--ac-ink-muted)] shrink-0">
+                        Solo en Android
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{perm.reason}</p>
+                    <p className="text-[11px] text-[var(--ac-ink)]">
+                      Cuándo se pide: <span className="text-[var(--ac-ink-muted)]">{perm.whenRequested}</span>
+                    </p>
+                    {state.uxMode !== 'principiante' && (
+                      <p className="text-[10px] font-mono-tabular text-[var(--ac-accent)] break-all">
+                        {perm.permissionName} · {perm.settingsRoute}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => pushToast(`Ruta Android (${perm.title}): ${perm.settingsRoute}.`, 'info')}
+                    className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold w-fit ac-focus"
+                  >
+                    Abrir ajuste correcto (Android)
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 

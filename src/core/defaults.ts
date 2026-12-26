@@ -20,6 +20,149 @@ import { CATALOG_STORE_MODULES, STORE_CATEGORIES } from './signedCatalogModules'
 
 export { CATALOG_STORE_MODULES, STORE_CATEGORIES };
 
+export interface IntegratedCatalogModule {
+  id: string;
+  title: string;
+  category: string;
+  version: string;
+  plainSummary: string;
+  requirement: string;
+  risk: 'Seguro' | 'Normal' | 'Avanzado';
+  minApi: number;
+  routeSection: 'inicio' | 'herramientas' | 'desarrollador' | 'sistema' | 'juegos';
+  routeSubTab?: string;
+  revertHint: string;
+}
+
+export const INTEGRATED_ANDROID_MODULES: IntegratedCatalogModule[] = [
+  {
+    id: 'int.display_sw',
+    title: 'Ancho mínimo (sw dp) y DPI',
+    category: 'Pantalla',
+    version: '4.2.8',
+    plainSummary: 'Calcula tu ancho mínimo real y aplica valores seguros (320–720 dp) con restauración inmediata.',
+    requirement: 'Shizuku UID 2000',
+    risk: 'Normal',
+    minApi: 29,
+    routeSection: 'herramientas',
+    routeSubTab: 'pantalla',
+    revertHint: 'Pulsa «Restaurar anterior» o «De fábrica» para volver al DPI original.',
+  },
+  {
+    id: 'int.gpu_hwui',
+    title: 'Selector de renderizado GPU (HWUI)',
+    category: 'Gráficos',
+    version: '4.2.8',
+    plainSummary: 'Detecta SoC/GPU real y permite alternar SkiaGL, Vulkan o ANGLE según soporte del teléfono.',
+    requirement: 'Shizuku UID 2000 + Vulkan compatible',
+    risk: 'Avanzado',
+    minApi: 29,
+    routeSection: 'herramientas',
+    routeSubTab: 'pantalla',
+    revertHint: 'Vuelve al modo predeterminado del fabricante cuando quieras.',
+  },
+  {
+    id: 'int.dev_options',
+    title: 'Opciones de desarrollador (9 áreas)',
+    category: 'Diagnóstico',
+    version: '4.2.8',
+    plainSummary: 'Agrupa animaciones, depuración, red, renderizado, entrada, audio, energía, pantalla y servicios.',
+    requirement: 'Solo lectura o Shizuku / Ajustes Android',
+    risk: 'Avanzado',
+    minApi: 29,
+    routeSection: 'desarrollador',
+    revertHint: 'Cada opción incluye botones Normal, Óptimo recomendado y Revertir.',
+  },
+  {
+    id: 'int.running_services',
+    title: 'Servicios en ejecución del sistema',
+    category: 'Diagnóstico',
+    version: '4.2.8',
+    plainSummary: 'Acceso directo al monitor nativo de procesos activos en memoria de Android.',
+    requirement: 'Ajustes de desarrollador habilitados',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'herramientas',
+    routeSubTab: 'pantalla',
+    revertHint: 'Solo inspección; no modifica procesos.',
+  },
+  {
+    id: 'int.battery_unrestricted',
+    title: 'Exclusión de optimización de batería',
+    category: 'Batería',
+    version: '4.2.8',
+    plainSummary: 'Abre la solicitud oficial de Android para mantener activas sesiones de juego y reversión automática.',
+    requirement: 'Permiso manual del usuario en Android',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'sistema',
+    routeSubTab: 'permisos',
+    revertHint: 'Reversible en Ajustes → Aplicaciones → Atlas Core → Batería.',
+  },
+  {
+    id: 'int.storage_vault',
+    title: 'Limpiar espacio y papelera reversible',
+    category: 'Almacenamiento',
+    version: '4.2.8',
+    plainSummary: 'Escaneo real con ruta completa, tipo de archivo, origen, nivel de seguridad y papelera reversible.',
+    requirement: 'Almacenamiento / Carpeta elegida / Todos los archivos opcional',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'herramientas',
+    routeSubTab: 'limpiar',
+    revertHint: 'Restaura cualquier lote o archivo individual desde la Papelera interna.',
+  },
+  {
+    id: 'int.thermal_guard',
+    title: 'Guarda térmica preventiva (≥39–42 °C)',
+    category: 'Rendimiento',
+    version: '4.2.8',
+    plainSummary: 'Supervisa la temperatura real de batería/sistema y pospone tareas pesadas si supera el umbral.',
+    requirement: 'Sensores integrados',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'inicio',
+    revertHint: 'Activable o pausable manualmente desde Inicio.',
+  },
+  {
+    id: 'int.network_dns',
+    title: 'Perfiles de DNS privado y prueba de latencia',
+    category: 'Red',
+    version: '4.2.8',
+    plainSummary: 'Mide latencia real TLS y alterna perfiles seguros (Cloudflare, Quad9, AdGuard o Automático).',
+    requirement: 'Shizuku UID 2000',
+    risk: 'Normal',
+    minApi: 29,
+    routeSection: 'herramientas',
+    routeSubTab: 'apps',
+    revertHint: 'Guarda tu DNS previo en el Diario para restaurarlo en un toque.',
+  },
+  {
+    id: 'int.accessibility_detector',
+    title: 'Detector automático de juegos en ventana',
+    category: 'Automatización',
+    version: '4.2.8',
+    plainSummary: 'Detecta inicio y salida de juegos sin leer contenido de pantalla ni contraseñas.',
+    requirement: 'Servicio de Accesibilidad (canRetrieveWindowContent=false)',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'juegos',
+    revertHint: 'Desactiva el servicio en Accesibilidad en cualquier momento.',
+  },
+  {
+    id: 'int.panel_diagnostics',
+    title: 'Comprobación integral (12 puntos)',
+    category: 'Privacidad',
+    version: '4.2.8',
+    plainSummary: 'Evalúa memoria, temperatura, almacenamiento, red, permisos, juegos y pantalla en tiempo real.',
+    requirement: 'Integrado en la app',
+    risk: 'Seguro',
+    minApi: 29,
+    routeSection: 'inicio',
+    revertHint: 'Solo lectura y evaluación; no realiza cambios destructivos.',
+  },
+];
+
 /**
  * Exact 4 dark + 4 light + Material You presets mirrored 1:1 with AtlasTheme.kt.
  */
@@ -95,6 +238,7 @@ export const FACTORY_ALLOWLIST: AllowlistRule[] = [
   { id: 'wl.device_config_lmkd', prefix: 'device_config', subcommand: 'put', allowedValues: 'lmkd_native', risk: 'Experto', enabled: false, description: 'Requiere root en la mayoría de OEMs (solo lectura UID 2000).', isFactory: true },
   { id: 'wl.profile_apply', prefix: 'atlas profile', subcommand: 'apply', allowedValues: '<profile_id>', risk: 'Seguro', enabled: true, description: 'Aplica conjunto de perfil con snapshot exacto.', isFactory: true },
   { id: 'wl.module_toggle', prefix: 'atlas module', subcommand: 'toggle', allowedValues: '<module_id> on|off', risk: 'Seguro', enabled: true, description: 'Activa o desactiva módulos declarativos.', isFactory: true },
+  { id: 'wl.hwui_renderer', prefix: 'setprop', subcommand: 'debug.hwui.renderer', allowedValues: 'skiagl | skiavk | angle', risk: 'Avanzado', enabled: true, description: 'Selector de motor HWUI por sesión según soporte del dispositivo.', isFactory: true },
 ];
 
 export const FACTORY_BLACKLIST: BlacklistEntry[] = [
@@ -345,8 +489,7 @@ export const DEFAULT_TRIGGERS: TriggerRule[] = [
 ];
 
 export const DEFAULT_LOCAL_MODELS: LocalModelSpec[] = [
-  { id: 'rt.atlas_tiny_mlp', name: 'Atlas Neural Core (integrado)', runtime: 'Atlas Neural MLP', quantization: 'FP32 ligero', sizeLabel: '0 MB (nativo)', minRamGb: 1, license: 'Apache-2.0', sha256: 'integrado-sin-descarga', installed: true },
-  { id: 'rt.gemma_2b_int4', name: 'Runtime local opcional (quantizado INT4)', runtime: 'LiteRT / GGUF opcional', quantization: 'INT4', sizeLabel: '1.4 GB (solo bajo consentimiento)', minRamGb: 6, license: 'Gemma Terms', sha256: 'verificación-SHA256-requerida-al-descargar', installed: false },
+  { id: 'rt.atlas_tiny_mlp', name: 'Motor de reglas local (integrado)', runtime: 'Reglas deterministas + histéresis', quantization: 'Nativo', sizeLabel: '0 MB (integrado)', minRamGb: 1, license: 'Apache-2.0', sha256: 'integrado-sin-descarga', installed: true },
 ];
 
 export const OEM_COMPAT_MATRIX = [
@@ -367,7 +510,7 @@ export const PARITY_MATRIX = [
   { phase: 'v4.0.1 Fix CI #20', item: 'Alineación a la firma real de ShizukuBridge() (0 args) y executeViaUserServiceOrShell(argv: List<String>) en ContextualAutomationReceiver y OemSettingsScanner', where: 'Automatización / OEM', web: 'N/A (solo Kotlin)', android: 'Real (firma verificada)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'Motor de Temas Material 3 Expressive: 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo', where: 'Global / Sistema', web: '1:1 Exacto', android: 'Real (ThemeEngine + Compose)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)', where: 'Global', web: '1:1 Exacto', android: 'Real (Compose Spring + Haptics)', realPhone: 'Pendiente validar' },
-  { phase: 'v4.0.0 Apex Singularity', item: 'Agente IA Autónomo (ApexAiAgent + 16 herramientas + GeminiAgentClient + OfflineRuleEngine + 3 niveles autonomía)', where: 'Centro Core / Agente IA', web: '1:1 Exacto (Offline Parser)', android: 'Real (Keystore + Allowlist)', realPhone: 'Pendiente validar' },
+  { phase: 'v4.0.0 Apex Singularity', item: 'Motor de reglas local (Ajuste automático con histéresis, límites seguros y reversión en el Diario)', where: 'Inicio / Perfiles', web: '1:1 Exacto', android: 'Real (DataStore + Allowlist)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'Tienda de Módulos v4.0 + docs/modules.json (6 packs curados con SHA-256 real + import/export JSON verificado)', where: 'Centro Core / Módulos', web: '1:1 Exacto (Web Crypto SHA-256)', android: 'Real (DefaultModuleCatalog)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'Benchmarks Post-Partida (avg FPS, 1% Low, pico térmico, Δ batería) + Escáner OEM (settings list)', where: 'Juegos / Herramientas', web: '1:1 Exacto', android: 'Real (Store + ShizukuBridge)', realPhone: 'Pendiente validar' },
   { phase: 'v4.0.0 Apex Singularity', item: 'Automatización contextual (cargador + Auto-AOT PACKAGE_REPLACED) y APK Release firmado en CI/CD', where: 'Herramientas / CI', web: 'Espejo honesto', android: 'Real (Receiver + R8 Release)', realPhone: 'Pendiente validar' },
@@ -403,10 +546,10 @@ export const PARITY_MATRIX = [
   { phase: 'v2.8 Fusión + Honor', item: 'Paleta 4 oscuros (Carbon #0E1113/#34BFA4) + 4 claros sin azules + Auto tema', where: 'Global / Sistema', web: '1:1 Exacto', android: 'Real (AtlasTheme)', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'EffectVerifier: nunca reportar OK solo por exit=0 (Blur, Hz, SystemUI PID)', where: 'Herramientas / P-S-E-V-J', web: 'Espejo honesto', android: 'Real + JUnit', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'Contraer cortina (cmd statusbar collapse) + Accesibilidad + Pantalla sin root', where: 'Herramientas / Sistema', web: 'Espejo honesto', android: 'Real (Intents + cmd)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.8 Fusión + Honor', item: 'WRITE_SECURE_SETTINGS (1 toque Shizuku + ADB copiable) y estado AxManager', where: 'Sistema', web: 'Espejo honesto', android: 'Real (pm grant + PM)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.8 Fusión + Honor', item: 'WRITE_SECURE_SETTINGS (1 toque Shizuku + ADB copiable) y estado Shizuku / Dhizuku', where: 'Sistema', web: 'Espejo honesto', android: 'Real (pm grant + PM)', realPhone: 'Pendiente validar' },
   { phase: 'v2.8 Fusión + Honor', item: 'Etiqueta «Requiere root» en CPU/GPU/zRAM, SystemUI OEM y LMKd/Audio experimental', where: 'Herramientas / Módulos', web: '1:1 Exacto', android: 'Real (solo lectura)', realPhone: 'Pendiente validar' },
   { phase: 'v2.7 Correcciones', item: 'Todo listo respeta perfil/escala (0.0x/0.1x/0.2x) sin imponer 0.5x', where: 'TopBar / Inicio', web: '1:1 Exacto', android: 'Real (idempotente)', realPhone: 'Pendiente validar' },
-  { phase: 'v2.7 Correcciones', item: '11 Perfiles situacionales con snapshot y «Salir y restaurar»', where: 'Inicio', web: '1:1 Exacto', android: 'Real (DataStore)', realPhone: 'Pendiente validar' },
+  { phase: 'v2.7 Correcciones', item: 'Perfiles situacionales con snapshot y «Salir y restaurar»', where: 'Inicio', web: '1:1 Exacto', android: 'Real (DataStore)', realPhone: 'Pendiente validar' },
   { phase: 'v2.7 Correcciones', item: 'fstrim con guardas ≤38 °C / ≥30% bat y reintento automático al enfriar', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (ThermalGuard)', realPhone: 'Pendiente validar' },
   { phase: 'v2.6 Operativo', item: '10 perfiles DNS sobre TLS + latencia TCP DoT medida bajo demanda', where: 'Herramientas', web: 'Espejo honesto', android: 'Real (DoT 853)', realPhone: 'Pendiente validar' },
   { phase: 'v2.6 Operativo', item: 'Auditoría real de paquetes (Standby, App Ops, Congelar u0) y disparadores 120 s', where: 'Auditoría', web: 'Vista previa web', android: 'Real (PackageManager)', realPhone: 'Pendiente validar' },
@@ -414,13 +557,13 @@ export const PARITY_MATRIX = [
 ];
 
 export const UPDATE_CHANGELOG = [
-  { channel: 'Beta' as const, version: '4.2.8', code: 4208, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Accesos rápidos reubicados en la parte superior del Panel (antes de Lilith y Todo listo, visibles sin scroll) en Android y espejo web, barra compacta con iconos y etiquetas cortas por uso frecuente (Limpiar, Pantalla, Memoria, Modo Banco, Diario, Juegos, Módulos, Sistema), sin duplicar secciones abajo ni repetir Comprobar todo. schemaVersion permanece en 29.' },
-  { channel: 'Beta' as const, version: '4.2.7', code: 4207, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Lilith IA con herramientas internas reales (11 funciones en allowlist cerrada, confirmación proporcional al riesgo con timeout 60s y doble confirmación crítica, diario auditable con Revertir), corrección autostart UNKNOWN/no verificable (3/3 verificables · 1 manual), Gemini 3.5 Flash Lite por defecto con migración automática, correcciones raíz de HTTP 400 y búsqueda web con citas y clima honesto. schemaVersion permanece en 29.' },
-  { channel: 'Beta' as const, version: '4.2.6', code: 4206, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de la prueba JUnit fallida en CI run #54 (schemaVersion 29): BuildConfig.VERSION_NAME incluye sufijo -debug en testDebugUnitTest; V423UpgradeComprehensiveTest y V420ExpressiveReleaseTest ahora validan formato semver + fórmula exacta VERSION_CODE == major*1000+minor*100+patch sin hardcodear la versión.' },
-  { channel: 'Beta' as const, version: '4.2.5', code: 4205, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de las 4 pruebas JUnit fallidas (CI run #53, schemaVersion 29): etiquetas honestas en PanelCheckStatus, marcador [API_KEY_REDACTADA] en DiagnosticSanitizer, excepción exacta self-only para wl.pm_grant_wss en AllowlistExecutor manteniendo bl.atlas activo y pruebas de versión actualizadas a 4.2.5/4205.' },
-  { channel: 'Beta' as const, version: '4.2.4', code: 4204, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de compilación Kotlin (CI run #52, schemaVersion 29): AtlasStorageCleaner.redactedPath con isBeginner=true y helper formatBytes, texto de voz no nulo en AtlasCoreScaffold, RealPermissionState en AtlasViewModel y lectura segura de entry.keyPath.' },
-  { channel: 'Beta' as const, version: '4.2.3', code: 4203, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Actualización integral v4.2.3 (versionCode 4203): chat interactivo de Lilith IA con conversaciones persistentes, proveedores reales y clave en memoria RAM web / Keystore Android; detección real Dhizuku; escaneo de almacenamiento seguro que protege fotos/documentos/bancos; catálogo firmado de 48 módulos reales en 11 categorías; corrección raíz de Congelar/Descongelar apps con lista destacada y recuperación desde Diario; hero Lilith vectorial y panel «Todo listo» de 12 comprobaciones con comparador histórico de rendimiento.' },
-  { channel: 'Beta' as const, version: '4.2.2', code: 4202, date: '2026-12-24', sha256: 'Generado en CI (.sha256)', notes: 'Alineación de versión v4.2.2 (versionCode 4202): Módulos D + F (HUD sin encimarse, Comprobar todo, benchmark real y guardas térmicas) y barra flotante con Lilith.' },
+  { channel: 'Beta' as const, version: '4.2.8', code: 4208, date: '2026-12-26', sha256: 'Generado en CI (.sha256)', notes: 'atlas-core v4.2.8: Limpiar con estado terminal garantizado, timeout, reintento, ruta completa, extensión y doble confirmación; perfil «Ajuste automático» durable sin cambio espontáneo (reglas locales honestas); catálogo unificado (68 módulos integrados/declarativos/firmados); solo Shizuku y Dhizuku con enlaces oficiales; permisos auditados y batería «Sin restricciones» directa; temas con Alto Contraste WCAG AAA y Densidad visual; Opciones de desarrollador en 9 áreas; Ancho mínimo (sw dp) y selector GPU HWUI sin simular drivers propietarios. schemaVersion 29.' },
+  { channel: 'Beta' as const, version: '4.2.7', code: 4207, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Herramientas internas con allowlist cerrada, confirmación proporcional al riesgo con timeout 60s y doble confirmación crítica, diario auditable con Revertir y corrección autostart verificable (3/3 verificables · 1 manual). schemaVersion permanece en 29.' },
+  { channel: 'Beta' as const, version: '4.2.6', code: 4206, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de la prueba JUnit fallida en CI run #54 (schemaVersion 29): BuildConfig.VERSION_NAME incluye sufijo -debug en testDebugUnitTest; validación de formato semver + fórmula exacta VERSION_CODE == major*1000+minor*100+patch.' },
+  { channel: 'Beta' as const, version: '4.2.5', code: 4205, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de las 4 pruebas JUnit fallidas (CI run #53, schemaVersion 29): etiquetas honestas en PanelCheckStatus, marcador [API_KEY_REDACTADA] en DiagnosticSanitizer, excepción exacta self-only para wl.pm_grant_wss en AllowlistExecutor.' },
+  { channel: 'Beta' as const, version: '4.2.4', code: 4204, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Corrección de compilación Kotlin (CI run #52, schemaVersion 29): AtlasStorageCleaner.redactedPath y helper formatBytes, RealPermissionState en AtlasViewModel y lectura segura de entry.keyPath.' },
+  { channel: 'Beta' as const, version: '4.2.3', code: 4203, date: '2026-12-25', sha256: 'Generado en CI (.sha256)', notes: 'Actualización integral v4.2.3 (versionCode 4203): detección real Dhizuku; escaneo de almacenamiento seguro que protege fotos/documentos/bancos; catálogo firmado de 48 módulos reales en 11 categorías; corrección raíz de Congelar/Descongelar apps y panel «Todo listo» de 12 comprobaciones.' },
+  { channel: 'Beta' as const, version: '4.2.2', code: 4202, date: '2026-12-24', sha256: 'Generado en CI (.sha256)', notes: 'Alineación de versión v4.2.2 (versionCode 4202): Módulos D + F (HUD sin encimarse, Comprobar todo, benchmark real y guardas térmicas).' },
   { channel: 'Beta' as const, version: '4.0.4', code: 4004, date: '2026-12-23', sha256: 'Generado en CI (.sha256)', notes: 'Auditoría P0 completa v4.0.4 (versionCode 4004): HUD independiente de densidad con safe-area insets y clamp estricto sin tapar el botón Buscar ni bloquear toques externos; DNS privado honesto activo ante cualquier hostname configurado; eliminación total de secretos fallback en crypto.ts (fail-closed / clave aleatoria por dispositivo); eliminación de server.ts y public/assets/aistudio con script Vite SPA puro; listas simples en modo principiante; workflow Android CI con aserción badging 4004/4.0.4 y secretos RELEASE_* intactos. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.2', code: 4002, date: '2026-12-23', sha256: '4002a9d1...4002', notes: 'Auditoría de preparación para público v4.0.2 (APK + espejo web): versión unificada sin etiquetas v3.1.0 obsoletas, tabla de paridad colapsable (cerrada por defecto) y exportable (JSON/Markdown/CSV), HUD flotante con safe-area y límites de arrastre bajo el encabezado, firma release sin fallback debug.keystore, PRIVACY.md, avisos de riesgo Shizuku/UID 2000, CHANGELOG.md, comprobador real de GitHub Releases sin descarga silenciosa, eliminación de telemetría falsa y temas claros con contraste WCAG AA. schemaVersion permanece en 29.' },
   { channel: 'Beta' as const, version: '4.0.1', code: 4001, date: '2026-12-23', sha256: '4001f1x0...4001', notes: 'Corrección de compilación CI #20: ShizukuBridge() sin argumentos en ContextualAutomationReceiver.kt:51 y paso de argv: List<String> real a executeViaUserServiceOrShell en ContextualAutomationReceiver.kt:62 (tokens normalizados de AllowlistExecutor) y OemSettingsScanner.kt:78 (listOf("settings", "list", ns)). Sin cambios de comportamiento ni de schemaVersion (29).' },
@@ -457,7 +600,6 @@ export function createInitialState(): AtlasState {
     customThemes: [],
     privilegeMode: 'shizuku',
     hasWriteSecureSettings: false,
-    axManagerInstalled: false,
     activeProfileId: 'equilibrado',
     preferredAnimationScale: null,
     exitProfileSnapshot: null,
@@ -480,6 +622,8 @@ export function createInitialState(): AtlasState {
       lowPower: false,
       adaptiveBattery: true,
       wmSizeOverride: null,
+      smallestWidthOverrideDp: null,
+      hwuiRendererOverride: null,
       dndActive: false,
     },
     telemetry: {
@@ -557,8 +701,10 @@ export function createInitialState(): AtlasState {
     useV4ExpressiveTheme: true,
     activeCustomThemeId: null,
     oledBlackEnabled: false,
+    highContrastEnabled: false,
+    uiDensity: 'comfortable',
     adaptiveAccentEnabled: true,
-    aiAutonomyMode: 'piloto_inteligente',
+    aiAutonomyMode: 'copiloto_seguro',
     installedStoreModuleIds: [],
     frozenAppRecords: [],
     sessionBenchmarks: DEFAULT_BENCHMARKS,
@@ -627,8 +773,8 @@ export const OFFICIAL_MODULE_CATALOG_URL =
 export const STORE_MODULES: StoreModuleSpec[] = CATALOG_STORE_MODULES;
 
 export const DEFAULT_CONTEXTUAL_RULES: ContextualRule[] = [
-  { id: 'ctx.power_connected_turbo', name: 'Cargador conectado → Equilibrado térmico', trigger: 'power_connected', enabled: false, actionProfileId: 'equilibrado', note: 'Evita sobrecalentamiento al conectar corriente.' },
-  { id: 'ctx.power_disconnected_save', name: 'Cargador desconectado → Diario', trigger: 'power_disconnected', enabled: true, actionProfileId: 'diario', note: 'Vuelve automáticamente a un perfil eficiente.' },
+  { id: 'ctx.power_connected_turbo', name: 'Cargador conectado → Equilibrado térmico', trigger: 'power_connected', enabled: false, actionProfileId: 'equilibrado', note: 'Evita sobrecalentamiento al conectar corriente (opcional).' },
+  { id: 'ctx.power_disconnected_save', name: 'Cargador desconectado → Diario', trigger: 'power_disconnected', enabled: false, actionProfileId: 'diario', note: 'Desactivado por defecto para respetar siempre el perfil elegido por el usuario.' },
   { id: 'ctx.pkg_replaced_auto_aot', name: 'Auto-AOT tras actualización de juego', trigger: 'package_replaced', enabled: true, autoAotSpeedProfile: true, note: 'Ejecuta speed-profile -f cuando se actualiza un juego.' },
 ];
 

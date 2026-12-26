@@ -40,24 +40,62 @@ export function OemAndDhizukuPanel() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-display text-sm font-semibold">Shizuku</p>
-              <span className="text-[11px] text-[var(--ac-ink-muted)]">Solo en Android</span>
+          <div className="p-4 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-display text-sm font-semibold">Shizuku (Necesario UID 2000)</p>
+                <span className="text-[11px] text-[var(--ac-ink-muted)]">Solo en Android</span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
+                {isBeginner
+                  ? 'Necesario para cambiar animaciones, frecuencia Hz, DNS, Game Intervention, fstrim y ancho mínimo sin root.'
+                  : 'Requerido para ejecutar Allowlist UID 2000 vía Binder API 13.x + UserService AIDL.'}
+              </p>
+              <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-[var(--ac-ink-muted)]">
+                <li>Instálalo desde Google Play o GitHub Releases oficial.</li>
+                <li>Actívalo con «Depuración inalámbrica» (Android 11+) o ADB por USB.</li>
+                <li>Abre Shizuku → Aplicaciones autorizadas → Activa Atlas Core.</li>
+              </ol>
             </div>
-            <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
-              {isBeginner
-                ? 'Vía principal recomendada para animaciones, ahorro y mantenimiento sin root.'
-                : 'Vía primaria UID 2000 vía Binder API 13.x + UserService AIDL.'}
-            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <a
+                href="https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ac-accent)] hover:underline"
+              >
+                Google Play oficial
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="https://github.com/RikkaApps/Shizuku/releases"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ac-accent)] hover:underline"
+              >
+                GitHub Releases oficial
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
 
-          <div className="p-4 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-display text-sm font-semibold">Dhizuku</p>
-              <span className="text-[11px] font-semibold text-[var(--ac-warn)]">Solo en Android</span>
+          <div className="p-4 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-display text-sm font-semibold">Dhizuku (Opcional DeviceOwner)</p>
+                <span className="text-[11px] font-semibold text-[var(--ac-warn)]">Solo en Android</span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">{dhizuku.detail}</p>
             </div>
-            <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">{dhizuku.detail}</p>
+            <a
+              href="https://github.com/iamr0s/Dhizuku/releases"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ac-accent)] hover:underline"
+            >
+              GitHub Releases oficial de Dhizuku
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
           </div>
         </div>
 
@@ -68,15 +106,6 @@ export function OemAndDhizukuPanel() {
               <li key={idx}>{step}</li>
             ))}
           </ol>
-          <a
-            href="https://github.com/iamr0s/Dhizuku"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ac-accent)] hover:underline pt-1"
-          >
-            Ver repositorio oficial de Dhizuku
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
         </div>
       </div>
 

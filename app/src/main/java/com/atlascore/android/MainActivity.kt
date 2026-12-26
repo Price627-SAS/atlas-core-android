@@ -120,7 +120,9 @@ class MainActivity : ComponentActivity() {
                 oledBlack = persisted.oledBlackEnabled,
                 adaptiveAccentEnabled = persisted.adaptiveAccentEnabled,
                 activeProfileId = persisted.activeProfileId,
-                customAccentHex = persisted.accentHex
+                customAccentHex = persisted.accentHex,
+                highContrastEnabled = persisted.highContrastEnabled,
+                uiDensity = persisted.uiDensity
             ) {
                 val currentStartupError = startupError
                 if (currentStartupError != null) {

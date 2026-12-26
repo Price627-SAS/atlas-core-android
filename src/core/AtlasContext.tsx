@@ -245,9 +245,21 @@ function loadPersistedState(): AtlasState {
             : profile,
         )
       : base.profiles;
-    return {
+    const rawPriv = (parsed as { privilegeMode?: string }).privilegeMode;
+    const migratedPrivilege =
+      rawPriv === 'shizuku' || rawPriv === 'wss' || rawPriv === 'none'
+        ? rawPriv
+        : 'none';
+    const migratedDensity =
+      parsed.uiDensity === 'compact' || parsed.uiDensity === 'spacious' || parsed.uiDensity === 'comfortable'
+        ? parsed.uiDensity
+        : 'comfortable';
+    const nextState: AtlasState = {
       ...base,
       ...parsed,
+      privilegeMode: migratedPrivilege,
+      highContrastEnabled: Boolean(parsed.highContrastEnabled),
+      uiDensity: migratedDensity,
       allowlist: base.allowlist,
       aiMessages: [],
       aiConversations: [],
@@ -281,6 +293,8 @@ function loadPersistedState(): AtlasState {
         },
       },
     };
+    delete (nextState as unknown as Record<string, unknown>).axManagerInstalled;
+    return nextState;
   } catch {
     return createInitialState();
   }
@@ -344,7 +358,22 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.removeAttribute('data-oled');
     }
-  }, [state.theme, state.darkModePreference, state.v4Palette, state.useV4ExpressiveTheme, state.activeCustomThemeId, state.oledBlackEnabled]);
+    if (state.highContrastEnabled) {
+      root.setAttribute('data-high-contrast', 'true');
+    } else {
+      root.removeAttribute('data-high-contrast');
+    }
+    root.setAttribute('data-density', state.uiDensity ?? 'comfortable');
+  }, [
+    state.theme,
+    state.darkModePreference,
+    state.v4Palette,
+    state.useV4ExpressiveTheme,
+    state.activeCustomThemeId,
+    state.oledBlackEnabled,
+    state.highContrastEnabled,
+    state.uiDensity,
+  ]);
 
   // Honest browser telemetry probe (real APIs only; never fabricates unavailable hardware values)
   useEffect(() => {
@@ -810,6 +839,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
           useV4ExpressiveTheme: v.useV4ExpressiveTheme ?? prev.useV4ExpressiveTheme,
           activeCustomThemeId: v.activeCustomThemeId !== undefined ? v.activeCustomThemeId : prev.activeCustomThemeId,
           oledBlackEnabled: v.oledBlackEnabled ?? prev.oledBlackEnabled,
+          highContrastEnabled: v.highContrastEnabled ?? prev.highContrastEnabled,
+          uiDensity: v.uiDensity ?? prev.uiDensity,
           theme: v.theme ? { ...prev.theme, ...v.theme } : prev.theme,
         };
       }

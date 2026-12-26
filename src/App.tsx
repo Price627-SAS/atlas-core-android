@@ -40,6 +40,7 @@ import { ModulosView } from './components/ModulosView';
 import { SistemaView } from './components/SistemaView';
 import { DiarioView } from './components/DiarioView';
 import { AuditoriaView } from './components/AuditoriaView';
+import { DesarrolladorView } from './components/DesarrolladorView';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ApexHudPreview } from './components/ApexHudPreview';
 
@@ -108,7 +109,7 @@ function AtlasShell() {
   };
 
   const isNavActive = (itemId: NavSection): boolean => {
-    if (section === 'herramientas') return itemId === 'inicio';
+    if (section === 'herramientas' || section === 'desarrollador') return itemId === 'inicio';
     return section === itemId;
   };
 
@@ -284,7 +285,8 @@ function AtlasShell() {
               onNavigate={navigate}
             />
           )}
-          {section === 'modulos' && <ModulosView />}
+          {section === 'modulos' && <ModulosView onNavigate={navigate} />}
+          {section === 'desarrollador' && <DesarrolladorView onNavigate={navigate} />}
           {section === 'sistema' && <SistemaView />}
           {section === 'diario' && <DiarioView />}
           {section === 'auditoria' && <AuditoriaView />}

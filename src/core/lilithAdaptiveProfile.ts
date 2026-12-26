@@ -93,7 +93,7 @@ export function createInitialLilithAdaptiveState(): LilithAdaptiveProfileState {
     },
     localRuleWeights: {},
     history: [],
-    lastReason: 'Inactivo: autoriza «Modo IA · Lilith» para ajustar dentro de límites seguros.',
+    lastReason: 'Inactivo: activa «Ajuste automático» para adaptar transiciones y Hz dentro de límites seguros.',
     unavailableSensors: [],
   };
 }
@@ -128,7 +128,7 @@ export function evaluateLilithAdaptiveProfile(
       targetScale: state.currentScale,
       targetHz: state.currentHz,
       targetWarmLight: state.currentWarmLight,
-      reason: 'Modo IA · Lilith está apagado o sin autorización expresa.',
+      reason: '«Ajuste automático» está apagado o sin autorización expresa.',
       withinSafeBounds: true,
       availableSignals: available,
       unavailableSignals: unavailable,
@@ -379,6 +379,6 @@ export function clearLilithAdaptiveLearning(state: LilithAdaptiveProfileState): 
     ...state,
     localRuleWeights: {},
     history: [],
-    lastReason: 'Aprendizaje local borrado. Tus claves, diario y respaldos siguen intactos.',
+    lastReason: 'Historial local reiniciado. Tus claves, diario y respaldos siguen intactos.',
   };
 }

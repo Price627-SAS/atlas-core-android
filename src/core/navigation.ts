@@ -7,7 +7,7 @@ export interface NavHistoryState {
 
 export function normalizeRoute(input: NavSection | AtlasRoute): AtlasRoute {
   const raw: AtlasRoute = typeof input === 'string' ? { section: input } : { ...input };
-  if (raw.section === 'modulos' || raw.section === 'sistema' || raw.section === 'diario' || raw.section === 'auditoria') {
+  if (raw.section === 'modulos' || raw.section === 'desarrollador' || raw.section === 'sistema' || raw.section === 'diario' || raw.section === 'auditoria') {
     return { section: raw.section };
   }
   if (raw.section === 'herramientas') {
@@ -96,6 +96,8 @@ export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
       return ['Panel', CATEGORY_LABELS[route.category ?? 'pantalla']];
     case 'modulos':
       return ['Catálogo'];
+    case 'desarrollador':
+      return ['Opciones de desarrollador'];
     case 'sistema':
       return ['Ajustes'];
     case 'diario':
@@ -109,7 +111,7 @@ export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
 
 export function isSecondaryRoute(route: AtlasRoute): boolean {
   if (route.section === 'herramientas') return true;
-  if (route.section === 'modulos' || route.section === 'sistema' || route.section === 'diario' || route.section === 'auditoria') return true;
+  if (route.section === 'modulos' || route.section === 'desarrollador' || route.section === 'sistema' || route.section === 'diario' || route.section === 'auditoria') return true;
   if (route.section === 'limpiar' && route.limpiarTab && route.limpiarTab !== 'memoria') return true;
   return false;
 }

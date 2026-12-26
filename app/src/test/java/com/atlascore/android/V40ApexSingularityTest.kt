@@ -177,7 +177,13 @@ class V40ApexSingularityTest {
         val rules = AtlasDefaults.defaultContextualRules
         val tracked = setOf("com.activision.callofduty.shooter")
 
-        val unplugPlans = ContextualAutomationEngine.evaluate(ContextualTriggerKind.POWER_DISCONNECTED, rules)
+        val defaultUnplugPlans = ContextualAutomationEngine.evaluate(ContextualTriggerKind.POWER_DISCONNECTED, rules)
+        assertTrue("Al desconectar cargador por defecto no debe pisar el perfil del usuario", defaultUnplugPlans.isEmpty())
+
+        val enabledUnplugRules = rules.map {
+            if (it.id == "ctx.power_disconnected_save") it.copy(enabled = true) else it
+        }
+        val unplugPlans = ContextualAutomationEngine.evaluate(ContextualTriggerKind.POWER_DISCONNECTED, enabledUnplugRules)
         assertEquals(1, unplugPlans.size)
         assertEquals("diario", unplugPlans.first().profileId)
 

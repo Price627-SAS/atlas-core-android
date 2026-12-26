@@ -123,6 +123,10 @@ export function RamCleanerPanel() {
         </div>
       </div>
 
+      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+        Honestidad técnica: Atlas Core no promete liberar RAM imposible ni «multiplicar» memoria física; Android recicla procesos en caché por sí solo y aquí únicamente se recortan tareas inactivas respetando la lista protegida.
+      </p>
+
       {guardMessage && (
         <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] border border-[var(--ac-danger)]/40 leading-relaxed">
           {guardMessage}

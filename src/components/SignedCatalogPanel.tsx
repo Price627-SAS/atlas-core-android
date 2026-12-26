@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -13,8 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { STORE_MODULES } from '../core/defaults';
-import { STORE_CATEGORIES } from '../core/signedCatalogModules';
+import {
+  INTEGRATED_ANDROID_MODULES,
+  IntegratedCatalogModule,
+  STORE_MODULES,
+} from '../core/defaults';
 import {
   fetchOnlineCatalogHonest,
   ManifestVerificationResult,
@@ -31,8 +35,65 @@ import {
   verifySignedManifest,
   verifySignedRevocationList,
 } from '../core/signedCatalog';
-import { RiskLevel, StoreModuleSpec } from '../types/atlas';
+import { AtlasModuleSpec, AtlasRoute, HerramientasCategory, NavSection, RiskLevel, StoreModuleSpec } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+
+interface SignedCatalogPanelProps {
+  onNavigate?: (target: NavSection | AtlasRoute) => void;
+}
+
+type UnifiedSourceFilter = 'all' | 'integrated' | 'declarative' | 'signed';
+type UnifiedStatusFilter = 'all' | 'active' | 'available';
+
+type UnifiedCatalogEntry =
+  | {
+      source: 'integrated';
+      id: string;
+      title: string;
+      category: string;
+      version: string;
+      summary: string;
+      advancedDetail: string;
+      compatibility: string;
+      requirement: string;
+      risk: RiskLevel;
+      revertHint: string;
+      isActive: boolean;
+      requiresAndroidBridge: boolean;
+      integrated: IntegratedCatalogModule;
+    }
+  | {
+      source: 'declarative';
+      id: string;
+      title: string;
+      category: string;
+      version: string;
+      summary: string;
+      advancedDetail: string;
+      compatibility: string;
+      requirement: string;
+      risk: RiskLevel;
+      revertHint: string;
+      isActive: boolean;
+      requiresAndroidBridge: boolean;
+      declarative: AtlasModuleSpec;
+    }
+  | {
+      source: 'signed';
+      id: string;
+      title: string;
+      category: string;
+      version: string;
+      summary: string;
+      advancedDetail: string;
+      compatibility: string;
+      requirement: string;
+      risk: RiskLevel;
+      revertHint: string;
+      isActive: boolean;
+      requiresAndroidBridge: boolean;
+      signed: StoreModuleSpec;
+    };
 
 function buildLocalCatalogManifest(): SignedCatalogManifest {
   return {
@@ -57,7 +118,7 @@ function buildLocalCatalogManifest(): SignedCatalogManifest {
   };
 }
 
-export function SignedCatalogPanel() {
+export function SignedCatalogPanel({ onNavigate }: SignedCatalogPanelProps = {}) {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
 
@@ -65,33 +126,100 @@ export function SignedCatalogPanel() {
   const [onlineStatus, setOnlineStatus] = useState<SignedModuleStateKind>('AVAILABLE');
   const [onlineMsg, setOnlineMsg] = useState<string>(
     isBeginner
-      ? `Catálogo oficial con ${STORE_MODULES.length} complementos listos para comprobar antes de usarlos.`
-      : `${STORE_MODULES.length} módulos firmados en ${STORE_CATEGORIES.length} categorías. Pulsa «Verificar firma» para comprobar ECDSA P-256 + lista de revocados.`,
+      ? `Catálogo único con ${INTEGRATED_ANDROID_MODULES.length + state.modules.length + STORE_MODULES.length} herramientas y complementos listos sin descargas externas.`
+      : `${INTEGRATED_ANDROID_MODULES.length} módulos integrados + ${state.modules.length} contratos base + ${STORE_MODULES.length} packs firmados ECDSA P-256 en un solo catálogo.`,
   );
   const [manifestResult, setManifestResult] = useState<ManifestVerificationResult | null>(null);
   const [perModuleStatus, setPerModuleStatus] = useState<Record<string, SignedModuleStateKind>>({});
   const [installProgress, setInstallProgress] = useState<{ id: string; pct: number } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<UnifiedSourceFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<UnifiedStatusFilter>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
-  const [detailModule, setDetailModule] = useState<StoreModuleSpec | null>(null);
-  const [detailTechOpen, setDetailTechOpen] = useState(false);
-  const [pendingConfirmMod, setPendingConfirmMod] = useState<StoreModuleSpec | null>(null);
 
-  const filteredModules = useMemo(() => {
+  const [detailEntry, setDetailEntry] = useState<UnifiedCatalogEntry | null>(null);
+  const [detailTechOpen, setDetailTechOpen] = useState(false);
+  const [pendingConfirmEntry, setPendingConfirmEntry] = useState<UnifiedCatalogEntry | null>(null);
+
+  const unifiedEntries = useMemo<UnifiedCatalogEntry[]>(() => {
+    const integratedList: UnifiedCatalogEntry[] = INTEGRATED_ANDROID_MODULES.map((intMod) => ({
+      source: 'integrated',
+      id: intMod.id,
+      title: intMod.title,
+      category: intMod.category,
+      version: intMod.version,
+      summary: intMod.plainSummary,
+      advancedDetail: `Función nativa integrada en Atlas Core v${intMod.version}. Ruta: ${intMod.routeSection}${intMod.routeSubTab ? `/${intMod.routeSubTab}` : ''}.`,
+      compatibility: `Android ${intMod.minApi === 29 ? '10+' : `API ${intMod.minApi}+`} (integrado sin descargas)`,
+      requirement: intMod.requirement,
+      risk: intMod.risk,
+      revertHint: intMod.revertHint,
+      isActive: true,
+      requiresAndroidBridge: intMod.requirement.toLowerCase().includes('shizuku'),
+      integrated: intMod,
+    }));
+
+    const declarativeList: UnifiedCatalogEntry[] = state.modules.map((m) => ({
+      source: 'declarative',
+      id: m.id,
+      title: m.title,
+      category: m.category,
+      version: m.version,
+      summary: m.description,
+      advancedDetail: `${m.note ? `${m.note} · ` : ''}Térmico: ${m.thermalLevel} · Precondiciones: ${m.preconditions.join(', ') || 'ninguna'}.`,
+      compatibility: m.experimental ? 'Experimental / Solo lectura según OEM' : 'Android 10+ (compatible)',
+      requirement: m.requiresUid2000 ? 'Shizuku UID 2000 o WSS' : 'Integrado sin UID 2000',
+      risk: m.risk,
+      revertHint: m.rollbackStrategy,
+      isActive: m.enabled,
+      requiresAndroidBridge: m.requiresUid2000,
+      declarative: m,
+    }));
+
+    const signedList: UnifiedCatalogEntry[] = STORE_MODULES.map((s) => ({
+      source: 'signed',
+      id: s.id,
+      title: s.title,
+      category: s.category,
+      version: s.version,
+      summary: isBeginner ? (s.beginnerSummary || s.description) : s.description,
+      advancedDetail: s.advancedDetail ?? s.description,
+      compatibility: 'Android 10+ · Firma ECDSA P-256',
+      requirement: s.requiredBridge || (s.requiresUid2000 ? 'Shizuku UID 2000' : 'Sin permisos elevados'),
+      risk: (s.riskLevel as RiskLevel) ?? 'Normal',
+      revertHint: s.reversible ? s.rollbackStrategy : 'Requiere revisión manual',
+      isActive: (state.installedStoreModuleIds ?? []).includes(s.id),
+      requiresAndroidBridge: s.requiresUid2000,
+      signed: s,
+    }));
+
+    return [...integratedList, ...declarativeList, ...signedList];
+  }, [state.modules, state.installedStoreModuleIds, isBeginner]);
+
+  const allCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of unifiedEntries) set.add(e.category);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [unifiedEntries]);
+
+  const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return STORE_MODULES.filter((m) => {
-      if (selectedCategory !== 'Todos' && m.category !== selectedCategory) return false;
+    return unifiedEntries.filter((entry) => {
+      if (sourceFilter !== 'all' && entry.source !== sourceFilter) return false;
+      if (statusFilter === 'active' && !entry.isActive) return false;
+      if (statusFilter === 'available' && entry.isActive) return false;
+      if (selectedCategory !== 'Todos' && entry.category !== selectedCategory) return false;
       if (!q) return true;
       return (
-        m.title.toLowerCase().includes(q) ||
-        (m.beginnerSummary ?? '').toLowerCase().includes(q) ||
-        m.description.toLowerCase().includes(q) ||
-        m.category.toLowerCase().includes(q) ||
-        m.tags.some((t) => t.toLowerCase().includes(q))
+        entry.title.toLowerCase().includes(q) ||
+        entry.summary.toLowerCase().includes(q) ||
+        entry.category.toLowerCase().includes(q) ||
+        entry.requirement.toLowerCase().includes(q) ||
+        entry.id.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, selectedCategory]);
+  }, [unifiedEntries, sourceFilter, statusFilter, selectedCategory, searchQuery]);
 
   const handleVerifyLocalReal = async (tamper: boolean = false) => {
     setVerifying(true);
@@ -166,24 +294,20 @@ export function SignedCatalogPanel() {
       setOnlineMsg(
         online.status === 'OFFLINE'
           ? isBeginner
-            ? 'No pudimos conectar con el servidor de complementos. Nada se marcó como comprobado.'
+            ? 'No pudimos conectar con el servidor de complementos. Todo sigue disponible localmente.'
             : online.message
           : online.message,
       );
-      if (online.status === 'OFFLINE') {
-        pushToast(
-          isBeginner ? 'Sin conexión con el catálogo en línea.' : 'Catálogo remoto no disponible (OFFLINE).',
-          'warn',
-        );
-      } else {
-        pushToast(online.message, online.ok ? 'ok' : 'danger');
-      }
+      pushToast(
+        online.status === 'OFFLINE' ? 'Sin conexión con el catálogo remoto.' : online.message,
+        online.status === 'OFFLINE' ? 'warn' : online.ok ? 'ok' : 'danger',
+      );
     } finally {
       setVerifying(false);
     }
   };
 
-  const performToggleModule = async (pack: StoreModuleSpec) => {
+  const performToggleSignedModule = async (pack: StoreModuleSpec, riskConfirmed: boolean) => {
     const status = perModuleStatus[pack.id] ?? 'AVAILABLE';
     if (status === 'REVOKED_SECURITY' || status === 'REJECTED_SIGNATURE') {
       pushToast('Complemento bloqueado por seguridad o revocado.', 'danger');
@@ -192,7 +316,7 @@ export function SignedCatalogPanel() {
     if (status !== 'VERIFIED' && status !== 'INSTALLED') {
       pushToast(
         isBeginner
-          ? 'Pulsa primero «Comprobar complementos» arriba para validar la seguridad antes de activar.'
+          ? 'Pulsa primero «Comprobar complementos» para validar la firma antes de activarlo.'
           : 'Activación bloqueada: ejecuta primero la verificación ECDSA P-256 + SHA-256.',
         'warn',
       );
@@ -233,6 +357,7 @@ export function SignedCatalogPanel() {
         command: pack.commands[0] ?? `atlas catalog install ${pack.id}`,
         risk: ((pack.riskLevel as RiskLevel | undefined) ?? 'Normal'),
         requiresUid2000: pack.requiresUid2000,
+        riskOverrideConfirmed: riskConfirmed,
         keyPath: `store:${pack.id}`,
         beforeValue: false,
         afterValue: true,
@@ -257,7 +382,53 @@ export function SignedCatalogPanel() {
     }
   };
 
-  const handleInstallClick = (pack: StoreModuleSpec) => {
+  const performToggleDeclarative = async (mod: AtlasModuleSpec, next: boolean, riskConfirmed: boolean) => {
+    await executePsevj({
+      action: `${next ? 'Activar' : 'Desactivar'} módulo ${mod.title}`,
+      moduleId: mod.id,
+      command: `atlas module toggle ${mod.id} ${next ? 'on' : 'off'}`,
+      risk: mod.risk,
+      requiresUid2000: mod.requiresUid2000,
+      riskOverrideConfirmed: riskConfirmed,
+      keyPath: `module:${mod.id}`,
+      beforeValue: mod.enabled,
+      afterValue: next,
+      apply: (s) => ({
+        ...s,
+        modules: s.modules.map((m) => (m.id === mod.id ? { ...m, enabled: next } : m)),
+      }),
+    });
+  };
+
+  const handleEntryPrimaryAction = (entry: UnifiedCatalogEntry) => {
+    if (entry.source === 'integrated') {
+      const target = entry.integrated;
+      if (!onNavigate) {
+        pushToast(`Abre la sección «${target.routeSection}» para usar ${target.title}.`, 'info');
+        return;
+      }
+      if (target.routeSection === 'herramientas' && target.routeSubTab === 'limpiar') {
+        onNavigate({ section: 'limpiar', limpiarTab: 'archivos' });
+      } else if (target.routeSection === 'herramientas' && target.routeSubTab) {
+        onNavigate({ section: 'herramientas', category: target.routeSubTab as HerramientasCategory });
+      } else {
+        onNavigate(target.routeSection);
+      }
+      return;
+    }
+
+    if (entry.source === 'declarative') {
+      const next = !entry.declarative.enabled;
+      const risky = next && (entry.risk === 'Avanzado' || entry.risk === 'Experto' || entry.risk === 'Riesgo');
+      if (risky) {
+        setPendingConfirmEntry(entry);
+        return;
+      }
+      void performToggleDeclarative(entry.declarative, next, false);
+      return;
+    }
+
+    const pack = entry.signed;
     const alreadyInstalled = (state.installedStoreModuleIds ?? []).includes(pack.id);
     if (!alreadyInstalled && pack.riskLevel !== 'Seguro') {
       const status = perModuleStatus[pack.id] ?? 'AVAILABLE';
@@ -265,18 +436,25 @@ export function SignedCatalogPanel() {
         pushToast(
           isBeginner
             ? 'Pulsa primero «Comprobar complementos» para verificar su seguridad.'
-            : 'Verifica el manifiesto ECDSA P-256 antes de instalar.',
+            : 'Verifica el manifiesto ECDSA P-256 antes de activar.',
           'warn',
         );
         return;
       }
-      setPendingConfirmMod(pack);
+      setPendingConfirmEntry(entry);
       return;
     }
-    void performToggleModule(pack);
+    void performToggleSignedModule(pack, false);
   };
 
   const statusMeta = SIGNED_MODULE_STATE_LABELS[onlineStatus];
+  const integratedCount = INTEGRATED_ANDROID_MODULES.length;
+  const declarativeCount = state.modules.length;
+  const signedCount = STORE_MODULES.length;
+  const totalCount = unifiedEntries.length;
+
+  const isEntryRisky = (e: UnifiedCatalogEntry | null) =>
+    e ? e.risk === 'Avanzado' || e.risk === 'Experto' || e.risk === 'Riesgo' : false;
 
   return (
     <div className="ac-card-expressive p-5 space-y-4">
@@ -284,13 +462,11 @@ export function SignedCatalogPanel() {
         <div>
           <h2 className="font-display text-base font-semibold">
             {isBeginner
-              ? `Tienda de complementos comprobados (${STORE_MODULES.length})`
-              : `Catálogo firmado ECDSA P-256 + SHA-256 (${STORE_MODULES.length} módulos)`}
+              ? `Catálogo único de funciones y complementos (${totalCount})`
+              : `Catálogo único integrado (${totalCount}: ${integratedCount} integrados · ${declarativeCount} base · ${signedCount} firmados)`}
           </h2>
           <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-            {isBeginner
-              ? 'Cada complemento se revisa con firma digital antes de poder activarlo. Los que requieren permisos del teléfono indican «Solo en Android».'
-              : `Manifiesto v${PINNED_MANIFEST_CATALOG_VERSION} · Clave fijada ${PINNED_CATALOG_KEY_ID} · Lista de revocados verificada con WebCrypto.`}
+            Todos los módulos viven incluidos en la app, sin descargas externas obligatorias. Cada ficha muestra requisitos, riesgo real y cómo revertir.
           </p>
         </div>
         <span
@@ -329,7 +505,7 @@ export function SignedCatalogPanel() {
           className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
         >
           <ShieldCheck className="w-3.5 h-3.5" />
-          {verifying ? 'Comprobando…' : isBeginner ? `Comprobar ${STORE_MODULES.length} complementos` : 'Verificar firma (WebCrypto)'}
+          {verifying ? 'Comprobando…' : isBeginner ? `Comprobar ${signedCount} complementos` : 'Verificar firma (WebCrypto)'}
         </button>
         <button
           type="button"
@@ -338,7 +514,7 @@ export function SignedCatalogPanel() {
           className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
         >
           <Download className="w-3.5 h-3.5" />
-          {isBeginner ? 'Buscar en línea' : 'Consultar catálogo remoto'}
+          {isBeginner ? 'Comprobar catálogo remoto' : 'Consultar catálogo remoto'}
         </button>
         <button
           type="button"
@@ -351,34 +527,76 @@ export function SignedCatalogPanel() {
         </button>
       </div>
 
-      {/* Search + 11 Category Tabs */}
-      <div className="space-y-2.5 pt-1">
-        <div className="relative">
-          <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              isBeginner
-                ? 'Buscar complemento en lenguaje claro (ej. batería, juegos, DNS, pantalla)…'
-                : 'Buscar por título, etiqueta, categoría o comando…'
-            }
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
-          />
+      {/* Unified Source + Status + Category + Search Filters */}
+      <div className="space-y-3 pt-1">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                isBeginner
+                  ? 'Buscar en todo el catálogo (ej. batería, ancho mínimo, GPU, DNS, cachés)…'
+                  : 'Buscar en los 68 módulos por nombre, ID, categoría o requisito…'
+              }
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
+            {([
+              { id: 'all', label: 'Todos' },
+              { id: 'active', label: 'Activos' },
+              { id: 'available', label: 'Disponibles' },
+            ] as const).map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setStatusFilter(st.id)}
+                className={`px-2.5 py-1.5 text-[11px] font-medium rounded-[10px] ac-focus ${
+                  statusFilter === st.id ? 'bg-[var(--ac-surface)] shadow-sm text-[var(--ac-ink)]' : 'text-[var(--ac-ink-muted)]'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {['Todos', ...STORE_CATEGORIES].map((cat) => {
+          {([
+            { id: 'all', label: `Todos (${totalCount})` },
+            { id: 'integrated', label: `Integrados (${integratedCount})` },
+            { id: 'declarative', label: `Base (${declarativeCount})` },
+            { id: 'signed', label: `Firmados (${signedCount})` },
+          ] as const).map((sf) => (
+            <button
+              key={sf.id}
+              type="button"
+              onClick={() => setSourceFilter(sf.id)}
+              className={`px-3 py-1.5 text-[11px] font-semibold rounded-[10px] border transition-colors ac-focus ${
+                sourceFilter === sf.id
+                  ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                  : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              {sf.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {['Todos', ...allCategories].map((cat) => {
             const count =
-              cat === 'Todos' ? STORE_MODULES.length : STORE_MODULES.filter((m) => m.category === cat).length;
+              cat === 'Todos' ? unifiedEntries.length : unifiedEntries.filter((e) => e.category === cat).length;
             const active = selectedCategory === cat;
             return (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-2.5 py-1.5 text-[11px] font-medium rounded-full border transition-colors ac-focus ${
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors ac-focus ${
                   active
                     ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold'
                     : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
@@ -391,71 +609,95 @@ export function SignedCatalogPanel() {
         </div>
       </div>
 
-      {filteredModules.length === 0 ? (
+      {filteredEntries.length === 0 ? (
         <div className="p-6 text-center text-xs text-[var(--ac-ink-muted)] rounded-[14px] border border-[var(--ac-border)]">
-          No hay complementos que coincidan con «{searchQuery}».
+          No hay módulos que coincidan con tus filtros actuales.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredModules.map((pack) => {
-            const isInstalled = (state.installedStoreModuleIds ?? []).includes(pack.id);
-            const effectiveStatus: SignedModuleStateKind =
-              perModuleStatus[pack.id] ?? (isInstalled ? 'INSTALLED' : 'AVAILABLE');
-            const meta = SIGNED_MODULE_STATE_LABELS[effectiveStatus];
-            const isDownloading = installProgress?.id === pack.id;
-            const blocked = effectiveStatus === 'REJECTED_SIGNATURE' || effectiveStatus === 'REVOKED_SECURITY';
+          {filteredEntries.map((entry) => {
+            const signedState: SignedModuleStateKind =
+              entry.source === 'signed'
+                ? perModuleStatus[entry.id] ?? (entry.isActive ? 'INSTALLED' : 'AVAILABLE')
+                : entry.isActive
+                  ? 'INSTALLED'
+                  : 'AVAILABLE';
+            const blocked = signedState === 'REJECTED_SIGNATURE' || signedState === 'REVOKED_SECURITY';
+            const isDownloading = installProgress?.id === entry.id;
+
+            const statusBadge =
+              entry.source === 'integrated'
+                ? 'Integrado'
+                : entry.source === 'declarative'
+                  ? entry.isActive
+                    ? 'Activo'
+                    : entry.declarative.experimental
+                      ? 'Solo lectura / Desactivado'
+                      : 'Disponible'
+                  : isBeginner
+                    ? SIGNED_MODULE_STATE_LABELS[signedState].beginner
+                    : SIGNED_MODULE_STATE_LABELS[signedState].advanced;
+
+            const sourceLabel =
+              entry.source === 'integrated'
+                ? 'Integrado'
+                : entry.source === 'declarative'
+                  ? 'Contrato base'
+                  : 'Pack firmado';
 
             return (
               <div
-                key={pack.id}
+                key={`${entry.source}:${entry.id}`}
                 className="p-4 rounded-[16px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] flex flex-col justify-between gap-3"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--ac-accent)]">
-                        {pack.category}
+                        {entry.category} · {sourceLabel}
                       </span>
-                      <h3 className="text-sm font-semibold leading-snug">{pack.title}</h3>
+                      <h3 className="text-sm font-semibold leading-snug">{entry.title}</h3>
                     </div>
                     <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                        effectiveStatus === 'INSTALLED' || effectiveStatus === 'VERIFIED'
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-lg shrink-0 ${
+                        entry.isActive || signedState === 'VERIFIED'
                           ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
                           : blocked
                             ? 'bg-[var(--ac-danger-soft)] text-[var(--ac-danger)]'
                             : 'bg-[var(--ac-surface)] text-[var(--ac-ink-muted)]'
                       }`}
                     >
-                      {isBeginner ? meta.beginner : meta.advanced}
+                      {statusBadge}
                     </span>
                   </div>
 
-                  <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-                    {isBeginner ? pack.beginnerSummary : pack.description}
-                  </p>
+                  <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">{entry.summary}</p>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <div className="space-y-1 text-[11px] text-[var(--ac-ink-muted)] pt-1">
+                    <p>
+                      <strong className="text-[var(--ac-ink)]">Compatibilidad:</strong> {entry.compatibility}
+                    </p>
+                    <p>
+                      <strong className="text-[var(--ac-ink)]">Requisito:</strong> {entry.requirement}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] pt-0.5">
                     <span
-                      className={`px-2 py-0.5 rounded-full font-medium ${
-                        pack.riskLevel === 'Seguro'
+                      className={`px-2 py-0.5 rounded-lg font-medium ${
+                        entry.risk === 'Seguro'
                           ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
-                          : pack.riskLevel === 'Normal'
+                          : entry.risk === 'Normal'
                             ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
                             : 'bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]'
                       }`}
                     >
-                      Riesgo {pack.riskLevel}
+                      Riesgo {entry.risk}
                     </span>
-                    {pack.requiresUid2000 && (
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[var(--ac-ink-muted)] inline-flex items-center gap-1">
+                    {entry.requiresAndroidBridge && (
+                      <span className="px-2 py-0.5 rounded-lg bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[var(--ac-ink-muted)] inline-flex items-center gap-1">
                         <Smartphone className="w-3 h-3" />
                         Solo en Android
-                      </span>
-                    )}
-                    {!isBeginner && (
-                      <span className="font-mono-tabular text-[var(--ac-ink-muted)]">
-                        sha256:{pack.sha256.slice(0, 8)}…
                       </span>
                     )}
                   </div>
@@ -474,7 +716,7 @@ export function SignedCatalogPanel() {
                   <button
                     type="button"
                     onClick={() => {
-                      setDetailModule(pack);
+                      setDetailEntry(entry);
                       setDetailTechOpen(false);
                     }}
                     className="ac-btn-secondary px-2.5 py-2 text-xs font-medium min-h-[36px] inline-flex items-center gap-1 ac-focus"
@@ -485,33 +727,40 @@ export function SignedCatalogPanel() {
                   <button
                     type="button"
                     disabled={blocked || isDownloading}
-                    onClick={() => handleInstallClick(pack)}
+                    onClick={() => handleEntryPrimaryAction(entry)}
                     className={`flex-1 px-3 py-2 text-xs font-medium rounded-[var(--ac-radius-sm)] min-h-[36px] inline-flex items-center justify-center gap-1.5 ac-focus ${
                       blocked
                         ? 'bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] opacity-80 cursor-not-allowed'
-                        : isInstalled
-                          ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] border border-[var(--ac-ok)]/30'
-                          : effectiveStatus === 'VERIFIED'
-                            ? 'ac-btn-primary'
-                            : 'ac-btn-secondary'
+                        : entry.source === 'integrated'
+                          ? 'ac-btn-primary'
+                          : entry.isActive
+                            ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] border border-[var(--ac-ok)]/30'
+                            : entry.source === 'signed' && signedState !== 'VERIFIED'
+                              ? 'ac-btn-secondary'
+                              : 'ac-btn-primary'
                     }`}
                   >
-                    {blocked ? (
+                    {entry.source === 'integrated' ? (
+                      <>
+                        Abrir función
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </>
+                    ) : blocked ? (
                       <>
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Bloqueado
                       </>
-                    ) : isInstalled ? (
+                    ) : entry.isActive ? (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Activo (quitar)
+                        Activo (desactivar)
                       </>
-                    ) : effectiveStatus === 'VERIFIED' ? (
-                      pack.requiresUid2000 ? 'Activar (Android)' : 'Activar'
-                    ) : isBeginner ? (
-                      'Comprobar primero'
+                    ) : entry.source === 'signed' && signedState !== 'VERIFIED' ? (
+                      isBeginner ? 'Comprobar primero' : 'Requiere firma'
+                    ) : entry.requiresAndroidBridge ? (
+                      'Activar (Android)'
                     ) : (
-                      'Requiere firma'
+                      'Activar'
                     )}
                   </button>
                 </div>
@@ -521,25 +770,25 @@ export function SignedCatalogPanel() {
         </div>
       )}
 
-      {/* Module detail modal (plain beginner summary + collapsible technical detail) */}
-      {detailModule && (
+      {/* Detail modal */}
+      {detailEntry && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          onClick={() => setDetailModule(null)}
+          onClick={() => setDetailEntry(null)}
         >
           <div className="ac-surface w-full max-w-lg p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ac-accent)]">
-                  {detailModule.category} · v{detailModule.version}
+                  {detailEntry.category} · v{detailEntry.version}
                 </span>
-                <h3 className="font-display text-lg font-bold mt-0.5">{detailModule.title}</h3>
+                <h3 className="font-display text-lg font-bold mt-0.5">{detailEntry.title}</h3>
               </div>
               <button
                 type="button"
-                onClick={() => setDetailModule(null)}
+                onClick={() => setDetailEntry(null)}
                 aria-label="Cerrar detalle"
                 className="p-1.5 rounded-lg hover:bg-[var(--ac-surface-2)]"
               >
@@ -549,22 +798,22 @@ export function SignedCatalogPanel() {
 
             <div className="p-3.5 rounded-[14px] bg-[var(--ac-surface-2)] space-y-1.5 text-xs">
               <p className="font-semibold text-[var(--ac-ink)]">Qué hace en tu teléfono</p>
-              <p className="text-[var(--ac-ink-muted)] leading-relaxed">{detailModule.beginnerSummary}</p>
+              <p className="text-[var(--ac-ink-muted)] leading-relaxed">{detailEntry.summary}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="p-3 rounded-[12px] bg-[var(--ac-surface-2)]">
-                <p className="text-[11px] text-[var(--ac-ink-muted)]">Nivel de riesgo</p>
-                <p className="font-semibold mt-0.5">{detailModule.riskLevel}</p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">Compatibilidad</p>
+                <p className="font-semibold mt-0.5">{detailEntry.compatibility}</p>
               </div>
               <div className="p-3 rounded-[12px] bg-[var(--ac-surface-2)]">
-                <p className="text-[11px] text-[var(--ac-ink-muted)]">Vía requerida</p>
-                <p className="font-semibold mt-0.5">{detailModule.requiredBridge}</p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">Permiso / Requisito</p>
+                <p className="font-semibold mt-0.5">{detailEntry.requirement}</p>
               </div>
               <div className="p-3 rounded-[12px] bg-[var(--ac-surface-2)] col-span-2">
-                <p className="text-[11px] text-[var(--ac-ink-muted)]">Reversibilidad y copia previa</p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">Riesgo y cómo revertir</p>
                 <p className="font-medium mt-0.5">
-                  {detailModule.reversible ? `Sí reversible · ${detailModule.rollbackStrategy}` : 'Requiere revisión manual'}
+                  Riesgo {detailEntry.risk} · {detailEntry.revertHint}
                 </p>
               </div>
             </div>
@@ -575,18 +824,20 @@ export function SignedCatalogPanel() {
                 onClick={() => setDetailTechOpen((v) => !v)}
                 className="w-full flex items-center justify-between text-xs font-semibold text-[var(--ac-accent)]"
               >
-                <span>Detalle técnico avanzado y firma SHA-256</span>
+                <span>Detalle técnico y trazabilidad</span>
                 {detailTechOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
               {detailTechOpen && (
                 <div className="mt-2.5 p-3 rounded-[12px] bg-[var(--ac-bg)] border border-[var(--ac-border)] space-y-2 text-[11px] font-mono-tabular break-all">
-                  <p>{detailModule.advancedDetail}</p>
-                  <p className="text-[var(--ac-ink-muted)]">SHA-256: {detailModule.sha256}</p>
-                  <p className="text-[var(--ac-ink-muted)]">Snapshot: {detailModule.snapshotKeys.join(', ') || 'ninguno'}</p>
-                  {detailModule.commands.length > 0 && (
-                    <pre className="text-[10px] text-[var(--ac-ink)] whitespace-pre-wrap">
-                      {detailModule.commands.join('\n')}
-                    </pre>
+                  <p>ID: {detailEntry.id}</p>
+                  <p>{detailEntry.advancedDetail}</p>
+                  {detailEntry.source === 'signed' && (
+                    <>
+                      <p className="text-[var(--ac-ink-muted)]">SHA-256: {detailEntry.signed.sha256}</p>
+                      <p className="text-[var(--ac-ink-muted)]">
+                        Snapshot: {detailEntry.signed.snapshotKeys.join(', ') || 'ninguno'}
+                      </p>
+                    </>
                   )}
                 </div>
               )}
@@ -596,20 +847,29 @@ export function SignedCatalogPanel() {
       )}
 
       <ConfirmModal
-        open={Boolean(pendingConfirmMod)}
-        title={pendingConfirmMod ? `Confirmar complemento: ${pendingConfirmMod.title}` : 'Confirmar'}
-        description={pendingConfirmMod?.beginnerSummary ?? ''}
+        open={Boolean(pendingConfirmEntry)}
+        title={pendingConfirmEntry ? `Confirmar módulo: ${pendingConfirmEntry.title}` : 'Confirmar'}
+        description={pendingConfirmEntry?.summary ?? ''}
         warning={
-          pendingConfirmMod
-            ? `Riesgo: ${pendingConfirmMod.riskLevel} · Vía: ${pendingConfirmMod.requiredBridge}. Se guarda copia previa para revertir.`
+          pendingConfirmEntry
+            ? `Riesgo: ${pendingConfirmEntry.risk} · Requisito: ${pendingConfirmEntry.requirement}. Cómo revertir: ${pendingConfirmEntry.revertHint}`
             : ''
         }
+        requireSecondCheck={isEntryRisky(pendingConfirmEntry)}
+        danger={pendingConfirmEntry?.risk === 'Experto' || pendingConfirmEntry?.risk === 'Riesgo'}
+        secondCheckLabel="Entiendo el riesgo de este módulo, sus requisitos y cómo revertirlo."
         confirmLabel="Confirmar y activar"
-        onClose={() => setPendingConfirmMod(null)}
+        onClose={() => setPendingConfirmEntry(null)}
         onConfirm={() => {
-          const target = pendingConfirmMod;
-          setPendingConfirmMod(null);
-          if (target) void performToggleModule(target);
+          const target = pendingConfirmEntry;
+          setPendingConfirmEntry(null);
+          if (!target) return;
+          const risky = isEntryRisky(target);
+          if (target.source === 'signed') {
+            void performToggleSignedModule(target.signed, risky);
+          } else if (target.source === 'declarative') {
+            void performToggleDeclarative(target.declarative, !target.declarative.enabled, risky);
+          }
         }}
       />
     </div>

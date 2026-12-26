@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { humanizeForBeginners } from '../core/antiJargon';
+import { INTEGRATED_ANDROID_MODULES } from '../core/defaults';
 import { CATALOG_STORE_MODULES } from '../core/signedCatalogModules';
 import { AtlasRoute, NavSection } from '../types/atlas';
 
@@ -38,13 +39,21 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
   }, [open, onClose]);
 
   const index = useMemo<SearchHit[]>(() => {
+    const totalCatalog = INTEGRATED_ANDROID_MODULES.length + state.modules.length + CATALOG_STORE_MODULES.length;
     const items: SearchHit[] = [
       {
         id: 'nav-inicio',
         title: 'Estado del teléfono, Comprobar todo y Test de rendimiento',
-        meta: 'Panel · Salud, comparación y perfiles',
-        keywords: 'panel inicio cpu ram bateria perfiles temas comprobar todo listo rendimiento benchmark',
+        meta: 'Inicio · Salud, comparación y perfiles',
+        keywords: 'panel inicio cpu ram bateria perfiles temas comprobar todo listo rendimiento benchmark ajuste automatico',
         target: { section: 'inicio' },
+      },
+      {
+        id: 'nav-desarrollador',
+        title: 'Opciones de desarrollador en 9 áreas (Normal / Óptimo / Revertir)',
+        meta: 'Desarrollador · Animaciones, Red, GPU, Energía y Diagnóstico',
+        keywords: 'desarrollador animaciones depuracion red renderizado entrada audio energia pantalla servicios ejecucion',
+        target: { section: 'desarrollador' },
       },
       {
         id: 'nav-memoria',
@@ -55,9 +64,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-archivos',
-        title: 'Limpiar caché, duplicados, carpeta real y papelera',
+        title: 'Limpiar caché, duplicados, ruta completa y papelera',
         meta: 'Limpiar · Archivos y papelera',
-        keywords: 'limpiar espacio basura caches duplicados repetidos grandes papelera carpeta saf',
+        keywords: 'limpiar espacio basura caches duplicados repetidos grandes papelera carpeta saf extension origen',
         target: { section: 'limpiar', limpiarTab: 'archivos' },
       },
       {
@@ -69,9 +78,9 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-pantalla',
-        title: 'Resolución, tamaño de pantalla y panel flotante para juegos',
+        title: 'Resolución, ancho mínimo (sw dp), GPU HWUI y panel flotante',
         meta: 'Panel › Pantalla',
-        keywords: 'pantalla resolucion dpi tamaño texto letra panel flotante hud mira',
+        keywords: 'pantalla resolucion dpi sw dp ancho minimo gpu vulkan skiagl angle drivers panel flotante hud mira',
         target: { section: 'herramientas', category: 'pantalla' },
       },
       {
@@ -111,19 +120,29 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       },
       {
         id: 'nav-complementos',
-        title: `Tienda de complementos comprobados (${CATALOG_STORE_MODULES.length}) y listas seguras`,
+        title: `Catálogo único de módulos (${totalCatalog})`,
         meta: 'Catálogo',
-        keywords: 'complementos modulos listas protegidas catalogo tienda',
+        keywords: 'complementos modulos listas protegidas catalogo integrados firmados',
         target: { section: 'modulos' },
       },
       {
         id: 'nav-telefono',
-        title: 'Temas Claro/Oscuro, permisos del sistema (Shizuku/Dhizuku) y copias',
+        title: 'Temas, Alto Contraste, Densidad, Batería sin restricciones y Shizuku/Dhizuku',
         meta: 'Ajustes',
-        keywords: 'mi telefono temas claro oscuro copias respaldo shizuku dhizuku adb fabricante honor',
+        keywords: 'ajustes temas claro oscuro alto contraste densidad bateria sin restricciones shizuku dhizuku adb honor',
         target: { section: 'sistema' },
       },
     ];
+
+    INTEGRATED_ANDROID_MODULES.forEach((m) =>
+      items.push({
+        id: `int_${m.id}`,
+        title: m.title,
+        meta: `Catálogo · Integrado (${m.category})`,
+        keywords: `${m.title} ${m.plainSummary} ${m.category} ${m.requirement}`,
+        target: { section: 'modulos' },
+      }),
+    );
 
     state.games.forEach((g) =>
       items.push({
@@ -138,7 +157,7 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
       items.push({
         id: `p_${p.id}`,
         title: `Perfil ${p.name}`,
-        meta: 'Panel · Perfiles',
+        meta: 'Inicio · Perfiles',
         keywords: `perfil ${p.name} ${p.description}`,
         target: { section: 'inicio' },
       }),
@@ -152,17 +171,15 @@ export function GlobalSearch({ open, onClose, onNavigate }: GlobalSearchProps) {
         target: { section: 'modulos' },
       }),
     );
-    if (!isBeginner) {
-      state.modules.forEach((m) =>
-        items.push({
-          id: `m_${m.id}`,
-          title: m.title,
-          meta: `Catálogo · ${m.id}`,
-          keywords: `${m.title} ${m.id} ${m.category}`,
-          target: { section: 'modulos' },
-        }),
-      );
-    }
+    state.modules.forEach((m) =>
+      items.push({
+        id: `m_${m.id}`,
+        title: m.title,
+        meta: `Catálogo · ${m.category}`,
+        keywords: `${m.title} ${m.id} ${m.category}`,
+        target: { section: 'modulos' },
+      }),
+    );
     return items.map((h) => ({
       ...h,
       title: isBeginner ? humanizeForBeginners(h.title, true) : h.title,

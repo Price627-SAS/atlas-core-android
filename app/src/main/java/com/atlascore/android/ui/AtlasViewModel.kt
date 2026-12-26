@@ -99,7 +99,14 @@ import com.atlascore.android.core.system.BankModeSession
 import com.atlascore.android.core.system.BankModeSnapshot
 import com.atlascore.android.core.system.BenchmarkComparisonReport
 import com.atlascore.android.core.system.CleanerFileItem
+import com.atlascore.android.core.system.CleanupOutcome
+import com.atlascore.android.core.system.DevOptionRequirement
+import com.atlascore.android.core.system.DeveloperOptionSpec
+import com.atlascore.android.core.system.DeveloperOptionsRegistry
 import com.atlascore.android.core.system.DuplicateFileGroup
+import com.atlascore.android.core.system.GpuHardwareInfo
+import com.atlascore.android.core.system.GpuInspector
+import com.atlascore.android.core.system.HwuiRendererMode
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.StorageOverviewReport
 import com.atlascore.android.core.system.TrashVaultBatch
@@ -154,6 +161,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -353,6 +361,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _cleanerScanError = MutableStateFlow<String?>(null)
     val cleanerScanError: StateFlow<String?> = _cleanerScanError.asStateFlow()
 
+    private val _lastCleanupOutcome = MutableStateFlow<CleanupOutcome?>(null)
+    val lastCleanupOutcome: StateFlow<CleanupOutcome?> = _lastCleanupOutcome.asStateFlow()
+
+    private val _gpuInfo = MutableStateFlow<GpuHardwareInfo?>(null)
+    val gpuInfo: StateFlow<GpuHardwareInfo?> = _gpuInfo.asStateFlow()
+
+    private val _devOptionValues = MutableStateFlow<Map<String, String>>(emptyMap())
+    val devOptionValues: StateFlow<Map<String, String>> = _devOptionValues.asStateFlow()
+
+    private val _devOptionVerifications = MutableStateFlow<Map<String, StorageProbeStatus>>(emptyMap())
+    val devOptionVerifications: StateFlow<Map<String, StorageProbeStatus>> = _devOptionVerifications.asStateFlow()
+
     private val _trashBatches = MutableStateFlow<List<TrashVaultBatch>>(emptyList())
     val trashBatches: StateFlow<List<TrashVaultBatch>> = _trashBatches.asStateFlow()
 
@@ -374,7 +394,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _appFreezeGuidance = MutableStateFlow<Pair<String, String>?>(null)
     val appFreezeGuidance: StateFlow<Pair<String, String>?> = _appFreezeGuidance.asStateFlow()
 
-    // --- v4.2.7 StateFlows: Lilith internal tool confirmation & navigation ---
     private val _pendingLilithToolCall = MutableStateFlow<PendingLilithToolCall?>(null)
     val pendingLilithToolCall: StateFlow<PendingLilithToolCall?> = _pendingLilithToolCall.asStateFlow()
 
@@ -416,6 +435,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _storageOverview.value = AtlasStorageCleaner.inspectStorageOverview(getApplication())
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            runCatching {
+                val snap = inspector.captureSnapshotSafe(sz).snapshot
+                _snapshot.value = snap
+                _gpuInfo.value = GpuInspector.inspect(
+                    context = getApplication(),
+                    shizukuBridge = shizukuBridge,
+                    shizukuReady = sz.binderAlive && sz.permissionGranted
+                )
+            }
             runCatching {
                 _auditedApps.value = inspector.auditInstalledAppsWithBridges(
                     shizukuBridge = shizukuBridge,
@@ -510,7 +538,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 _snapshot.value = inspection.snapshot
                 warnings += inspection.warnings
                 recordSnapshotSample(inspection.snapshot)
-                syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
                 _aiInsight.value = LocalAiEngine.evaluate(
                     inspection.snapshot,
                     persistedState.value.aiWeights,
@@ -547,6 +574,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { _oemPermissions.value = OemPermissionGuides.probeCriticalPermissions(getApplication()) }
             runCatching { _storageOverview.value = AtlasStorageCleaner.inspectStorageOverview(getApplication()) }
             runCatching {
+                _gpuInfo.value = GpuInspector.inspect(
+                    context = getApplication(),
+                    shizukuBridge = shizukuBridge,
+                    shizukuReady = _shizukuStatus.value.binderAlive && _shizukuStatus.value.permissionGranted
+                )
+            }
+            runCatching {
                 _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
                 _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
             }
@@ -560,6 +594,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshDozeWhitelistInternal()
             }
+            runCatching { refreshDeveloperOptionsInternal() }
 
             runCatching {
                 val crashFile = File(getApplication<Application>().filesDir, "last_crash.log")
@@ -568,15 +603,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _startupWarnings.value = warnings
-        }
-    }
-
-    private suspend fun syncActiveProfileWithRealScale(realScale: Float) {
-        val currentId = persistedState.value.activeProfileId
-        if (!AtlasDefaults.shouldSyncActiveProfileWithRealScale(currentId)) return
-        val matchedId = AtlasDefaults.profileIdForAnimationScale(realScale)
-        if (matchedId != currentId) {
-            repository.update { it.copy(activeProfileId = matchedId) }
         }
     }
 
@@ -596,6 +622,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _audioReport.value = AudioEffectsProbe.inspect(getApplication())
             _networkProtocols.value = NetworkDnsProbe.inspectProtocols(getApplication())
             _lowLevelReport.value = SystemProbeLab.inspectLowLevel()
+            _gpuInfo.value = GpuInspector.inspect(
+                context = getApplication(),
+                shizukuBridge = shizukuBridge,
+                shizukuReady = sz.binderAlive && sz.permissionGranted
+            )
             if (sz.binderAlive && sz.permissionGranted) {
                 runCatching {
                     val wmOut = shizukuBridge.executeValidatedCommand(listOf("wm", "size"))
@@ -603,7 +634,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshDozeWhitelistInternal()
             }
-            syncActiveProfileWithRealScale(inspection.snapshot.windowAnimationScale)
+            refreshDeveloperOptionsInternal()
             _aiInsight.value = LocalAiEngine.evaluate(
                 inspection.snapshot,
                 persistedState.value.aiWeights,
@@ -2041,7 +2072,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyProfile(profileId: String) {
         if (profileId == LILITH_AI_PROFILE_ID && !persistedState.value.lilithAdaptiveProfile.authorizedByUser) {
-            _statusMessage.value = "Autoriza «Modo IA · Lilith» desde su tarjeta en Perfiles para revisar los límites seguros."
+            _statusMessage.value = "Autoriza «Ajuste automático» desde su tarjeta en Perfiles para revisar los límites seguros."
             return
         }
         viewModelScope.launch {
@@ -2118,14 +2149,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 id = "tx_${UUID.randomUUID().toString().take(8)}",
                 seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
                 timestampIso = Instant.now().toString(),
-                action = "Activar Modo IA · Lilith",
+                action = "Activar Ajuste automático",
                 moduleId = "atlas.profiles",
-                command = "lilith.adaptive.enable",
+                command = "profile.adaptive.enable",
                 risk = RiskLevel.SEGURO,
                 status = JournalStatus.OK,
                 probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
                 reversible = true,
-                keyPath = "profile.lilith_adaptive",
+                keyPath = "profile.adaptive",
                 beforeValue = prevProfileId,
                 afterValue = LILITH_AI_PROFILE_ID,
                 diagnosticDetail = nextAdaptive.lastReason,
@@ -2134,7 +2165,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 hash = ""
             )
             _journal.value = journalStore.sealAndPersist(_journal.value, entry)
-            _statusMessage.value = "Modo IA · Lilith activo: ${nextAdaptive.lastReason}"
+            _statusMessage.value = "Ajuste automático activo: ${nextAdaptive.lastReason}"
         }
     }
 
@@ -2160,14 +2191,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 id = "tx_${UUID.randomUUID().toString().take(8)}",
                 seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
                 timestampIso = Instant.now().toString(),
-                action = "Apagar Modo IA · Lilith y restaurar «$restoreId»",
+                action = "Apagar Ajuste automático y restaurar «$restoreId»",
                 moduleId = "atlas.profiles",
-                command = "lilith.adaptive.disable",
+                command = "profile.adaptive.disable",
                 risk = RiskLevel.SEGURO,
                 status = JournalStatus.OK,
                 probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
                 reversible = true,
-                keyPath = "profile.lilith_adaptive",
+                keyPath = "profile.adaptive",
                 beforeValue = LILITH_AI_PROFILE_ID,
                 afterValue = restoreId,
                 diagnosticDetail = disabled.lastReason,
@@ -2184,7 +2215,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val cur = persistedState.value.lilithAdaptiveProfile
             if (!cur.enabled || !cur.authorizedByUser) {
-                _statusMessage.value = "Activa y autoriza primero «Modo IA · Lilith»."
+                _statusMessage.value = "Activa y autoriza primero «Ajuste automático»."
                 return@launch
             }
             val sz = shizukuBridge.queryStatus()
@@ -2216,7 +2247,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cur = persistedState.value.lilithAdaptiveProfile
             val latest = cur.history.firstOrNull() ?: run {
-                _statusMessage.value = "No hay ajustes previos de Lilith para revertir."
+                _statusMessage.value = "No hay ajustes previos automáticos para revertir."
                 return@launch
             }
             val updatedHistory = cur.history.mapIndexed { idx, rec ->
@@ -2608,6 +2639,263 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun applySmallestWidthIndependent(raw: String) {
+        val check = BankModeAndDisplayManager.validateSmallestWidth(raw)
+        if (!check.valid) {
+            _statusMessage.value = check.reason
+            return
+        }
+        val targetSw = check.normalized
+        val metrics = getApplication<Application>().resources.displayMetrics
+        val w = metrics.widthPixels.coerceAtLeast(720)
+        val h = metrics.heightPixels.coerceAtLeast(1280)
+        val dpiCmdValue = if (targetSw == null) "reset" else BankModeAndDisplayManager.calculateDpiForSmallestWidth(w, h, targetSw).toString()
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val writeRes = shizukuBridge.executeValidatedCommand(listOf("wm", "density", dpiCmdValue))
+            if (writeRes.exitCode != 0) {
+                _displayState.value = BankModeAndDisplayManager.applySmallestWidthOnly(
+                    _displayState.value,
+                    _displayState.value.smallestWidthDp,
+                    _displayState.value.dpiOverride,
+                    StorageProbeStatus.PROBE_FAILED
+                )
+                _statusMessage.value = "No se pudo aplicar Ancho mínimo (${writeRes.stderr.ifBlank { "requiere Shizuku" }})."
+                return@launch
+            }
+            val readRes = shizukuBridge.executeValidatedCommand(listOf("wm", "density"))
+            val parsedDensity = Regex("""Override density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(readRes.stdout)?.groupValues?.get(1)
+                ?: Regex("""Physical density:\s*(\d+)""", RegexOption.IGNORE_CASE).find(readRes.stdout)?.groupValues?.get(1)
+            val resolvedDpi = parsedDensity?.toIntOrNull()
+            if (readRes.exitCode == 0 && !parsedDensity.isNullOrBlank()) {
+                _wmDensitySummary.value = "$parsedDensity dpi"
+            }
+            val verified = readRes.exitCode == 0 && (
+                (dpiCmdValue == "reset" && !readRes.stdout.contains("Override density", ignoreCase = true)) ||
+                    (dpiCmdValue != "reset" && readRes.stdout.contains(dpiCmdValue, ignoreCase = true))
+                )
+            val probe = when {
+                readRes.exitCode != 0 -> StorageProbeStatus.APPLIED_NO_PROBE
+                verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
+                else -> StorageProbeStatus.PROBE_FAILED
+            }
+            _displayState.value = BankModeAndDisplayManager.applySmallestWidthOnly(
+                _displayState.value,
+                targetSw,
+                if (targetSw == null) null else resolvedDpi ?: dpiCmdValue.toIntOrNull(),
+                probe
+            )
+            repository.update { it.copy(smallestWidthOverrideDp = targetSw) }
+            _statusMessage.value = when (probe) {
+                StorageProbeStatus.VERIFIED_WITH_PROBE ->
+                    if (targetSw == null) "Ancho mínimo restaurado a fábrica. Algunas apps pueden requerir reabrirse."
+                    else "Ancho mínimo aplicado (~$targetSw dp · $dpiCmdValue dpi). Algunas apps pueden requerir reabrirse."
+                StorageProbeStatus.APPLIED_NO_PROBE -> "Cambio enviado sin comprobación posterior; revisa la pantalla."
+                else -> "Falló la verificación de ancho mínimo tras aplicar."
+            }
+        }
+    }
+
+    fun restorePreviousSmallestWidth() {
+        val prev = _displayState.value.previousSmallestWidthDp?.toString() ?: "reset"
+        applySmallestWidthIndependent(prev)
+    }
+
+    fun openRunningServicesScreen() {
+        if (!OemPermissionGuides.openRunningServices(getApplication())) {
+            _statusMessage.value = "No se encontró Servicios en ejecución en este dispositivo."
+        }
+    }
+
+    fun openDeveloperSettingsScreen() {
+        if (!OemPermissionGuides.openDeveloperSettings(getApplication())) {
+            _statusMessage.value = "Abre Ajustes > Sistema > Opciones de desarrollador."
+        }
+    }
+
+    fun applyHwuiRenderer(mode: HwuiRendererMode) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            if (!sz.binderAlive || !sz.permissionGranted) {
+                _statusMessage.value = "Requiere Shizuku UID 2000 para cambiar debug.hwui.renderer."
+                return@launch
+            }
+            val propVal = mode.propValue
+            if (propVal == null) {
+                _statusMessage.value = "Modo predeterminado del sistema: reinicia las apps o usa Opciones de desarrollador para restablecer."
+                _gpuInfo.value = GpuInspector.inspect(getApplication(), shizukuBridge, true)
+                return@launch
+            }
+            val cmd = listOf("setprop", "debug.hwui.renderer", propVal)
+            val res = shizukuBridge.executeValidatedCommand(cmd)
+            if (res.exitCode != 0) {
+                _statusMessage.value = "Android/OEM rechazó cambiar renderizador (${res.stderr.ifBlank { "sin permiso" }})."
+                return@launch
+            }
+            val readBack = shizukuBridge.executeValidatedCommand(listOf("getprop", "debug.hwui.renderer"))
+            val actual = readBack.stdout.trim().lowercase()
+            _gpuInfo.value = GpuInspector.inspect(getApplication(), shizukuBridge, true)
+            if (readBack.exitCode == 0 && actual == propVal) {
+                repository.update { it.copy(hwuiRendererOverride = propVal) }
+                _statusMessage.value = "Renderizador 2D verificado: ${mode.label}. Reinicia apps para que aplique en ventanas nuevas."
+            } else {
+                _statusMessage.value = "No verificado: debug.hwui.renderer sigue en '${actual.ifBlank { "sistema" }}'."
+            }
+        }
+    }
+
+    private suspend fun refreshDeveloperOptionsInternal() {
+        val sz = _shizukuStatus.value
+        val shizukuReady = sz.binderAlive && sz.permissionGranted
+        val ctx = getApplication<Application>()
+        val resolver = ctx.contentResolver
+        val nextValues = mutableMapOf<String, String>()
+        for (opt in DeveloperOptionsRegistry.allOptions) {
+            val cmd = opt.readCommand ?: continue
+            var rawVal: String? = null
+            if (cmd.size == 4 && cmd[0] == "settings" && cmd[1] == "get") {
+                rawVal = runCatching {
+                    when (cmd[2]) {
+                        "global" -> Settings.Global.getString(resolver, cmd[3])
+                        "system" -> Settings.System.getString(resolver, cmd[3])
+                        "secure" -> Settings.Secure.getString(resolver, cmd[3])
+                        else -> null
+                    }
+                }.getOrNull()
+            }
+            if (rawVal.isNullOrBlank() && shizukuReady) {
+                val res = shizukuBridge.executeValidatedCommand(cmd)
+                if (res.exitCode == 0) rawVal = res.stdout.trim()
+            }
+            if (!rawVal.isNullOrBlank() && rawVal != "null") {
+                nextValues[opt.id] = rawVal
+            } else if (opt.id == "dev.audio_effects") {
+                nextValues[opt.id] = _audioReport.value.activeOutputs.joinToString(", ").ifEmpty { "Hardware activo" }
+            }
+        }
+        _devOptionValues.value = nextValues
+    }
+
+    fun refreshDeveloperOptions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshDeveloperOptionsInternal()
+        }
+    }
+
+    fun applyDeveloperOption(spec: DeveloperOptionSpec, targetValue: String, doubleConfirmed: Boolean) {
+        if (!spec.isCompatible()) {
+            _statusMessage.value = "Opción no compatible con Android ${Build.VERSION.RELEASE}."
+            return
+        }
+        if (spec.doubleConfirmRecommended && !doubleConfirmed) {
+            _statusMessage.value = "Requiere doble confirmación explícita por su nivel de riesgo."
+            return
+        }
+        if (spec.requirement == DevOptionRequirement.SYSTEM_SETTINGS_ONLY || spec.writeCommandPrefix == null) {
+            if (spec.id == "dev.running_services") openRunningServicesScreen()
+            else openDeveloperSettingsScreen()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val shizukuReady = sz.binderAlive && sz.permissionGranted
+            val hasWss = ContextCompat.checkSelfPermission(
+                getApplication(),
+                Manifest.permission.WRITE_SECURE_SETTINGS
+            ) == PackageManager.PERMISSION_GRANTED
+            val canExec = when (spec.requirement) {
+                DevOptionRequirement.SHIZUKU_UID2000 -> shizukuReady
+                DevOptionRequirement.WRITE_SECURE_OR_SHIZUKU -> shizukuReady || hasWss
+                else -> true
+            }
+            if (!canExec) {
+                _devOptionVerifications.value = _devOptionVerifications.value + (spec.id to StorageProbeStatus.PROBE_FAILED)
+                _statusMessage.value = "No aplicado: «${spec.title}» requiere ${spec.requirement.label}."
+                return@launch
+            }
+
+            val fullCmd = spec.writeCommandPrefix + targetValue
+            val beforeVal = _devOptionValues.value[spec.id] ?: "previo"
+            val rollbackCmd = spec.writeCommandPrefix + beforeVal
+            val allowlist = allowlistExecutor.mergeFactoryRules(
+                persistedState.value.allowlist,
+                AtlasDefaults.factoryAllowlist
+            )
+            val result = psevjEngine.runDetailed(
+                request = PsevjRequest(
+                    action = "Desarrollador: ${spec.title} → $targetValue",
+                    moduleId = "atlas.dev_options",
+                    command = fullCmd.joinToString(" "),
+                    risk = spec.risk,
+                    keyPath = "dev.${spec.id}",
+                    beforeValue = beforeVal,
+                    afterValue = targetValue,
+                    requiresUid2000 = spec.requirement == DevOptionRequirement.SHIZUKU_UID2000,
+                    reversible = beforeVal.isNotBlank() && beforeVal != "previo" && beforeVal != "null",
+                    riskOverrideConfirmed = doubleConfirmed && spec.risk in setOf(RiskLevel.AVANZADO, RiskLevel.EXPERTO, RiskLevel.RIESGO)
+                ),
+                privilegeMode = _snapshot.value.privilegeMode,
+                tempCelsius = _snapshot.value.tempCelsius,
+                batteryPct = _snapshot.value.batteryPct,
+                charging = _snapshot.value.charging,
+                allowlist = allowlist,
+                blacklist = persistedState.value.blacklist,
+                previousEntry = _journal.value.firstOrNull(),
+                execute = {
+                    val res = runBlocking(Dispatchers.IO) {
+                        shizukuBridge.executeValidatedCommand(fullCmd)
+                    }
+                    StepOutcome(ok = res.exitCode == 0, detail = res.summary, exitCode = res.exitCode)
+                },
+                verify = {
+                    val readCmd = spec.readCommand
+                    if (readCmd == null) {
+                        StepOutcome(
+                            ok = true,
+                            detail = "Aplicado sin comando de lectura directa.",
+                            probeStatus = StorageProbeStatus.APPLIED_NO_PROBE
+                        )
+                    } else {
+                        val rd = runBlocking(Dispatchers.IO) {
+                            shizukuBridge.executeValidatedCommand(readCmd)
+                        }
+                        val actual = rd.stdout.trim()
+                        val matched = rd.exitCode == 0 && (
+                            actual.equals(targetValue, ignoreCase = true) ||
+                                (targetValue.toFloatOrNull() != null && actual.toFloatOrNull()?.let { kotlin.math.abs(it - targetValue.toFloat()) < 0.05f } == true)
+                            )
+                        StepOutcome(
+                            ok = matched,
+                            detail = "Leído='$actual' (esperado='$targetValue', exit=${rd.exitCode})",
+                            probeStatus = if (matched) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
+                            exitCode = rd.exitCode
+                        )
+                    }
+                },
+                rollback = {
+                    if (beforeVal.isNotBlank() && beforeVal != "previo" && beforeVal != "null") {
+                        runBlocking(Dispatchers.IO) {
+                            shizukuBridge.executeValidatedCommand(rollbackCmd)
+                        }
+                    }
+                }
+            )
+            _journal.value = journalStore.sealAndPersist(_journal.value, result.entry)
+            refreshDeveloperOptionsInternal()
+            val probe = when {
+                result.ok && result.entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE -> StorageProbeStatus.APPLIED_NO_PROBE
+                result.ok -> StorageProbeStatus.VERIFIED_WITH_PROBE
+                else -> StorageProbeStatus.PROBE_FAILED
+            }
+            _devOptionVerifications.value = _devOptionVerifications.value + (spec.id to probe)
+            _statusMessage.value = when (probe) {
+                StorageProbeStatus.VERIFIED_WITH_PROBE -> "«${spec.title}» verificado en $targetValue."
+                StorageProbeStatus.APPLIED_NO_PROBE -> "«${spec.title}» aplicado sin sonda directa ($targetValue)."
+                else -> "No aplicado / rechazado en «${spec.title}»: ${result.message}"
+            }
+        }
+    }
+
     fun restorePreviousResolution() {
         val prev = _displayState.value.previousResolution ?: "reset"
         applyResolutionIndependent(prev)
@@ -2626,6 +2914,20 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         applyDensityIndependent("reset")
     }
 
+    fun setHighContrast(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(highContrastEnabled = enabled) }
+            _statusMessage.value = if (enabled) "Modo Alto Contraste activado." else "Modo Alto Contraste desactivado."
+        }
+    }
+
+    fun setUiDensity(density: String) {
+        val safe = if (density in setOf("compact", "comfortable", "spacious")) density else "comfortable"
+        viewModelScope.launch {
+            repository.update { it.copy(uiDensity = safe) }
+        }
+    }
+
     fun restoreThemeFactory() {
         viewModelScope.launch {
             repository.update {
@@ -2635,7 +2937,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     v4Palette = V4ThemePalette.APEX_CYBER,
                     themePreset = ThemePreset.CARBON,
                     darkModeOverride = true,
-                    oledBlackEnabled = false
+                    oledBlackEnabled = false,
+                    highContrastEnabled = false,
+                    uiDensity = "comfortable"
                 )
             }
             _statusMessage.value = "Tema restaurado a valores de fábrica (Carbono oscuro)."
@@ -3129,7 +3433,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         autonomy = st.aiAutonomy,
                         history = st.snapshotHistory
                     )
-                    val honestSuffix = "\n\n(Modo local sin clave remota: para usar ${cfg.providerKind.displayName}, toca Ajustes de Lilith arriba a la derecha, elige tu proveedor y guarda tu clave personal)."
+                    val honestSuffix = "\n\n(Diagnóstico local offline según estado actual del dispositivo)."
                     if (localReply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
                     else if (localReply.delegatedProfileId != null) applyProfile(localReply.delegatedProfileId)
                     localReply.assistantMessage.copy(
@@ -3747,7 +4051,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     cur.copy(lilithActionLog = (listOf(revertEntry) + marked).take(120))
                 }
-                _statusMessage.value = "Acción de Lilith revertida."
+                _statusMessage.value = "Acción revertida."
             }.onFailure { err ->
                 _statusMessage.value = "No se pudo revertir: ${err.message}"
             }
@@ -3804,7 +4108,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshAiConfiguredProvidersInternal()
-            _statusMessage.value = "Ajustes de Lilith guardados (${config.providerKind.displayName} · $resolvedModel)."
+            _statusMessage.value = "Preferencias guardadas."
         }
     }
 
@@ -4602,7 +4906,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun setAgentAutonomyMode(mode: AgentAutonomyMode) {
         viewModelScope.launch {
             repository.update { it.copy(aiAutonomyMode = mode) }
-            _statusMessage.value = "Autonomía IA: ${mode.label}."
+            _statusMessage.value = "Nivel de automatización: ${mode.label}."
         }
     }
 
@@ -4873,14 +5177,22 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun scanHonorStorageAsync() {
+        if (_cleanerScanning.value) return
+        storageScanJob?.cancel()
+        storageScanJob = viewModelScope.launch(Dispatchers.IO) {
+            scanHonorStorageInternal()
+        }
+    }
+
+    private suspend fun scanHonorStorageInternal() {
         if (!_cleanerScanning.compareAndSet(false, true)) return
         storageScanCancelFlag.set(false)
         _cleanerScanError.value = null
         _cleanerScanStatus.value = StorageScanStatus.RUNNING
         _cleanerScanProgress.value = "Iniciando análisis de almacenamiento…"
-        storageScanJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val report = AtlasStorageCleaner.scanHonorStorage(
+        try {
+            val report = withTimeoutOrNull(AtlasStorageCleaner.SCAN_TIMEOUT_MS + 2_500L) {
+                AtlasStorageCleaner.scanHonorStorage(
                     context = getApplication(),
                     installedPackages = _installedPackages.value,
                     safTreeUris = persistedState.value.cleanerSafTreeUris,
@@ -4893,42 +5205,50 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 )
-                _storageOverview.value = report.overview
-                _cleanerItems.value = report.items
-                _cleanerDuplicates.value = report.duplicates
-                _cleanerLeftovers.value = report.leftovers
-                _cleanerWarnings.value = report.warnings
-                _cleanerScanError.value = report.errorCause
-                _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
-                _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
-                _cleanerScanStatus.value = StorageScanStatus.terminal(report.canceled, report.errorCause)
-                _statusMessage.value = when {
-                    report.errorCause != null -> "${report.errorCause} Puedes volver a intentarlo."
-                    report.canceled -> "Revisión detenida. Mostrando ${report.items.size} resultado(s) hasta el momento."
-                    report.items.isEmpty() -> "Revisión completada: 0 archivos movibles encontrados (${report.overview.accessLevel.beginnerLabel})."
-                    else -> "Revisión real lista: ${report.items.size} archivo(s), ${report.leftovers.size} resto(s), ${report.duplicates.size} duplicado(s)."
-                }
-                _cleanerScanProgress.value = when (_cleanerScanStatus.value) {
-                    StorageScanStatus.SUCCEEDED -> "Revisión completada · ${report.items.size} resultado(s)"
-                    StorageScanStatus.CANCELLED -> "Revisión cancelada · ${report.items.size} resultado(s) parciales"
-                    else -> "Revisión fallida · Puedes volver a intentarlo"
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                _cleanerScanStatus.value = StorageScanStatus.CANCELLED
-                _cleanerScanProgress.value = "Revisión cancelada"
-                throw e
-            } catch (e: Exception) {
-                val err = "No se pudo completar el análisis (${e.javaClass.simpleName})."
-                _cleanerScanError.value = err
-                _statusMessage.value = err
+            }
+            if (report == null) {
+                val timeoutErr = "Tiempo límite alcanzado al revisar almacenamiento; puedes volver a intentarlo."
+                _cleanerScanError.value = timeoutErr
+                _statusMessage.value = timeoutErr
                 _cleanerScanStatus.value = StorageScanStatus.FAILED
-                _cleanerScanProgress.value = "Revisión fallida · Puedes volver a intentarlo"
-            } finally {
-                _cleanerScanning.value = false
-                if (_cleanerScanStatus.value == StorageScanStatus.RUNNING) {
-                    _cleanerScanStatus.value = StorageScanStatus.CANCELLED
-                    _cleanerScanProgress.value = "Revisión cancelada"
-                }
+                _cleanerScanProgress.value = "Revisión fallida por tiempo límite"
+                return
+            }
+            _storageOverview.value = report.overview
+            _cleanerItems.value = report.items
+            _cleanerDuplicates.value = report.duplicates
+            _cleanerLeftovers.value = report.leftovers
+            _cleanerWarnings.value = report.warnings
+            _cleanerScanError.value = report.errorCause
+            _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            _cleanerScanStatus.value = StorageScanStatus.terminal(report.canceled, report.errorCause)
+            _statusMessage.value = when {
+                report.errorCause != null -> "${report.errorCause} Puedes volver a intentarlo."
+                report.canceled -> "Revisión detenida. Mostrando ${report.items.size} resultado(s) hasta el momento."
+                report.items.isEmpty() -> "Revisión completada: 0 archivos movibles encontrados (${report.overview.accessLevel.beginnerLabel})."
+                else -> "Revisión real lista: ${report.items.size} archivo(s), ${report.leftovers.size} resto(s), ${report.duplicates.size} duplicado(s)."
+            }
+            _cleanerScanProgress.value = when (_cleanerScanStatus.value) {
+                StorageScanStatus.SUCCEEDED -> "Revisión completada · ${report.items.size} resultado(s)"
+                StorageScanStatus.CANCELLED -> "Revisión cancelada · ${report.items.size} resultado(s) parciales"
+                else -> "Revisión fallida · Puedes volver a intentarlo"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            _cleanerScanStatus.value = StorageScanStatus.CANCELLED
+            _cleanerScanProgress.value = "Revisión cancelada"
+            throw e
+        } catch (e: Exception) {
+            val err = "No se pudo completar el análisis (${e.javaClass.simpleName})."
+            _cleanerScanError.value = err
+            _statusMessage.value = err
+            _cleanerScanStatus.value = StorageScanStatus.FAILED
+            _cleanerScanProgress.value = "Revisión fallida · Puedes volver a intentarlo"
+        } finally {
+            _cleanerScanning.value = false
+            if (_cleanerScanStatus.value == StorageScanStatus.RUNNING) {
+                _cleanerScanStatus.value = StorageScanStatus.FAILED
+                _cleanerScanProgress.value = "Revisión interrumpida"
             }
         }
     }
@@ -4956,13 +5276,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 st.copy(cleanerSafTreeUris = (st.cleanerSafTreeUris + uriStr).distinct())
             }
             _statusMessage.value = "Carpeta autorizada. Escaneando contenido…"
-            scanHonorStorageAsync()
+            scanHonorStorageInternal()
         }
     }
 
     fun moveCleanerItemsToTrash(items: List<CleanerFileItem>, confirmed: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = AtlasStorageCleaner.moveItemsToTrash(getApplication(), items, confirmed)
+            _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
             if (outcome.movedToTrashCount > 0) {
@@ -4986,7 +5307,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     hash = ""
                 )
                 _journal.value = journalStore.sealAndPersist(_journal.value, entry)
-                scanHonorStorageAsync()
+                scanHonorStorageInternal()
             }
             _statusMessage.value = outcome.message
         }
@@ -5012,9 +5333,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreLastTrashBatch() {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = AtlasStorageCleaner.restoreLastTrashBatch(getApplication())
+            _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
-            scanHonorStorageAsync()
+            scanHonorStorageInternal()
             _statusMessage.value = outcome.message
         }
     }
@@ -5022,9 +5344,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreTrashBatch(batchId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = AtlasStorageCleaner.restoreTrashBatchById(getApplication(), batchId)
+            _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
-            scanHonorStorageAsync()
+            scanHonorStorageInternal()
             _statusMessage.value = outcome.message
         }
     }
@@ -5032,9 +5355,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreSingleTrashItem(batchId: String, entryId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = AtlasStorageCleaner.restoreSingleTrashEntry(getApplication(), batchId, entryId)
+            _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
-            scanHonorStorageAsync()
+            scanHonorStorageInternal()
             _statusMessage.value = outcome.message
         }
     }
@@ -5042,6 +5366,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun emptyCleanerTrashForever(doubleConfirmed: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = AtlasStorageCleaner.emptyTrashForever(getApplication(), doubleConfirmed)
+            _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
             if (doubleConfirmed && outcome.movedToTrashCount >= 0) {
@@ -5117,7 +5442,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val after = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = after
             val freedMb = (before.ramUsedMb - after.ramUsedMb).coerceAtLeast(0L)
-            val summary = "Nivel ${level.label}: Antes ${before.ramUsedMb} MB · Después ${after.ramUsedMb} MB (diferencia ${freedMb} MB; protegiendo banca, mensajería y Lilith)."
+            val summary = "Nivel ${level.label}: Antes ${before.ramUsedMb} MB · Después ${after.ramUsedMb} MB (diferencia ${freedMb} MB; protegiendo banca, mensajería y Atlas Core)."
             _ramCleanSummary.value = summary
             _statusMessage.value = summary
         }

@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Thermometer,
   Trash2,
@@ -127,7 +128,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         aiMessages: [
           ...prev.aiMessages,
           {
-            id: `lilith_thermal_${Date.now()}`,
+            id: `rule_thermal_${Date.now()}`,
             role: 'local',
             text: alertText,
             at: new Date().toISOString(),
@@ -152,7 +153,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       aiMessages: [
         ...prev.aiMessages,
         {
-          id: `lilith_pause_${Date.now()}`,
+          id: `rule_pause_${Date.now()}`,
           role: 'local',
           text: nextPaused
             ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
@@ -326,10 +327,8 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       mode === 'none'
         ? 'Modo solo lectura activo.'
         : mode === 'shizuku'
-          ? 'Asistente de permisos seleccionado.'
-          : mode === 'wss'
-            ? 'Permiso de ajustes protegidos seleccionado.'
-            : 'AxManager seleccionado (se valida en el APK).';
+          ? 'Asistente de permisos Shizuku seleccionado.'
+          : 'Permiso de ajustes protegidos seleccionado.';
     pushToast(isBeginner ? label : `Modo de privilegio: ${mode}`, 'info');
   };
 
@@ -379,15 +378,16 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           <h2 className="font-display text-sm font-bold text-[var(--ac-ink)]">Accesos rápidos</h2>
           <span className="text-[11px] text-[var(--ac-ink-muted)]">Desliza para ver más</span>
         </div>
-        <div className="flex overflow-x-auto gap-2 pb-1 lg:grid lg:grid-cols-8 lg:overflow-visible">
+        <div className="flex overflow-x-auto gap-2 pb-1 lg:grid lg:grid-cols-9 lg:overflow-visible">
           {[
             { id: 'limpiar', label: 'Limpiar', icon: Trash2, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }) },
             { id: 'pantalla', label: 'Pantalla', icon: Monitor, action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }) },
             { id: 'memoria', label: 'Memoria', icon: MemoryStick, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }) },
             { id: 'banco', label: 'Modo Banco', icon: ShieldCheck, action: () => onNavigate({ section: 'herramientas', category: 'apps' }) },
+            { id: 'desarrollador', label: 'Desarrollador', icon: SlidersHorizontal, action: () => onNavigate('desarrollador') },
             { id: 'diario', label: 'Diario', icon: BookLock, action: () => onNavigate({ section: 'diario' }) },
             { id: 'juegos', label: 'Juegos', icon: Gamepad2, action: () => onNavigate({ section: 'juegos' }) },
-            { id: 'modulos', label: 'Módulos', icon: Blocks, action: () => onNavigate({ section: 'modulos' }) },
+            { id: 'modulos', label: 'Catálogo', icon: Blocks, action: () => onNavigate({ section: 'modulos' }) },
             { id: 'sistema', label: 'Sistema', icon: Settings, action: () => onNavigate({ section: 'sistema' }) },
           ].map((qa) => {
             const Icon = qa.icon;
@@ -396,7 +396,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 key={qa.id}
                 type="button"
                 onClick={qa.action}
-                className="shrink-0 min-w-[82px] lg:min-w-0 min-h-[48px] px-3 py-2 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] flex flex-col items-center justify-center gap-1 transition-colors ac-focus"
+                className="shrink-0 min-w-[82px] lg:min-w-0 min-h-[48px] px-2.5 py-2 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] flex flex-col items-center justify-center gap-1 transition-colors ac-focus"
               >
                 <Icon className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
                 <span className="text-[11px] font-semibold text-[var(--ac-ink)] whitespace-nowrap leading-none">{qa.label}</span>
@@ -770,7 +770,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           const handleClearLearning = () => {
             const cleared = clearLilithAdaptiveLearning(aiProf);
             setState((prev) => ({ ...prev, lilithAdaptiveProfile: cleared }));
-            pushToast('Aprendizaje local borrado.', 'ok');
+            pushToast('Historial local reiniciado.', 'ok');
           };
 
           return (
@@ -822,7 +822,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   onClick={handleClearLearning}
                   className="ac-btn-secondary px-3.5 py-2 text-xs font-medium disabled:opacity-50 ac-focus"
                 >
-                  Borrar aprendizaje
+                  Reiniciar historial
                 </button>
               </div>
               {aiProf.history.length > 0 && (
@@ -1053,7 +1053,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
             </div>
           </div>
 
-          {/* Módulos en línea */}
+          {/* Catálogo único */}
           <button
             type="button"
             onClick={() => onNavigate('modulos')}
@@ -1065,14 +1065,14 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                   <Blocks className="w-5 h-5 text-[var(--ac-ok)]" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Módulos en línea</h3>
+                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Catálogo único</h3>
                   <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Complementos oficiales verificados para ampliar funciones seguras.
+                    Módulos integrados, reglas base y packs verificados sin descargas obligatorias.
                   </p>
                 </div>
               </div>
               <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
-                {onlineModulesCount}/{state.modules.length}
+                {10 + state.modules.length + 48} total ({onlineModulesCount} base activos)
               </span>
             </div>
           </button>
@@ -1214,7 +1214,6 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 <div className="flex flex-wrap gap-2 p-1 ac-surface-muted w-fit">
                   {([
                     { id: 'shizuku', label: 'Shizuku' },
-                    { id: 'axmanager', label: 'AxManager' },
                     { id: 'wss', label: 'WRITE_SECURE_SETTINGS' },
                     { id: 'none', label: 'Solo lectura' },
                   ] as { id: PrivilegeMode; label: string }[]).map((opt) => (

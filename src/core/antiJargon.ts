@@ -93,7 +93,7 @@ export function humanizeForBeginners(text: string, isBeginner: boolean): string 
     [/\bAllowlistExecutor\b/gi, 'lista de acciones permitidas'],
     [/\bAAD\b/g, 'sello interno'],
     [/\bquantization|cuantizado\b/gi, 'optimizado'],
-    [/\binferencia local\b/gi, 'inteligencia en tu teléfono'],
+    [/\binferencia local\b/gi, 'ajuste local en tu teléfono'],
     [/\bMANAGE_EXTERNAL_STORAGE\b/g, 'permiso de archivos'],
     [/\bMediaStore\b/gi, 'galería y descargas'],
     [/\bStorageStatsManager\b/gi, 'lectura de espacio usado'],

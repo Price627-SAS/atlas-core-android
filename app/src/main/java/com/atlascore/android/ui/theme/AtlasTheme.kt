@@ -22,6 +22,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atlascore.android.core.model.ThemePreset
 
+enum class UiDensityScale(val id: String, val label: String, val padMultiplier: Float) {
+    COMPACT("compact", "Compacta", 0.8f),
+    COMFORTABLE("comfortable", "Cómoda", 1.0f),
+    SPACIOUS("spacious", "Amplia", 1.2f);
+
+    companion object {
+        fun fromId(raw: String): UiDensityScale = entries.firstOrNull { it.id == raw } ?: COMFORTABLE
+    }
+}
+
+val LocalUiDensity = staticCompositionLocalOf { UiDensityScale.COMFORTABLE }
+
 /**
  * Exact semantic token palette mirrored 1:1 with web src/index.css.
  * All dark/light presets stay cohesive with Atlas Core's Carbon identity — no jarring light-blue overrides.
@@ -206,12 +218,14 @@ fun AtlasTheme(
     activeProfileId: String = "equilibrado",
     tempCelsius: Float = 32f,
     customAccentHex: String? = null,
+    highContrastEnabled: Boolean = false,
+    uiDensity: String = "comfortable",
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val useDark = ThemeResolver.resolveUseDark(darkModeOverride, systemDark)
-    val palette = if (useV4ExpressiveTheme && preset != ThemePreset.MATERIAL_YOU) {
+    val basePalette = if (useV4ExpressiveTheme && preset != ThemePreset.MATERIAL_YOU) {
         val spec = ThemeEngine.resolveSpec(
             palette = v4Palette,
             useDark = useDark,
@@ -232,11 +246,40 @@ fun AtlasTheme(
         } else raw
     }
 
+    val palette = if (highContrastEnabled) {
+        if (useDark) {
+            basePalette.copy(
+                bg = Color(0xFF000000),
+                surface = Color(0xFF0A0D10),
+                surface2 = Color(0xFF151B21),
+                border = Color(0x66FFFFFF),
+                borderStrong = Color(0xCCFFFFFF),
+                ink = Color(0xFFFFFFFF),
+                inkMuted = Color(0xFFD6E0DF)
+            )
+        } else {
+            basePalette.copy(
+                bg = Color(0xFFFFFFFF),
+                surface = Color(0xFFFAFAFA),
+                surface2 = Color(0xFFE6ECE9),
+                border = Color(0x66000000),
+                borderStrong = Color(0xCC000000),
+                ink = Color(0xFF000000),
+                inkMuted = Color(0xFF1F2B26)
+            )
+        }
+    } else {
+        basePalette
+    }
+
     val colorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        if (useDark && oledBlack) {
-            base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0C0F))
-        } else base
+        when {
+            highContrastEnabled && useDark -> base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0D10), onBackground = Color.White, onSurface = Color.White)
+            highContrastEnabled && !useDark -> base.copy(background = Color.White, surface = Color(0xFFFAFAFA), onBackground = Color.Black, onSurface = Color.Black)
+            useDark && oledBlack -> base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0C0F))
+            else -> base
+        }
     } else {
         toM3Scheme(palette, useDark)
     }
@@ -261,7 +304,10 @@ fun AtlasTheme(
         labelSmall = base.labelSmall.copy(fontSize = (11 * scale).sp, fontFamily = FontFamily.SansSerif)
     )
 
-    CompositionLocalProvider(LocalAtlasColors provides palette) {
+    CompositionLocalProvider(
+        LocalAtlasColors provides palette,
+        LocalUiDensity provides UiDensityScale.fromId(uiDensity)
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = shapes,

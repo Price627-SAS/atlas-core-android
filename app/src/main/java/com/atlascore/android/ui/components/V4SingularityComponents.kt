@@ -50,29 +50,37 @@ import com.atlascore.android.core.model.OemSettingEntry
 import com.atlascore.android.core.model.SessionBenchmark
 import com.atlascore.android.core.model.StoreModuleSpec
 import com.atlascore.android.core.model.V4ThemePalette
+import android.os.Build
 import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.ui.theme.LocalAtlasColors
 import com.atlascore.android.ui.theme.ThemeEngine
+import com.atlascore.android.ui.theme.UiDensityScale
 
 @Composable
 fun ThemeSelectorCard(
     selectedPalette: V4ThemePalette?,
     oledBlack: Boolean,
     adaptiveAccent: Boolean,
+    highContrastEnabled: Boolean = false,
+    uiDensity: String = "comfortable",
+    isMaterialYouActive: Boolean = false,
     onSelectPalette: (V4ThemePalette) -> Unit,
     onToggleOled: (Boolean) -> Unit,
-    onToggleAdaptive: (Boolean) -> Unit
+    onToggleAdaptive: (Boolean) -> Unit,
+    onToggleHighContrast: (Boolean) -> Unit = {},
+    onSelectDensity: (String) -> Unit = {},
+    onSelectMaterialYou: () -> Unit = {}
 ) {
     val ac = LocalAtlasColors.current
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Motor de temas Expressive (v4.0)",
+            "Motor de temas y apariencia",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = ac.ink
         )
         Text(
-            "Elige una de las 4 paletas exclusivas, negro puro OLED y acento adaptativo por estado.",
+            "Paletas adaptativas, negro puro OLED, contraste alto (WCAG AAA), Material You del sistema y densidad visual.",
             style = MaterialTheme.typography.bodySmall,
             color = ac.inkMuted
         )
@@ -83,7 +91,7 @@ fun ThemeSelectorCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             V4ThemePalette.entries.forEach { palette ->
-                val isSelected = palette == selectedPalette
+                val isSelected = palette == selectedPalette && !isMaterialYouActive
                 val swatch = ThemeEngine.parseHexColor(palette.primaryHex)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -118,6 +126,36 @@ fun ThemeSelectorCard(
                     }
                 }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isMaterialYouActive) ac.accentSoft else ac.surface2,
+                    border = BorderStroke(if (isMaterialYouActive) 1.5.dp else 1.dp, if (isMaterialYouActive) ac.accent else ac.border),
+                    modifier = Modifier.clickable { onSelectMaterialYou() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            "Material You",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isMaterialYouActive) ac.accent else ac.ink,
+                            maxLines = 1
+                        )
+                        if (isMaterialYouActive) {
+                            AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.bg)
+                        }
+                    }
+                }
+            }
         }
         HorizontalDivider(color = ac.border)
         Row(
@@ -137,39 +175,34 @@ fun ThemeSelectorCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
+                Text("Alto contraste (WCAG AAA)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Refuerza bordes y legibilidad de textos en todas las pantallas.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+            }
+            Switch(checked = highContrastEnabled, onCheckedChange = onToggleHighContrast)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text("Acento adaptativo por estado", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Verde=Ahorro · Cian=Equilibrado · Ámbar/Coral=Apex o >41 °C.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Text("Verde=Ahorro · Cian=Equilibrado · Ámbar/Coral=Rendimiento o >41 °C.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
             Switch(checked = adaptiveAccent, onCheckedChange = onToggleAdaptive)
         }
-    }
-}
-
-@Composable
-fun AgentAutonomyCard(
-    mode: AgentAutonomyMode,
-    onSelectMode: (AgentAutonomyMode) -> Unit
-) {
-    val ac = LocalAtlasColors.current
-    AtlasCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "Autonomía del Agente IA",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = ac.ink
-        )
+        HorizontalDivider(color = ac.border)
+        Text("Densidad visual", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AgentAutonomyMode.entries.forEach { option ->
-                val selected = option == mode
+            UiDensityScale.entries.forEach { d ->
                 FilterChip(
-                    selected = selected,
-                    onClick = { onSelectMode(option) },
-                    label = { Text(option.label) },
+                    selected = uiDensity == d.id,
+                    onClick = { onSelectDensity(d.id) },
+                    label = { Text(d.label, maxLines = 1) },
+                    modifier = Modifier.weight(1f),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ac.accentSoft,
                         selectedLabelColor = ac.accent,
@@ -179,7 +212,6 @@ fun AgentAutonomyCard(
                 )
             }
         }
-        Text(mode.description, style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
     }
 }
 

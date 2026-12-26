@@ -185,6 +185,16 @@ export function validateAllowlistCommand(
     }
   }
 
+  if (matched.id === 'wl.hwui_renderer') {
+    const renderer = clean.replace(/^setprop\s+debug\.hwui\.renderer\s+/i, '').trim();
+    if (!['skiagl', 'skiavk', 'angle'].includes(renderer)) {
+      return {
+        allowed: false,
+        reason: `Modo HWUI inválido (permitidos: skiagl, skiavk, angle): ${renderer}`,
+      };
+    }
+  }
+
   return {
     allowed: true,
     reason: `Autorizado por regla ${matched.id} (${matched.risk}).`,

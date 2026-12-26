@@ -106,6 +106,6 @@ export function executeRamCleanup(
     protectedSkippedCount,
     thermalBlocked: false,
     batteryBlocked: false,
-    message: `Limpieza [${level.toUpperCase()}] aplicada: se liberaron ~${freedGb} GB cerrando ${closedCount} proceso(s) en segundo plano. Se respetaron las ${protectedSkippedCount} apps protegidas intocables (banco, mensajería, Lilith y sistema).`,
+    message: `Limpieza [${level.toUpperCase()}] aplicada: se liberaron ~${freedGb} GB cerrando ${closedCount} proceso(s) en segundo plano. Se respetaron las ${protectedSkippedCount} apps protegidas intocables (banco, mensajería, sistema y núcleo).`,
   };
 }

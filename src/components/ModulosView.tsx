@@ -4,16 +4,18 @@ import { useAtlas } from '../core/AtlasContext';
 import { FACTORY_ALLOWLIST, FACTORY_BLACKLIST } from '../core/defaults';
 import { hasInjectionChars } from '../core/allowlist';
 import { hmacSha256Hex } from '../core/crypto';
-import { AllowlistRule, BlacklistEntry, RiskLevel } from '../types/atlas';
+import { AllowlistRule, AtlasRoute, BlacklistEntry, NavSection, RiskLevel } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 import { SignedCatalogPanel } from './SignedCatalogPanel';
-import { humanizeForBeginners } from '../core/antiJargon';
 
-export function ModulosView() {
+interface ModulosViewProps {
+  onNavigate?: (target: NavSection | AtlasRoute) => void;
+}
+
+export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
   const [tab, setTab] = useState<'declarativos' | 'whitelist' | 'blacklist' | 'fuentes'>('declarativos');
-  const [catalogFilter, setCatalogFilter] = useState<'all' | 'installed' | 'updates' | 'revoked'>('all');
 
   // Allowlist form
   const [wlPrefix, setWlPrefix] = useState('settings put global');
@@ -29,25 +31,6 @@ export function ModulosView() {
 
   // Community source
   const [newSource, setNewSource] = useState('');
-
-  const handleToggleModule = async (id: string, next: boolean) => {
-    const mod = state.modules.find((m) => m.id === id);
-    if (!mod) return;
-    await executePsevj({
-      action: `${next ? 'Activar' : 'Desactivar'} módulo ${mod.id}`,
-      moduleId: mod.id,
-      command: `atlas module toggle ${mod.id} ${next ? 'on' : 'off'}`,
-      risk: mod.risk,
-      requiresUid2000: mod.requiresUid2000,
-      keyPath: `module:${mod.id}`,
-      beforeValue: mod.enabled,
-      afterValue: next,
-      apply: (s) => ({
-        ...s,
-        modules: s.modules.map((m) => (m.id === id ? { ...m, enabled: next } : m)),
-      }),
-    });
-  };
 
   const handleAddAllowlist = (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,28 +84,21 @@ export function ModulosView() {
     pushToast('Elemento añadido a la Lista Negra.', 'ok');
   };
 
-  const filteredModules = state.modules.filter((m) => {
-    if (catalogFilter === 'installed') return m.installed !== false && !m.revoked;
-    if (catalogFilter === 'updates') return Boolean(m.updateAvailable);
-    if (catalogFilter === 'revoked') return Boolean(m.revoked);
-    return true;
-  });
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Módulos y seguridad</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Catálogo único y seguridad</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
             {isBeginner
-              ? '48 complementos comprobados por categoría, más tus ajustes base y listas de protección.'
-              : '10 contratos declarativos base + 48 módulos firmados (ECDSA P-256), Lista Blanca/Negra editables y fuentes HTTPS.'}
+              ? 'Un solo catálogo con todas las funciones integradas y complementos de la app, más listas de protección.'
+              : 'Catálogo unificado (68 módulos integrados/base/firmados), Lista Blanca/Negra editables y fuentes HTTPS.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'declarativos', label: 'Catálogo (48 + 10)' },
+            { id: 'declarativos', label: `Catálogo único (${10 + state.modules.length + 48})` },
             { id: 'whitelist', label: 'Lista blanca' },
             { id: 'blacklist', label: 'Lista negra' },
             { id: 'fuentes', label: 'Fuentes HTTPS' },
@@ -141,97 +117,7 @@ export function ModulosView() {
         </div>
       </div>
 
-      {tab === 'declarativos' && (
-        <div className="space-y-5">
-          <SignedCatalogPanel />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
-              {([
-                { id: 'all', label: `Catálogo (${state.modules.length})` },
-                { id: 'installed', label: `Instalados (${state.modules.filter((m) => m.installed !== false && !m.revoked).length})` },
-                { id: 'updates', label: `Actualizaciones (${state.modules.filter((m) => m.updateAvailable).length})` },
-                { id: 'revoked', label: `Revocados (${state.modules.filter((m) => m.revoked).length})` },
-              ] as const).map((cf) => (
-                <button
-                  key={cf.id}
-                  type="button"
-                  onClick={() => setCatalogFilter(cf.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[34px] ac-focus ${
-                    catalogFilter === cf.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
-                  }`}
-                >
-                  {cf.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-[var(--ac-ink-muted)]">
-              {isBeginner ? (
-                <>Algunos ajustes de sonido y memoria están marcados como <span className="font-semibold text-[var(--ac-warn)]">En prueba / Solo lectura</span>.</>
-              ) : (
-                <>Audio / LMKd marcados como <span className="font-semibold text-[var(--ac-warn)]">Experimental / Solo lectura</span> hasta validar efecto real por OEM.</>
-              )}
-            </p>
-          </div>
-
-          {filteredModules.length === 0 ? (
-            <div className="ac-surface p-8 text-center text-sm text-[var(--ac-ink-muted)]">
-              No hay módulos en esta pestaña ({catalogFilter}).
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {filteredModules.map((m) => (
-                <div key={m.id} className="ac-surface p-5 flex flex-col justify-between gap-4">
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-display text-base font-semibold leading-snug">{m.title}</h2>
-                          {m.experimental && (
-                            <span className="text-[11px] font-mono-tabular font-semibold text-[var(--ac-warn)]">
-                              Experimental / Solo lectura
-                            </span>
-                          )}
-                        </div>
-                        <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] mt-0.5 break-all">
-                          {m.id} · v{m.version} · {m.category} · Riesgo {m.risk}
-                        </p>
-                      </div>
-                      <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer min-h-[32px]">
-                        <input
-                          type="checkbox"
-                          checked={m.enabled}
-                          onChange={(e) => handleToggleModule(m.id, e.target.checked)}
-                          className="h-4 w-4 accent-[var(--ac-accent)]"
-                          aria-label={`Activar ${m.title}`}
-                        />
-                      </label>
-                    </div>
-
-                    <p className="text-xs text-[var(--ac-ink-muted)] mt-2.5 leading-relaxed">{m.description}</p>
-
-                    {m.note && (
-                      <p className="text-xs mt-2 font-medium text-[var(--ac-warn)]">{m.note}</p>
-                    )}
-                  </div>
-
-                  <div className="pt-3 border-t border-[var(--ac-border)] text-[11px] text-[var(--ac-ink-muted)] flex flex-wrap gap-x-3 gap-y-1">
-                    <span>
-                      {isBeginner
-                        ? m.requiresUid2000 ? 'Necesita permiso especial' : 'No necesita permiso extra'
-                        : m.requiresUid2000 ? 'Requiere UID 2000' : 'Sin UID 2000'}
-                    </span>
-                    <span>·</span>
-                    <span>{m.readOnlyFallback ? (isBeginner ? 'Seguro en solo lectura' : 'Fallback solo lectura') : 'Sin respaldo automático'}</span>
-                    <span>·</span>
-                    <span>Temperatura: {m.thermalLevel}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {tab === 'declarativos' && <SignedCatalogPanel onNavigate={onNavigate} />}
 
       {tab === 'whitelist' && (
         <div className="space-y-5">

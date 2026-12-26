@@ -69,6 +69,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('size_desc');
+  const [showFullPaths, setShowFullPaths] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [trashBatches, setTrashBatches] = useState<CleanerTrashBatch[]>([]);
@@ -126,6 +127,11 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     return map[cat] ?? 'Otros archivos';
   };
 
+  const getExtensionBadge = (name: string) => {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase().slice(0, 6) : 'ARCHIVO';
+  };
+
   const processPickedFiles = async (rawList: { file: File; path: string; originLabel: string }[], sourceLabel: string) => {
     cancelScanRef.current = false;
     setScanError(null);
@@ -134,8 +140,17 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     const scanned: ScannedFileItem[] = [];
     let foundBytes = 0;
     const BATCH_SIZE = 4;
+    const startedAt = Date.now();
+    const TIMEOUT_MS = 20_000;
     try {
       for (let start = 0; start < rawList.length; start += BATCH_SIZE) {
+        if (Date.now() - startedAt > TIMEOUT_MS) {
+          setScanProgress(null);
+          setPermissionState(scanned.length > 0 ? 'partial' : 'idle');
+          if (scanned.length > 0) setFiles([...scanned]);
+          setScanError(`El análisis alcanzó el tiempo límite (20 s) tras revisar ${scanned.length} archivo(s). Puedes reintentar con una carpeta más concreta.`);
+          return;
+        }
         if (cancelScanRef.current) {
           setScanProgress(null);
           setPermissionState(scanned.length > 0 ? 'partial' : 'idle');
@@ -530,11 +545,24 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
       )}
 
       {scanError && (
-        <div className="p-3 rounded-[14px] border border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-xs text-[var(--ac-danger)] flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{scanError}</span>
+        <div className="p-3 rounded-[14px] border border-[var(--ac-danger)]/50 bg-[var(--ac-danger-soft)] text-xs text-[var(--ac-danger)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{scanError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDirectoryPicker}
+            className="px-3 py-1.5 rounded-[10px] bg-[var(--ac-danger)] text-white font-semibold text-[11px] shrink-0 ac-focus"
+          >
+            Reintentar escaneo
+          </button>
         </div>
       )}
+
+      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+        Honestidad técnica: este módulo separa cachés accesibles, temporales, descargas, repetidos, APK y registros. No limpia caché privada de otras apps si Android la restringe ni promete liberar RAM desde aquí.
+      </p>
 
       <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
         {([
@@ -631,6 +659,15 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
               <option value="date_desc">Más recientes</option>
               <option value="name_asc">Nombre (A–Z)</option>
             </select>
+            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ac-ink-muted)] cursor-pointer select-none px-1">
+              <input
+                type="checkbox"
+                checked={showFullPaths}
+                onChange={(e) => setShowFullPaths(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--ac-accent)]"
+              />
+              <span>Ruta completa</span>
+            </label>
           </div>
 
           <div className="space-y-3 max-h-96 overflow-y-auto pr-0.5">
@@ -676,7 +713,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                       const safety = f.safetyClass ?? classifyFileSafety(f.name, f.path);
                       const safetyMeta = SAFETY_LABELS[safety];
                       const isProtected = safety === 'PERSONAL_PROTECTED';
-                      const shownPath = redactCleanerPath(f.path, isBeginner);
+                      const shownPath = showFullPaths ? f.path : redactCleanerPath(f.path, isBeginner);
                       return (
                         <li key={f.id} className="px-3 py-2.5 flex items-start justify-between gap-3 text-xs">
                           <label className={`inline-flex items-start gap-2.5 min-w-0 ${isProtected ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'}`}>
@@ -691,8 +728,18 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                               />
                             )}
                             <div className="min-w-0 space-y-0.5">
-                              <p className="truncate font-medium text-[var(--ac-ink)]">{f.name}</p>
-                              <p className="text-[10px] text-[var(--ac-ink-muted)] truncate">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate font-medium text-[var(--ac-ink)]">{f.name}</p>
+                                <span className="px-1.5 py-0.5 text-[9px] font-mono-tabular rounded bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
+                                  {getExtensionBadge(f.name)}
+                                </span>
+                                {f.originLabel && (
+                                  <span className="px-1.5 py-0.5 text-[9px] rounded bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
+                                    {f.originLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <p className={`text-[10px] text-[var(--ac-ink-muted)] ${showFullPaths ? 'break-all' : 'truncate'}`}>
                                 {shownPath} · {getAgeLabel(f.lastModifiedMs)}
                               </p>
                               <p className={`text-[10px] leading-snug ${isProtected ? 'text-[var(--ac-danger)]' : 'text-[var(--ac-ink-muted)]'}`}>
@@ -875,6 +922,8 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         title="Confirmar limpieza segura"
         description={`Se apartarán ${selectedIds.length} archivo(s) (${formatBytesHuman(selectedBytes)}) en la papelera reversible.`}
         warning="Las fotos, documentos y apps críticas quedan protegidos. Podrás restaurarlos desde la papelera en cualquier momento."
+        requireSecondCheck
+        secondCheckLabel="Confirmo mover los elementos seleccionados a la papelera reversible."
         confirmLabel="Apartar en papelera"
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleConfirmCleanup}

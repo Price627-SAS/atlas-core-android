@@ -1,6 +1,6 @@
 # Atlas Core
 
-> **Herramientas de mantenimiento y optimización Android sin root, con perfiles situacionales, Shizuku, modos de juego y cambios reversibles.**
+> **Herramientas de mantenimiento, diagnóstico y ajuste Android sin root, con perfiles situacionales, Shizuku, Dhizuku, modos de juego y cambios reversibles.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
 [![Versión](https://img.shields.io/badge/version-4.2.8-blue.svg)](CHANGELOG.md)
@@ -25,26 +25,28 @@
 
 ## 2. Funciones principales
 
-- **Catálogo de módulos:**  
-  Reúne 48 complementos firmados y 10 módulos integrados. Cada ficha distingue lo disponible, lo experimental y lo limitado a Android; las acciones se someten a permisos y comprobaciones reales.
-- **Motor de temas Material 3 Expressive (v4.0):**  
-  4 paletas curadas de alto contraste (*Apex Cyber*, *Emerald Pulse*, *Solar Flare*, *Monochrome Pro*), soporte para negro puro OLED (`#000000`) y modo claro con contraste estricto certificado **WCAG AA (≥ 4.5:1)** en todas las superficies, más 9 presets clásicos y soporte de importación/exportación de temas por código QR.
-- **HUD flotante y Mira Táctica:**  
-  Overlay flotante sobre pantalla que respeta márgenes de seguridad (`safe-area-inset-top` y `status_bar_height`) para no obstruir la barra de estado ni los encabezados, protección anti-quemado OLED (*Pixel Shift* dinámico de ±2 px cada 45 segundos) y mira táctica con bandera `FLAG_NOT_TOUCHABLE`.
+- **Catálogo unificado de módulos:**  
+  Reúne todos los módulos integrados y complementos verificados en una sola lista buscable y filtrable por categoría, riesgo y estado (activo, disponible o no compatible). Cada ficha indica qué hace, compatibilidad, requisito, nivel de riesgo y forma de revertir.
+- **Limpiador y espacio libre honesto:**  
+  Escaneo real con estado terminal garantizado, progreso, cancelación, reintento, clasificación por seguridad (*Seguro / Revisar / Protegido*), papelera reversible y doble confirmación antes de mover o vaciar archivos. Distingue cachés propias, temporales, descargas, duplicados, APK y memoria sin inventar datos.
 - **Ajuste automático de perfiles:**  
-  Usa reglas locales y señales disponibles para adaptar ajustes dentro de límites definidos. No es un modelo de inteligencia artificial; requiere autorización y permite volver al perfil anterior.
+  Usa un motor de reglas deterministas locales (temperatura, batería y memoria) para sugerir o aplicar ajustes dentro de límites seguros. No es un modelo de lenguaje ni requiere conexión externa; el perfil que elijas permanece guardado hasta que decidas cambiarlo.
+- **Opciones de desarrollador, Pantalla y Renderizado GPU:**  
+  Sección dedicada con ajustes accionables por categoría (*Animaciones, Depuración, Red, Renderizado, Entrada, Audio, Energía, Pantalla y Diagnóstico*), soporte para **Ancho mínimo (`sw dp`)**, resolución/DPI independientes, acceso directo a **Servicios en ejecución**, selector de renderizador HWUI (`OpenGL ES / Vulkan / ANGLE`) e información honesta sobre drivers de GPU.
+- **Temas Material 3 Expressive y Accesibilidad:**  
+  Paletas de alto contraste (*Apex Cyber*, *Emerald Pulse*, *Solar Flare*, *Monochrome Pro*), modo claro/oscuro/automático, **Material You** (Android 12+), negro OLED `#000000`, modo **Alto Contraste** y ajuste de densidad visual aplicados de forma coherente en toda la app.
+- **HUD flotante y Mira Táctica:**  
+  Overlay flotante sobre pantalla que respeta márgenes de seguridad (`safe-area-inset-top` y `status_bar_height`), protección anti-quemado OLED (*Pixel Shift* cada 45 s) y mira táctica no intrusiva (`FLAG_NOT_TOUCHABLE`).
 - **Diario cifrado de auditoría (AES-256-GCM):**  
-  Registro atómico respaldado con `Mutex` de cada comando aplicado, con hash encadenado SHA-256. Permite limpiar registros de auditoría sin perder las instantáneas (*snapshots*) de configuración previa ni las claves criptográficas locales.
-- **Prueba y Diagnóstico seguro con tabla de paridad:**  
-  Comprobación de estado sin modificar perfiles ni DNS, con tabla de paridad Web/APK colapsable (cerrada por defecto para preservar la interfaz) y exportable en formato JSON, Markdown o CSV sin datos personales.
+  Registro atómico con hash encadenado SHA-256 e instantáneas (*snapshots*) previas para revertir cambios cuando es seguro hacerlo.
 - **Comprobador real de actualizaciones:**  
   Consulta directa mediante HTTPS a GitHub Releases sin descargas en segundo plano ni instalaciones silenciosas.
 
 ---
 
-## 3. Requisitos de ejecución y privilegios
+## 3. Requisitos de ejecución y puentes oficiales
 
-Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada de forma limpia y transparente cuando no dispone de privilegios elevados:
+Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada de forma transparente cuando no dispone de privilegios elevados:
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -53,22 +55,25 @@ Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada d
 │  Sin privilegios         │ Modo lectura, auditoría y   │
 │  (Instalación estándar)  │ simulador interactivo       │
 ├──────────────────────────┼─────────────────────────────┤
-│  Con AxManager /         │ Ajustes directos de sistema │
-│  WRITE_SECURE_SETTINGS   │ (escalas, animaciones)      │
+│  WRITE_SECURE_SETTINGS   │ Ajustes directos de sistema │
+│  (Vía ADB o Shizuku)     │ (escalas, animaciones)      │
 ├──────────────────────────┼─────────────────────────────┤
-│  Con Shizuku             │ Ejecución completa segura   │
-│  (UID 2000 / Shell ADB)  │ bajo catálogo verificado    │
+│  Shizuku (UID 2000) /    │ Ejecución completa segura   │
+│  Dhizuku (gestión apps)  │ bajo catálogo auditado      │
 └──────────────────────────┴─────────────────────────────┘
 ```
 
-### ¿Qué habilita cada método?
+### Puentes oficiales compatibles
 
-1. **Shizuku (UID 2000):**  
-   Otorga acceso al servicio Shell de Android sin cables permanentes. Habilita comandos avanzados como compilación AOT (`cmd package compile`), gestión de cachés (`pm trim-caches`), ajustes de rendimiento (`cmd power set-fixed-performance-mode-enabled`), frecuencia de refresco forzada y telemetría de cuadros con SurfaceFlinger (`--timestats`).
-2. **AxManager / Permiso `WRITE_SECURE_SETTINGS`:**  
-   Permite modificar configuraciones seguras (`settings put global/secure/system`) para ajustar escalas de animación, modo de refresco LTPO y parámetros de pantalla sin requerir reinicio.
+1. **Shizuku (UID 2000 — oficial):**  
+   Otorga acceso controlado al servicio Shell de Android (`pm`, `settings`, `wm`, `cmd game`, `cmd power`, `dumpsys`) sin mantener cables USB conectados.  
+   - Google Play oficial: `https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api`  
+   - GitHub oficial: `https://github.com/RikkaApps/Shizuku/releases`
+2. **Dhizuku (gestión de aplicaciones — oficial):**  
+   Puente opcional utilizado únicamente cuando se requiere suspender/reactivar aplicaciones mediante API Device Owner delegada.  
+   - GitHub oficial: `https://github.com/iamr0s/Dhizuku/releases`
 3. **Degradación honesta:**  
-   Si Shizuku o los permisos de ajustes no están disponibles, Atlas Core **no finge** haber realizado cambios ni muestra métricas falsas. Muestra el estado como *No disponible*, ofrece el comando de ADB exacto para ser ejecutado por el usuario vía terminal (`adb shell pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS`), o permite explorar las configuraciones en modo espejo interactivo.
+   Si Shizuku, Dhizuku o `WRITE_SECURE_SETTINGS` no están disponibles, Atlas Core **no simula** que un ajuste fue aplicado: muestra el estado real como *No disponible* o *Solo lectura*, indica el permiso o paso exacto requerido y ofrece abrir la pantalla oficial correspondiente.
 
 ---
 
@@ -104,46 +109,36 @@ apksigner verify --verbose --print-certs atlas-core-v4.2.8.apk
 
 ## 5. Uso básico
 
-1. **Diagnóstico inicial:** Al abrir la aplicación, revisa el panel de *Salud del equipo* para comprobar qué sensores y privilegios están activos en tu dispositivo.
-2. **Conexión con Shizuku:** Si utilizas Shizuku, abre la app de Shizuku y autoriza a **Atlas Core** cuando solicite el permiso de servicio.
-3. **Selección de perfil situacional:** En la pestaña principal puedes activar perfiles preconfigurados (*Equilibrado*, *Juegos Competitivos*, *Ahorro Térmico*, *Ultra FPS*, etc.).
-4. **Instalación de módulos:** Visita la sección de módulos en el *Centro Core* para inspeccionar los comandos exactos y aplicar perfiles verificados con verificación de hash SHA-256.
+1. **Diagnóstico inicial:** Al abrir la aplicación, revisa *Salud del equipo* y *Permisos* para comprobar qué sensores, accesos y puentes están activos (Atlas Core nunca pide todos los permisos al iniciar).
+2. **Conexión con Shizuku / Dhizuku:** Si los utilizas, abre la app correspondiente siguiendo la guía de activación dentro de **Sistema** y autoriza a **Atlas Core**.
+3. **Selección de perfil:** En **Inicio** puedes elegir perfiles preconfigurados (*Diario*, *Equilibrado*, *Jugar*, *Ahorro*, *Trabajo*, *Estudio*, *Ajuste automático*, etc.). Tu elección se guarda de forma persistente y no cambia sola.
+4. **Catálogo único de módulos:** Visita **Catálogo** para filtrar todos los módulos disponibles por categoría o estado, revisar su riesgo y aplicarlos con verificación previa.
 5. **Reversión instantánea:** Usa **«Salir y restaurar»** para devolver los ajustes del sistema a su estado previo capturado.
 
 ---
 
 ## 6. Riesgos y reversibilidad (Arquitectura P-S-E-V-J)
 
-Toda acción que modifica el comportamiento del dispositivo opera bajo el ciclo de seguridad **P-S-E-V-J**:
+Toda acción que modifica parámetros del dispositivo opera bajo el ciclo **P-S-E-V-J**:
 
 ```
 [ P: Precondiciones ] ──> [ S: Snapshot ] ──> [ E: Ejecución ] ──> [ V: Verificación ] ──> [ J: Journal ]
  (Batería ≥30%, Temp)     (Estado previo)     (Allowlist estricta)    (Comprobación real)    (AES-256-GCM)
 ```
 
-1. **P (Precondiciones):** Se evalúan guardas térmicas (≤38 °C o ≤41 °C según el perfil) y nivel de batería (≥30%) antes de autorizar cualquier cambio sensible.
-2. **S (Snapshot):** Se guarda una instantánea cifrada de los valores previos del sistema antes de realizar cualquier cambio.
-3. **E (Ejecución):** El comando se valida estrictamente contra una lista blanca (*allowlist*) de patrones permitidos; cualquier comando fuera de la lista es bloqueado de inmediato.
-4. **V (Verificación):** El componente `EffectVerifier` comprueba que el valor del sistema realmente cambió y no asume éxito basándose únicamente en el código de salida del proceso.
-5. **J (Journal):** Se registra la operación con marca de tiempo en el diario cifrado local.
-
-### Clasificación de riesgos
-- **Bajo:** Modificación de escalas de animación, cambio de temas, consultas de diagnóstico y lecturas de sensores.
-- **Medio:** Ajustes de frecuencia de pantalla (Hz), optimizaciones de compilador ART (`bg-dexopt`), limpieza segura de cachés temporales.
-- **Alto / Riesgo:** Configuración de DNS sobre TLS privado o variables de sistema OEM no estándar. Requiere confirmación manual adicional por parte del usuario.
-
-### Descargo de responsabilidad y buenas prácticas
-- Atlas Core no requiere root ni altera la partición del sistema operativo (`/system`).
-- El usuario es el único responsable de los privilegios otorgados mediante Shizuku o ADB.
-- No intentes desbloquear la lista negra ni forzar comandos ajenos a los módulos auditados.
+1. **P (Precondiciones):** Evalúa guardas térmicas y nivel de batería antes de autorizar cambios sensibles.
+2. **S (Snapshot):** Guarda una instantánea cifrada de los valores previos del sistema antes de modificar nada.
+3. **E (Ejecución):** Valida cada parámetro contra una lista blanca (*allowlist*) cerrada; cualquier entrada fuera de formato es rechazada.
+4. **V (Verificación):** Comprueba el valor real en el sistema después de ejecutar; nunca reporta *OK* si la lectura posterior no confirma el cambio.
+5. **J (Journal):** Registra la operación con marca de tiempo en el diario cifrado local.
 
 ---
 
 ## 7. Privacidad y tratamiento de datos
 
-- **Cero telemetría:** La aplicación no incluye bibliotecas de analítica, publicidad, rastreadores ni identificadores remotos.
-- **Procesamiento estrictamente local:** Todos los análisis, perfiles y registros se almacenan y ejecutan en la memoria interna cifrada del dispositivo.
-- **Redacción de datos sensibles:** Las exportaciones de diagnóstico y copias de seguridad reemplazan hosts de DNS privados e identificadores personales con marcas redactadas para evitar fugas al compartir registros.
+- **Cero telemetría:** La aplicación no incluye analítica, publicidad, rastreadores ni envío automático de datos.
+- **Procesamiento estrictamente local:** Perfiles, reglas, historial de limpieza y registros se almacenan únicamente en el dispositivo.
+- **Redacción de datos sensibles:** Las exportaciones de diagnóstico enmascaran hosts DNS privados, rutas personales e identificadores.
 - Consulta el documento completo en [`PRIVACY.md`](PRIVACY.md).
 
 ---
@@ -152,9 +147,8 @@ Toda acción que modifica el comportamiento del dispositivo opera bajo el ciclo 
 
 El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android Gradle Plugin 8.7.3.
 
-### Compilación local
 ```bash
-# Ejecutar pruebas unitarias de la máquina virtual Java
+# Ejecutar pruebas unitarias JVM
 ./gradlew :app:testDebugUnitTest
 
 # Compilar versión de depuración
@@ -164,14 +158,7 @@ El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android
 ./gradlew :app:assembleRelease
 ```
 
-### Firma de producción estricta en CI
-El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *fail-closed*:
-- Exige la presencia de los 4 secretos en GitHub Settings: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` (mapeados internamente a las variables `ATLAS_RELEASE_*` de Gradle).
-- Comprueba su existencia sin imprimir sus valores.
-- Rechaza cualquier binario `app-release-unsigned.apk` y **nunca** utiliza `debug.keystore` como reemplazo en release.
-- Valida la firma del APK resultante con `apksigner` y los metadatos de empaquetado (`com.atlascore.android`, `versionCode = 4208`, `versionName = 4.2.8`) con `aapt2`/`aapt dump badging`.
-- Genera el paquete final `dist/atlas-core-v4.2.8.apk` y su suma `dist/atlas-core-v4.2.8.apk.sha256`, y publica la release automáticamente en GitHub ante pushes con tag `v*`.
-- Para más detalles, consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
+El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *fail-closed* con los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD`, validando firma con `apksigner` y metadatos `versionCode = 4208` / `versionName = 4.2.8`. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
 
@@ -180,10 +167,12 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) opera en modo *f
 Consulta el historial completo de versiones en [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Novedades de la versión 4.2.8 (versionCode 4208)
-- La selección del perfil automático permanece guardada aunque la escala real del teléfono no coincida, y se restaura al volver a abrir la app.
-- El limpiador termina con un resultado visible, permite cancelar la revisión y ofrece volver a intentarla si falla o excede el tiempo límite.
-- Se retiraron las pantallas de chat, voz y configuración de proveedores. El ajuste automático usa reglas locales, no un modelo de IA.
-- Inicio, catálogo y ajustes tienen destinos separados; el catálogo muestra el total de complementos y su estado.
+- **Persistencia real del perfil elegido:** Eliminadas las sincronizaciones automáticas que sobrescribían el perfil del usuario al iniciar o desconectar el cargador.
+- **Limpiador endurecido y transparente:** Estado terminal garantizado (`Completado / Cancelado / Error`), cancelación real, reintento, desglose completo por archivo y doble confirmación antes de mover o vaciar.
+- **Permisos mínimos y batería directa:** Retirado `RECORD_AUDIO` y consultas innecesarias; botón de batería *Sin restricciones* enlazado a la pantalla oficial del paquete con actualización automática al volver.
+- **Catálogo unificado:** Todas las herramientas integradas y packs verificados reunidos en una sola pantalla buscable y filtrable.
+- **Sección Desarrollador, Ancho mínimo (`sw dp`) y Renderizado GPU honesto:** Controles reales por categoría con *Normal / Óptimo / Revertir*, detección de SoC/GPU sin descargas ni instalaciones falsas y botón a *Servicios en ejecución*.
+- **Puentes limpios:** Conservados únicamente **Shizuku** y **Dhizuku** con enlaces oficiales verificados (Play Store / GitHub).
 
 ---
 

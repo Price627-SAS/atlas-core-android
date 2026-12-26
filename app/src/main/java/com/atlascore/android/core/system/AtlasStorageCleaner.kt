@@ -55,6 +55,11 @@ data class CleanerFileItem(
     val mediaUriString: String? = null
 ) {
     val redactedPath: String get() = DiagnosticSanitizer.redactFilePath(path, isBeginner = true)
+    val extensionLabel: String
+        get() {
+            val ext = name.substringAfterLast('.', "").trim().uppercase()
+            return if (ext.isNotEmpty() && ext.length <= 6 && !name.startsWith(".")) ext else category.uppercase()
+        }
 }
 
 data class DuplicateFileGroup(
@@ -153,7 +158,7 @@ object AtlasStorageCleaner {
 
     const val LARGE_FILE_THRESHOLD_BYTES = 10L * 1024L * 1024L
     const val OLD_DOWNLOAD_DAYS = 14L
-    const val SCAN_TIMEOUT_MS = 120_000L
+    const val SCAN_TIMEOUT_MS = 45_000L
     private const val HASH_OPERATION_TIMEOUT_MS = 2_000L
     private const val TRASH_DIR_NAME = "atlas_trash_vault"
     private const val SCAN_INDEX_FILE = "atlas_scan_index.json"

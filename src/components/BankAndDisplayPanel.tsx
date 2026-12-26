@@ -4,8 +4,11 @@ import { useAtlas } from '../core/AtlasContext';
 import {
   applyDpiOnly,
   applyResolutionOnly,
+  applySmallestWidthOnly,
   BANK_MODE_DURATIONS_MIN,
   BankModeSession,
+  computeDpiForSmallestWidth,
+  computeSmallestWidthDp,
   DEVICE_RESOLUTION_PRESETS,
   DISPLAY_CONFIRM_TIMEOUT_SEC,
   DisplayState,
@@ -13,13 +16,15 @@ import {
   exitBankMode,
   parseAndValidateDpi,
   parseAndValidateResolution,
+  parseAndValidateSmallestWidth,
+  SMALLEST_WIDTH_PRESETS,
 } from '../core/bankAndDisplay';
 
 const BANK_SESSION_KEY = 'atlas_core_bank_session_v1';
 const DISPLAY_STATE_KEY = 'atlas_core_display_independent_v1';
 
 interface PendingDisplayChange {
-  kind: 'resolution' | 'dpi';
+  kind: 'resolution' | 'dpi' | 'smallestWidth';
   prevValue: string | number | null;
   nextValue: string | number | null;
   remainingSec: number;
@@ -56,19 +61,29 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
     return {
       resolutionOverride: state.settings.wmSizeOverride ?? null,
       dpiOverride: state.settings.dpiOverride ?? null,
+      smallestWidthDp: state.settings.smallestWidthOverrideDp ?? null,
       resolutionProbe: 'NOT_APPLICABLE',
       dpiProbe: 'NOT_APPLICABLE',
+      smallestWidthProbe: 'NOT_APPLICABLE',
     };
   });
 
   const [prevResolution, setPrevResolution] = useState<string | null>(null);
   const [prevDpi, setPrevDpi] = useState<number | null>(null);
+  const [prevSw, setPrevSw] = useState<number | null>(null);
 
   const [resInput, setResInput] = useState<string>(displayState.resolutionOverride ?? '');
   const [dpiInput, setDpiInput] = useState<string>(displayState.dpiOverride !== null ? String(displayState.dpiOverride) : '');
+  const [swInput, setSwInput] = useState<string>(
+    displayState.smallestWidthDp != null ? String(displayState.smallestWidthDp) : '',
+  );
   const [resError, setResError] = useState<string | null>(null);
   const [dpiError, setDpiError] = useState<string | null>(null);
+  const [swError, setSwError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingDisplayChange | null>(null);
+
+  const detectedViewportSw = Math.min(window.innerWidth || 360, window.innerHeight || 800);
+  const estimatedRealSwDp = computeSmallestWidthDp(1080, 2400, displayState.dpiOverride ?? 420);
 
   useEffect(() => {
     try {
@@ -125,7 +140,7 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bankSession]);
 
-  // Auto-revert countdown if user doesn't confirm resolution or DPI change
+  // Auto-revert countdown if user doesn't confirm resolution, DPI or smallest width change
   useEffect(() => {
     if (!pending) return;
     if (pending.remainingSec <= 0) {
@@ -134,11 +149,25 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
         setDisplayState((d) => ({ ...d, resolutionOverride: prevRes, resolutionProbe: 'NOT_APPLICABLE' }));
         setState((s) => ({ ...s, settings: { ...s.settings, wmSizeOverride: prevRes } }));
         setResInput(prevRes ?? '');
-      } else {
+      } else if (pending.kind === 'dpi') {
         const prevDpiVal = pending.prevValue as number | null;
         setDisplayState((d) => ({ ...d, dpiOverride: prevDpiVal, dpiProbe: 'NOT_APPLICABLE' }));
         setState((s) => ({ ...s, settings: { ...s.settings, dpiOverride: prevDpiVal } }));
         setDpiInput(prevDpiVal !== null ? String(prevDpiVal) : '');
+      } else {
+        const prevSwVal = pending.prevValue as number | null;
+        const recomputedDpi = prevSwVal !== null ? computeDpiForSmallestWidth(1080, 2400, prevSwVal) : null;
+        setDisplayState((d) => ({
+          ...d,
+          smallestWidthDp: prevSwVal,
+          dpiOverride: recomputedDpi,
+          smallestWidthProbe: 'NOT_APPLICABLE',
+        }));
+        setState((s) => ({
+          ...s,
+          settings: { ...s.settings, smallestWidthOverrideDp: prevSwVal, dpiOverride: recomputedDpi },
+        }));
+        setSwInput(prevSwVal !== null ? String(prevSwVal) : '');
       }
       setPending(null);
       pushToast('No confirmaste el cambio a tiempo. Se revirtió automáticamente.', 'warn');
@@ -213,6 +242,39 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
     applyDpiTarget(check.normalized);
   };
 
+  const applySmallestWidthTarget = (normalizedSw: number | null) => {
+    setSwError(null);
+    const currentSw = displayState.smallestWidthDp ?? null;
+    setPrevSw(currentSw);
+    const targetDpi = normalizedSw !== null ? computeDpiForSmallestWidth(1080, 2400, normalizedSw) : null;
+    setDisplayState((d) => applySmallestWidthOnly(d, normalizedSw, targetDpi));
+    setState((s) => ({
+      ...s,
+      settings: {
+        ...s.settings,
+        smallestWidthOverrideDp: normalizedSw,
+        dpiOverride: targetDpi,
+      },
+    }));
+    setSwInput(normalizedSw !== null ? String(normalizedSw) : '');
+    setDpiInput(targetDpi !== null ? String(targetDpi) : '');
+    setPending({
+      kind: 'smallestWidth',
+      prevValue: currentSw,
+      nextValue: normalizedSw,
+      remainingSec: DISPLAY_CONFIRM_TIMEOUT_SEC,
+    });
+  };
+
+  const handlePreviewAndApplySw = () => {
+    const check = parseAndValidateSmallestWidth(swInput);
+    if (!check.valid) {
+      setSwError(check.reason);
+      return;
+    }
+    applySmallestWidthTarget(check.normalized);
+  };
+
   const handleRestoreResolutionFactory = async () => {
     const before = displayState.resolutionOverride;
     setPrevResolution(before);
@@ -253,6 +315,30 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
     });
   };
 
+  const handleRestoreSwFactory = async () => {
+    const beforeSw = displayState.smallestWidthDp ?? null;
+    setPrevSw(beforeSw);
+    setDisplayState((d) => applySmallestWidthOnly(d, null, null));
+    setSwInput('');
+    setDpiInput('');
+    setPending(null);
+    await executePsevj({
+      action: 'Restaurar ancho mínimo (sw dp) de fábrica',
+      moduleId: 'atlas.display_sw',
+      command: 'wm density reset',
+      risk: 'Normal',
+      requiresUid2000: false,
+      keyPath: 'settings.smallestWidthOverrideDp',
+      beforeValue: beforeSw,
+      afterValue: null,
+      probeStatus: 'APPLIED_NO_PROBE',
+      apply: (s) => ({
+        ...s,
+        settings: { ...s.settings, smallestWidthOverrideDp: null, dpiOverride: null },
+      }),
+    });
+  };
+
   const handleConfirmPending = async () => {
     if (!pending) return;
     const item = pending;
@@ -271,7 +357,7 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
         probeStatus: 'APPLIED_NO_PROBE',
         apply: (s) => ({ ...s, settings: { ...s.settings, wmSizeOverride: nextVal } }),
       });
-    } else {
+    } else if (item.kind === 'dpi') {
       const nextDpi = item.nextValue as number | null;
       await executePsevj({
         action: nextDpi !== null ? `Vista previa tamaño de pantalla ${nextDpi} DPI (solo en Android)` : 'Tamaño de pantalla nativo (solo en Android)',
@@ -284,6 +370,24 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
         afterValue: nextDpi,
         probeStatus: 'APPLIED_NO_PROBE',
         apply: (s) => ({ ...s, settings: { ...s.settings, dpiOverride: nextDpi } }),
+      });
+    } else {
+      const nextSw = item.nextValue as number | null;
+      const mappedDpi = nextSw !== null ? computeDpiForSmallestWidth(1080, 2400, nextSw) : null;
+      await executePsevj({
+        action: nextSw !== null ? `Vista previa ancho mínimo ${nextSw} dp (DPI ${mappedDpi})` : 'Ancho mínimo nativo (sw dp)',
+        moduleId: 'atlas.display_sw',
+        command: mappedDpi !== null ? `wm density ${mappedDpi}` : 'wm density reset',
+        risk: 'Normal',
+        requiresUid2000: false,
+        keyPath: 'settings.smallestWidthOverrideDp',
+        beforeValue: item.prevValue,
+        afterValue: nextSw,
+        probeStatus: 'APPLIED_NO_PROBE',
+        apply: (s) => ({
+          ...s,
+          settings: { ...s.settings, smallestWidthOverrideDp: nextSw, dpiOverride: mappedDpi },
+        }),
       });
     }
   };
@@ -381,8 +485,15 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
           role="alert"
         >
           <p className="text-xs text-[var(--ac-ink)] leading-snug">
-            ¿Mantener cambio de <strong>{pending.kind === 'resolution' ? 'resolución' : 'tamaño de pantalla (DPI)'}</strong> a{' '}
-            <strong>{pending.nextValue ?? 'nativo'}</strong>? Si no confirmas, se revierte en{' '}
+            ¿Mantener cambio de{' '}
+            <strong>
+              {pending.kind === 'resolution'
+                ? 'resolución'
+                : pending.kind === 'dpi'
+                  ? 'tamaño de pantalla (DPI)'
+                  : 'ancho mínimo (sw dp)'}
+            </strong>{' '}
+            a <strong>{pending.nextValue ?? 'nativo'}</strong>? Si no confirmas, se revierte en{' '}
             <span className="font-mono-tabular font-bold">{pending.remainingSec} s</span>. (Vista previa web: cambio real solo en Android).
           </p>
           <div className="flex items-center gap-2">
@@ -568,6 +679,107 @@ export function BankAndDisplayPanel({ mode = 'all' }: BankAndDisplayPanelProps =
                   </button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Ancho mínimo (smallest width / sw dp) */}
+      {showDisplay && (
+        <div className="ac-card-expressive p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Monitor className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+              <h3 className="font-display text-base font-semibold">Ancho mínimo (Smallest Width · sw dp)</h3>
+            </div>
+            <span className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">
+              {displayState.smallestWidthDp != null
+                ? `${displayState.smallestWidthDp} dp`
+                : `Viewport actual: ${detectedViewportSw} dp · Est. móvil: ${estimatedRealSwDp} dp`}
+            </span>
+          </div>
+
+          <div className="px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-[11px] space-y-0.5">
+            <p className="font-semibold text-[var(--ac-ok)]">
+              Aplicado ahora: Solo en Android (en navegador se muestra ancho CSS de ventana: {detectedViewportSw} dp)
+            </p>
+            <p className="text-[var(--ac-ink-muted)]">
+              Objetivo seleccionado:{' '}
+              <strong className="text-[var(--ac-ink)]">
+                {displayState.smallestWidthDp != null
+                  ? `${displayState.smallestWidthDp} dp (equivale aprox. a ${computeDpiForSmallestWidth(1080, 2400, displayState.smallestWidthDp)} DPI en 1080p)`
+                  : 'Por defecto del teléfono'}
+              </strong>
+            </p>
+          </div>
+
+          <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
+            Controla cuántos dp horizontales ven las aplicaciones (como en Opciones de desarrollador → Ancho más pequeño). Reinicia las apps abiertas tras cambiar <span className="font-mono-tabular">sw dp</span> para que recalculen su diseño sin cortes.
+          </p>
+
+          <div className="flex flex-wrap gap-1.5">
+            {SMALLEST_WIDTH_PRESETS.map((presetSw) => {
+              const selected = displayState.smallestWidthDp === presetSw;
+              return (
+                <button
+                  key={presetSw}
+                  type="button"
+                  onClick={() => applySmallestWidthTarget(presetSw)}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-[12px] border min-h-[36px] ac-focus ${
+                    selected
+                      ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                      : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink)]'
+                  }`}
+                >
+                  {presetSw} dp
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={swInput}
+              onChange={(e) => setSwInput(e.target.value)}
+              placeholder="320–720 dp o reset"
+              aria-label="Ancho mínimo sw dp"
+              className="flex-1 px-3 py-2 text-xs rounded-[12px] border border-[var(--ac-border)] bg-[var(--ac-bg)] text-[var(--ac-ink)] ac-focus"
+            />
+            <button
+              type="button"
+              onClick={handlePreviewAndApplySw}
+              className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[38px] ac-focus"
+            >
+              Aplicar sw dp
+            </button>
+          </div>
+          {swError && <p className="text-[11px] text-[var(--ac-danger)]">{swError}</p>}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--ac-border)]">
+            <span className="text-[11px] text-[var(--ac-warn)]">
+              Aviso: reinicia apps en memoria tras aplicar si notas iconos o barras reescaladas.
+            </span>
+            <div className="flex items-center gap-2">
+              {prevSw !== (displayState.smallestWidthDp ?? null) && (
+                <button
+                  type="button"
+                  onClick={() => applySmallestWidthTarget(prevSw)}
+                  className="ac-btn-secondary px-2.5 py-1 text-[11px] font-medium inline-flex items-center gap-1 ac-focus"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restaurar anterior
+                </button>
+              )}
+              {displayState.smallestWidthDp != null && (
+                <button
+                  type="button"
+                  onClick={handleRestoreSwFactory}
+                  className="ac-btn-secondary px-2.5 py-1 text-[11px] font-medium ac-focus"
+                >
+                  Restaurar sw dp de fábrica
+                </button>
+              )}
             </div>
           </div>
         </div>

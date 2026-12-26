@@ -14,6 +14,11 @@ import {
 import { ConfirmModal } from './ConfirmModal';
 import { BankAndDisplayPanel } from './BankAndDisplayPanel';
 import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
+import {
+  HWUI_RENDERER_OPTIONS,
+  HwuiRendererOption,
+  probeBrowserGpuHonest,
+} from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
 
 interface HerramientasViewProps {
@@ -78,6 +83,8 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
   const [touchTestHits, setTouchTestHits] = useState(0);
   const [showFirewallPicker, setShowFirewallPicker] = useState(false);
   const [showHibernationPicker, setShowHibernationPicker] = useState(false);
+  const [pendingHwui, setPendingHwui] = useState<HwuiRendererOption | null>(null);
+  const [gpuProbe] = useState(() => probeBrowserGpuHonest());
 
   const safeUserCandidates = state.packages.filter((p) => !p.critical);
 
@@ -661,6 +668,112 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
                     className="h-4 w-4 accent-[var(--ac-accent)]"
                   />
                 </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Renderizado GPU HWUI, controladores propietarios honestos y Servicios en ejecución */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 ac-surface p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-[var(--ac-accent)]" />
+                  <h2 className="font-display text-lg font-semibold">Renderizado GPU (HWUI) y controladores</h2>
+                </div>
+                <span className="text-[11px] font-mono-tabular px-2.5 py-0.5 rounded-full bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+                  {state.settings.hwuiRendererOverride ?? 'Predeterminado'}
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-xs space-y-1">
+                <p>
+                  Familia detectada: <strong>{gpuProbe.gpuFamily}</strong> ·{' '}
+                  <span className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)]">{gpuProbe.webglVersion}</span>
+                </p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)] break-all">
+                  Renderizador actual (navegador): <span className="text-[var(--ac-ink)]">{gpuProbe.rendererText}</span>
+                </p>
+                <p className="text-[11px] text-[var(--ac-warn)] leading-snug pt-1">
+                  {gpuProbe.proprietaryDriverNotice}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {HWUI_RENDERER_OPTIONS.map((opt) => {
+                  const active = (state.settings.hwuiRendererOverride ?? null) === opt.propValue;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        if (opt.propValue === null) {
+                          executePsevj({
+                            action: 'Restaurar renderizador GPU predeterminado del fabricante',
+                            moduleId: 'atlas.hwui_renderer',
+                            command: 'atlas hwui default',
+                            risk: 'Normal',
+                            skipAllowlist: true,
+                            keyPath: 'settings.hwuiRendererOverride',
+                            beforeValue: state.settings.hwuiRendererOverride ?? null,
+                            afterValue: null,
+                            probeStatus: 'NOT_APPLICABLE',
+                            apply: (s) => ({
+                              ...s,
+                              settings: { ...s.settings, hwuiRendererOverride: null },
+                            }),
+                          });
+                        } else {
+                          setPendingHwui(opt);
+                        }
+                      }}
+                      className={`p-3 rounded-[14px] border text-left transition-colors ac-focus ${
+                        active
+                          ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
+                          : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-[var(--ac-ink)]">{opt.label}</p>
+                      <p className="text-[11px] text-[var(--ac-ink-muted)] mt-0.5 leading-snug">{opt.description}</p>
+                      <p className="text-[10px] font-mono-tabular text-[var(--ac-accent)] mt-1">{opt.requirementNote}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 ac-surface p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[var(--ac-accent)]" />
+                  <h2 className="font-display text-lg font-semibold">Servicios y Opciones avanzadas</h2>
+                </div>
+                <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
+                  Abre el monitor real de <strong>Servicios en ejecución</strong> de Android o entra al registro de <strong>Opciones de desarrollador</strong> dividido en 9 áreas con valores Normal, Óptimo y Revertir.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    pushToast(
+                      'En Android abre directamente RunningServices (Servicios en ejecución) o hace respaldo seguro a Opciones de desarrollador.',
+                      'info',
+                    )
+                  }
+                  className="ac-btn-secondary px-4 py-2.5 text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-1.5 ac-focus"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Abrir Servicios en ejecución (Android)</span>
+                </button>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ section: 'desarrollador' })}
+                    className="ac-btn-primary px-4 py-2.5 text-xs font-bold min-h-[40px] ac-focus"
+                  >
+                    Abrir Opciones de desarrollador (9 áreas) →
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1541,6 +1654,43 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
         onConfirm={() => {
           if (pendingAutoDns) executeAutoDnsSwitch(pendingAutoDns);
           setPendingAutoDns(null);
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingHwui)}
+        title={pendingHwui ? `Cambiar motor GPU HWUI a ${pendingHwui.label}` : 'Cambiar motor GPU'}
+        description={
+          pendingHwui
+            ? `${pendingHwui.description} Requiere ${pendingHwui.requirementNote}.`
+            : ''
+        }
+        warning="Si tu dispositivo o aplicación presenta parpadeos tras cambiar de motor, selecciona «Predeterminado del sistema» y reinicia la app."
+        requireSecondCheck
+        secondCheckLabel="Entiendo que cambia el backend HWUI (no instala drivers propietarios de fábrica)."
+        confirmLabel="Aplicar modo HWUI"
+        danger
+        onClose={() => setPendingHwui(null)}
+        onConfirm={() => {
+          if (pendingHwui?.propValue) {
+            const val = pendingHwui.propValue as 'skiagl' | 'skiavk' | 'angle';
+            executePsevj({
+              action: `Configurar motor HWUI → ${pendingHwui.label}`,
+              moduleId: 'atlas.hwui_renderer',
+              command: `setprop debug.hwui.renderer ${val}`,
+              risk: 'Avanzado',
+              requiresUid2000: true,
+              keyPath: 'settings.hwuiRendererOverride',
+              beforeValue: state.settings.hwuiRendererOverride ?? null,
+              afterValue: val,
+              probeStatus: 'NOT_APPLICABLE',
+              apply: (s) => ({
+                ...s,
+                settings: { ...s.settings, hwuiRendererOverride: val },
+              }),
+            });
+          }
+          setPendingHwui(null);
         }}
       />
     </div>

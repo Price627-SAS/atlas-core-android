@@ -1,10 +1,15 @@
 package com.atlascore.android.core.system
 
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import java.util.Locale
@@ -13,7 +18,11 @@ enum class CriticalPermissionId {
     BATTERY,
     AUTOSTART,
     OVERLAY,
-    ACCESSIBILITY
+    ACCESSIBILITY,
+    ALL_FILES,
+    NOTIFICATIONS,
+    USAGE_STATS,
+    DND_POLICY
 }
 
 enum class RealPermissionState(val beginnerLabel: String, val advancedLabel: String) {
@@ -22,6 +31,16 @@ enum class RealPermissionState(val beginnerLabel: String, val advancedLabel: Str
     NOT_VERIFIABLE("No verificable", "UNKNOWN — No verificable por API")
 }
 
+data class OfficialBridgeSpec(
+    val id: String,
+    val name: String,
+    val requiredFor: String,
+    val plainExplanation: String,
+    val playStoreUrl: String?,
+    val officialGitHubUrl: String,
+    val steps: List<String>
+)
+
 data class OemPermissionCheckResult(
     val id: CriticalPermissionId,
     val titleBeginner: String,
@@ -29,7 +48,8 @@ data class OemPermissionCheckResult(
     val plainReason: String,
     val state: RealPermissionState,
     val manualFallback: String,
-    val techHint: String
+    val techHint: String,
+    val whenRequested: String = "Solo bajo acción del usuario"
 )
 
 data class OemPermissionSummary(
@@ -45,10 +65,39 @@ data class OemPermissionSummary(
 )
 
 /**
- * Module G — Real OEM detection, honest permission probes, and safe actionable Intents
- * with plain-language Principiante copy and manual fallbacks when OEM blocks direct screens.
+ * Real OEM detection, honest permission probes, safe actionable Intents,
+ * and official Shizuku / Dhizuku references (zero unofficial mirrors).
  */
 object OemPermissionGuides {
+
+    val OFFICIAL_BRIDGES: List<OfficialBridgeSpec> = listOf(
+        OfficialBridgeSpec(
+            id = "shizuku",
+            name = "Shizuku",
+            requiredFor = "Escalas sin reiniciar, Hz, ahorro/rendimiento sistema, compilación AOT, Developer Options y limpieza de cachés",
+            plainExplanation = "Permite ejecutar ajustes avanzados mediante el servicio Shell oficial de Android (UID 2000) sin root.",
+            playStoreUrl = "https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api",
+            officialGitHubUrl = "https://github.com/RikkaApps/Shizuku/releases",
+            steps = listOf(
+                "1. Instala Shizuku desde Google Play o su GitHub oficial.",
+                "2. Abre Shizuku → «Iniciar por depuración inalámbrica» (Android 11+) o vía ADB por cable.",
+                "3. Regresa a Atlas Core → Sistema → toca «Conectar Shizuku» y acepta el diálogo."
+            )
+        ),
+        OfficialBridgeSpec(
+            id = "dhizuku",
+            name = "Dhizuku",
+            requiredFor = "Suspensión o reactivación delegada de aplicaciones sin usar ADB en cada reinicio",
+            plainExplanation = "Puente opcional Device Owner delegado únicamente para suspender o descongelar apps si lo autorizas.",
+            playStoreUrl = null,
+            officialGitHubUrl = "https://github.com/iamr0s/Dhizuku/releases",
+            steps = listOf(
+                "1. Descarga el APK oficial desde el repositorio GitHub de iamr0s/Dhizuku (no tiene ficha oficial en Play Store).",
+                "2. Activa Dhizuku como administrador delegado según las instrucciones de su app.",
+                "3. Regresa a Atlas Core → Sistema → toca «Autorizar Dhizuku»."
+            )
+        )
+    )
 
     fun detectManufacturerLabel(): String {
         val m = Build.MANUFACTURER?.trim().orEmpty()
@@ -76,6 +125,46 @@ object OemPermissionGuides {
             if (enabled.contains(pkg, ignoreCase = true)) RealPermissionState.GRANTED else RealPermissionState.DENIED
         }.getOrDefault(RealPermissionState.NOT_VERIFIABLE)
 
+        val allFilesState = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (Environment.isExternalStorageManager()) RealPermissionState.GRANTED else RealPermissionState.DENIED
+            } else {
+                val read = context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                val write = context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                if (read && write) RealPermissionState.GRANTED else RealPermissionState.DENIED
+            }
+        }.getOrDefault(RealPermissionState.NOT_VERIFIABLE)
+
+        val notifState = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                    RealPermissionState.GRANTED
+                } else {
+                    RealPermissionState.DENIED
+                }
+            } else {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm?.areNotificationsEnabled() != false) RealPermissionState.GRANTED else RealPermissionState.DENIED
+            }
+        }.getOrDefault(RealPermissionState.NOT_VERIFIABLE)
+
+        val usageStatsState = runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                appOps?.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), pkg)
+            } else {
+                @Suppress("DEPRECATION")
+                appOps?.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), pkg)
+            }
+            if (mode == AppOpsManager.MODE_ALLOWED) RealPermissionState.GRANTED else RealPermissionState.DENIED
+        }.getOrDefault(RealPermissionState.NOT_VERIFIABLE)
+
+        val dndState = runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm?.isNotificationPolicyAccessGranted == true) RealPermissionState.GRANTED else RealPermissionState.DENIED
+        }.getOrDefault(RealPermissionState.NOT_VERIFIABLE)
+
         val oem = OemCompatibility.detectCurrent()
         val autostartHint = when {
             oem.vendor.contains("Honor", ignoreCase = true) -> "MagicOS: Gestor del sistema → Inicio de aplicaciones"
@@ -89,37 +178,81 @@ object OemPermissionGuides {
                 id = CriticalPermissionId.BATTERY,
                 titleBeginner = "Batería sin restricciones",
                 titleAdvanced = "Exclusión Doze / Batería",
-                plainReason = "Tu teléfono puede cerrar la app para ahorrar energía; toca aquí para permitirlo.",
+                plainReason = "Evita que el sistema cierre sesiones activas de juego o reversión pendiente; toca para abrir el ajuste de esta app.",
                 state = batteryState,
                 manualFallback = "Ajustes → Aplicaciones → Atlas Core → Batería → Sin restricciones.",
-                techHint = "PowerManager.isIgnoringBatteryOptimizations · ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+                techHint = "PowerManager.isIgnoringBatteryOptimizations · ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                whenRequested = "Solo al pulsar «Sin restricciones» en Sistema"
             ),
             OemPermissionCheckResult(
-                id = CriticalPermissionId.AUTOSTART,
-                titleBeginner = "Permitir inicio automático",
-                titleAdvanced = "Inicio automático OEM (${oem.skin})",
-                plainReason = "Ayuda a mantener el cuidado del equipo después de reiniciar el teléfono.",
-                state = RealPermissionState.NOT_VERIFIABLE,
-                manualFallback = "$autostartHint (Android no permite comprobarlo automáticamente).",
-                techHint = "No public API to probe autostart on ${oem.vendor}"
+                id = CriticalPermissionId.ALL_FILES,
+                titleBeginner = "Acceso a archivos (solo Limpiar)",
+                titleAdvanced = "MANAGE_EXTERNAL_STORAGE / Archivos compartidos",
+                plainReason = "Necesario únicamente si quieres que Limpiar revise descargas antiguas, instaladores APK y restos fuera de Atlas Core.",
+                state = allFilesState,
+                manualFallback = "Ajustes → Aplicaciones → Acceso especial → Acceso a todos los archivos.",
+                techHint = "Environment.isExternalStorageManager() · ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+                whenRequested = "Solo al abrir el botón de permiso dentro de Limpiar"
             ),
             OemPermissionCheckResult(
                 id = CriticalPermissionId.OVERLAY,
                 titleBeginner = "Permitir ventana flotante",
                 titleAdvanced = "SYSTEM_ALERT_WINDOW (HUD flotante)",
-                plainReason = "Necesario solo si quieres ver el panel flotante encima de tus juegos.",
+                plainReason = "Necesario solo si activas el indicador flotante o la mira sobre tus juegos.",
                 state = overlayState,
                 manualFallback = "Ajustes → Aplicaciones → Acceso especial → Mostrar sobre otras apps.",
-                techHint = "Settings.canDrawOverlays() · ACTION_MANAGE_OVERLAY_PERMISSION"
+                techHint = "Settings.canDrawOverlays() · ACTION_MANAGE_OVERLAY_PERMISSION",
+                whenRequested = "Solo al activar el HUD flotante en Herramientas/Juegos"
             ),
             OemPermissionCheckResult(
                 id = CriticalPermissionId.ACCESSIBILITY,
                 titleBeginner = "Detectar juegos al abrirlos",
                 titleAdvanced = "Accesibilidad (canRetrieveWindowContent=false)",
-                plainReason = "Opcional: reconoce qué juego abres sin leer mensajes ni contenido de tu pantalla.",
+                plainReason = "Opcional: reconoce qué juego abres sin leer mensajes, contraseñas ni contenido de tu pantalla.",
                 state = accessibilityState,
                 manualFallback = "Ajustes → Accesibilidad → Atlas Core.",
-                techHint = "Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES"
+                techHint = "Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES",
+                whenRequested = "Solo si habilitas automatización al abrir juegos"
+            ),
+            OemPermissionCheckResult(
+                id = CriticalPermissionId.NOTIFICATIONS,
+                titleBeginner = "Notificaciones de control",
+                titleAdvanced = "POST_NOTIFICATIONS (Servicio HUD / VPN)",
+                plainReason = "Muestra el aviso silencioso para pausar o revertir rápido cuando el HUD o el Firewall local están activos.",
+                state = notifState,
+                manualFallback = "Ajustes → Aplicaciones → Atlas Core → Notificaciones.",
+                techHint = "Manifest.permission.POST_NOTIFICATIONS",
+                whenRequested = "Solo al iniciar el HUD o el Firewall local"
+            ),
+            OemPermissionCheckResult(
+                id = CriticalPermissionId.USAGE_STATS,
+                titleBeginner = "Acceso de uso (alternativa)",
+                titleAdvanced = "PACKAGE_USAGE_STATS",
+                plainReason = "Opcional: respaldo para saber qué app está al frente cuando no deseas usar Accesibilidad.",
+                state = usageStatsState,
+                manualFallback = "Ajustes → Acceso especial → Acceso de uso → Atlas Core.",
+                techHint = "Settings.ACTION_USAGE_ACCESS_SETTINGS",
+                whenRequested = "Opcional bajo solicitud explícita en Sistema"
+            ),
+            OemPermissionCheckResult(
+                id = CriticalPermissionId.DND_POLICY,
+                titleBeginner = "Modo No Molestar en partidas",
+                titleAdvanced = "ACCESS_NOTIFICATION_POLICY (DND)",
+                plainReason = "Opcional: silencia avisos mientras juegas o estudias y los restaura al salir.",
+                state = dndState,
+                manualFallback = "Ajustes → Acceso especial → Acceso a No molestar → Atlas Core.",
+                techHint = "Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS",
+                whenRequested = "Solo al activar perfiles con No Molestar"
+            ),
+            OemPermissionCheckResult(
+                id = CriticalPermissionId.AUTOSTART,
+                titleBeginner = "Permitir inicio automático",
+                titleAdvanced = "Inicio automático OEM (${oem.skin})",
+                plainReason = "Ayuda a mantener las reglas y reversión segura tras reiniciar el teléfono.",
+                state = RealPermissionState.NOT_VERIFIABLE,
+                manualFallback = "$autostartHint (Android no permite comprobarlo automáticamente).",
+                techHint = "No public API to probe autostart on ${oem.vendor}",
+                whenRequested = "Revisión manual en ajustes del fabricante"
             )
         )
     }
@@ -181,6 +314,15 @@ object OemPermissionGuides {
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
             )
+            CriticalPermissionId.ALL_FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                listOf(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri),
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+                )
+            } else {
+                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
             CriticalPermissionId.AUTOSTART -> buildAutostartCandidates(OemCompatibility.detectCurrent().vendor) +
                 listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
             CriticalPermissionId.OVERLAY -> listOf(
@@ -190,6 +332,22 @@ object OemPermissionGuides {
             CriticalPermissionId.ACCESSIBILITY -> listOf(
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                 Intent(Settings.ACTION_SETTINGS)
+            )
+            CriticalPermissionId.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                listOf(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+                )
+            } else {
+                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
+            CriticalPermissionId.USAGE_STATS -> listOf(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+            )
+            CriticalPermissionId.DND_POLICY -> listOf(
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
             )
         }
         val pm = context.packageManager
@@ -202,6 +360,66 @@ object OemPermissionGuides {
             }
         }
         return false
+    }
+
+    /**
+     * Opens Android's Running Services inspector with honest fallbacks
+     * (RunningServices -> Developer Options -> App Details).
+     */
+    fun openRunningServices(context: Context): Boolean {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        val candidates = listOf(
+            Intent().apply {
+                component = ComponentName("com.android.settings", "com.android.settings.RunningServices")
+            },
+            Intent().apply {
+                component = ComponentName("com.android.settings", "com.android.settings.Settings\$RunningServicesActivity")
+            },
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        val pm = context.packageManager
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { intent.resolveActivity(pm) }.getOrNull() != null) {
+                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+            }
+        }
+        return false
+    }
+
+    fun openDeveloperSettings(context: Context): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        val pm = context.packageManager
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { intent.resolveActivity(pm) }.getOrNull() != null) {
+                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+            }
+        }
+        return false
+    }
+
+    fun openExternalOfficialUrl(context: Context, url: String): Boolean {
+        val allowedPrefixes = listOf(
+            "https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api",
+            "https://github.com/RikkaApps/Shizuku",
+            "https://github.com/iamr0s/Dhizuku",
+            "https://github.com/Price627-SAS/atlas-core-android"
+        )
+        if (allowedPrefixes.none { url.startsWith(it) }) return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun buildAutostartCandidates(vendor: String): List<Intent> {

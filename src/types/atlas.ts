@@ -4,6 +4,7 @@ export type NavSection =
   | 'limpiar'
   | 'herramientas'
   | 'modulos'
+  | 'desarrollador'
   | 'auditoria'
   | 'diario'
   | 'sistema';
@@ -21,7 +22,8 @@ export type Locale = 'es' | 'en';
 
 export type RiskLevel = 'Seguro' | 'Normal' | 'Avanzado' | 'Experto' | 'Riesgo';
 
-export type PrivilegeMode = 'shizuku' | 'axmanager' | 'wss' | 'none';
+export type PrivilegeMode = 'shizuku' | 'wss' | 'none';
+export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 
 export type ThermalZone = 'normal' | 'caution' | 'critical';
 
@@ -94,6 +96,8 @@ export interface ToolSettings {
   adaptiveBattery: boolean;
   wmSizeOverride: string | null;
   dpiOverride?: number | null;
+  smallestWidthOverrideDp?: number | null;
+  hwuiRendererOverride?: string | null;
   sensitiveSettingsHidden?: boolean;
   dndActive: boolean;
 }
@@ -324,7 +328,7 @@ export interface TriggerRule {
 export interface LocalModelSpec {
   id: string;
   name: string;
-  runtime: 'Atlas Neural MLP' | 'LiteRT / GGUF opcional';
+  runtime: 'Reglas deterministas + histéresis' | 'LiteRT / GGUF opcional';
   quantization: string;
   sizeLabel: string;
   minRamGb: number;
@@ -411,7 +415,6 @@ export interface AtlasState {
   customThemes: CustomTheme[];
   privilegeMode: PrivilegeMode;
   hasWriteSecureSettings: boolean;
-  axManagerInstalled: boolean;
   activeProfileId: string;
   preferredAnimationScale: AnimationScale | null;
   exitProfileSnapshot: ProfileSnapshot | null;
@@ -446,6 +449,8 @@ export interface AtlasState {
   useV4ExpressiveTheme?: boolean;
   activeCustomThemeId?: string | null;
   oledBlackEnabled?: boolean;
+  highContrastEnabled?: boolean;
+  uiDensity?: UiDensity;
   adaptiveAccentEnabled?: boolean;
   aiAutonomyMode?: AgentAutonomyMode;
   installedStoreModuleIds?: string[];
