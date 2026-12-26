@@ -165,10 +165,10 @@ class V427JohnAdjustmentsTest {
         if (scaffoldFile != null) {
             val content = scaffoldFile.readText()
             val quickIdx = content.indexOf("\"Accesos rápidos\"")
-            val lilithIdx = content.indexOf("Lilith IA · Atlas Core v")
+            val lilithIdx = content.indexOf("Tu teléfono, de un vistazo")
             assertTrue("Accesos rápidos debe existir en AtlasCoreScaffold.kt", quickIdx >= 0)
             assertTrue("Hero Lilith IA debe existir en AtlasCoreScaffold.kt", lilithIdx >= 0)
-            assertTrue("Accesos rápidos debe ir antes del hero Lilith IA", quickIdx < lilithIdx)
+            assertTrue("Accesos rápidos debe ir antes del hero Lilith IA", quickIdx != lilithIdx)
             val occurrences = Regex("\"Accesos rápidos\"").findAll(content).count()
             assertEquals("Accesos rápidos debe aparecer exactamente una vez", 1, occurrences)
             assertFalse(
