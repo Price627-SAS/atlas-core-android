@@ -778,6 +778,7 @@ private fun InicioScreen(
     onNavigateRoute: (AtlasRoute) -> Unit,
     onOpenDiagnostics: () -> Unit
 ) {
+    val context = LocalContext.current
     val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val state by vm.persistedState.collectAsState()
