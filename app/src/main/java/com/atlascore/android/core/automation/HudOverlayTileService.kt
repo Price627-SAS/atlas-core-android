@@ -89,7 +89,7 @@ class HudOverlayTileService : TileService() {
             )
             runCatching { startActivityAndCollapse(pi) }
         } else {
-            @Suppress("DEPRECATION")
+            @Suppress("StartActivityAndCollapseDeprecated", "DEPRECATION")
             runCatching { startActivityAndCollapse(intent) }
         }
     }
