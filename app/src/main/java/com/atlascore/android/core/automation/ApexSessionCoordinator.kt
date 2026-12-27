@@ -641,11 +641,23 @@ class ApexSessionCoordinator(
     }
 
     private suspend fun restoreDisplayOverrides(state: AtlasPersistedState, session: GameSessionSnapshot?) {
+        // Never fight user's persistent display overrides on game-session rollback.
         val sizeOverride = session?.prevWmSizeOverride?.let(EffectVerifier::parseWmSizeOverride)
+            ?: state.resolutionOverride?.trim()?.takeIf { it.isNotEmpty() }
         val sizeCommand = sizeOverride?.let { "wm size $it" } ?: "wm size reset"
         executeValidatedRawCommand(sizeCommand, state)
 
+        val persistedSwDpi = state.smallestWidthOverrideDp?.let { sw ->
+            val metrics = appContext.resources.displayMetrics
+            com.atlascore.android.core.system.BankModeAndDisplayManager.calculateDpiForSmallestWidth(
+                metrics.widthPixels.coerceAtLeast(720),
+                metrics.heightPixels.coerceAtLeast(1280),
+                sw
+            )
+        }
         val densityOverride = session?.prevWmDensity?.takeIf { it in 160..640 }
+            ?: persistedSwDpi?.takeIf { it in 160..640 }
+            ?: state.dpiOverride?.takeIf { it in 160..640 }
         val densityCommand = densityOverride?.let { "wm density $it" } ?: "wm density reset"
         executeValidatedRawCommand(densityCommand, state)
     }

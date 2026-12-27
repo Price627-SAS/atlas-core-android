@@ -39,9 +39,12 @@ import com.atlascore.android.core.automation.ApexSessionCoordinator
 import com.atlascore.android.core.data.AtlasRepository
 import com.atlascore.android.core.model.AnimationScale
 import com.atlascore.android.core.model.AtlasDefaults
+import com.atlascore.android.core.model.AtlasPersistedState
 import com.atlascore.android.core.model.CrosshairConfig
 import com.atlascore.android.core.model.GameMode
 import com.atlascore.android.core.model.UxMode
+import com.atlascore.android.ui.theme.AtlasTheme
+import com.atlascore.android.ui.theme.LocalAtlasColors
 import com.atlascore.android.core.network.GameFirewallVpnService
 import com.atlascore.android.core.security.ApexThermalAction
 import com.atlascore.android.core.security.ThermalGuard
@@ -185,8 +188,19 @@ class AtlasOverlayService :
         } else {
             null
         }
-        val estimatedW = (if (hudState.expanded) 292 else 176) * density * HudBoundsCalculator.clampScale(hudState.scale)
-        val estimatedH = (if (hudState.expanded) 340 else 44) * density * HudBoundsCalculator.clampScale(hudState.scale)
+        val effectiveMode = if (hudState.expanded) HudDisplayMode.EXPANDED else hudState.displayMode
+        val baseW = when (effectiveMode) {
+            HudDisplayMode.MINIMAL -> 92
+            HudDisplayMode.COMPACT -> 164
+            HudDisplayMode.EXPANDED -> 268
+        }
+        val baseH = when (effectiveMode) {
+            HudDisplayMode.MINIMAL -> 30
+            HudDisplayMode.COMPACT -> 36
+            HudDisplayMode.EXPANDED -> 340
+        }
+        val estimatedW = baseW * density * HudBoundsCalculator.clampScale(hudState.scale)
+        val estimatedH = baseH * density * HudBoundsCalculator.clampScale(hudState.scale)
         return HudBoundsCalculator.computeSafeBounds(
             screenWidthPx = dm.widthPixels,
             screenHeightPx = dm.heightPixels,
@@ -226,16 +240,22 @@ class AtlasOverlayService :
         }
         hudLayoutParams = lp
 
+        var persistedThemeState by mutableStateOf(AtlasPersistedState())
         serviceScope.launch(Dispatchers.IO) {
             val persisted = repository.stateFlow.first()
+            val mode = HudDisplayMode.fromRaw(persisted.apexConfig.overlayDisplayMode)
+            val effectiveMode = if (!persisted.apexConfig.overlayCollapsed) HudDisplayMode.EXPANDED else mode
             val clamped = HudBoundsCalculator.clampPosition(
                 persisted.apexConfig.overlayAnchorX,
                 persisted.apexConfig.overlayAnchorY,
                 bounds
             )
             serviceScope.launch(Dispatchers.Main.immediate) {
+                persistedThemeState = persisted
                 hudState = hudState.copy(
-                    expanded = !persisted.apexConfig.overlayCollapsed,
+                    expanded = effectiveMode == HudDisplayMode.EXPANDED,
+                    displayMode = effectiveMode,
+                    snapEdges = persisted.apexConfig.overlaySnapEdges,
                     opacity = HudBoundsCalculator.clampOpacity(persisted.apexConfig.overlayOpacity),
                     scale = HudBoundsCalculator.clampScale(persisted.apexConfig.overlayScale),
                     isBeginner = persisted.uxMode == UxMode.PRINCIPIANTE
@@ -254,85 +274,154 @@ class AtlasOverlayService :
             setViewTreeSavedStateRegistryOwner(this@AtlasOverlayService)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                AtlasHudOverlay(
-                    state = hudState,
-                    onDrag = { dx, dy ->
-                        hudLayoutParams?.let { params ->
-                            val safe = resolveSafeOverlayBounds()
-                            val clamped = HudBoundsCalculator.clampPosition(params.x + dx, params.y + dy, safe)
-                            params.x = clamped.x
-                            params.y = clamped.y
-                            runCatching { windowManager.updateViewLayout(this, params) }
-                        }
-                    },
-                    onDragEnd = {
-                        hudLayoutParams?.let { params ->
-                            val savedX = params.x
-                            val savedY = params.y
-                            serviceScope.launch(Dispatchers.IO) {
-                                repository.update {
-                                    it.copy(apexConfig = it.apexConfig.copy(overlayAnchorX = savedX, overlayAnchorY = savedY))
+                AtlasTheme(
+                    preset = persistedThemeState.themePreset,
+                    darkModeOverride = persistedThemeState.darkModeOverride,
+                    cornerRadiusDp = persistedThemeState.cornerRadiusDp,
+                    fontScale = persistedThemeState.uiScale,
+                    v4Palette = persistedThemeState.v4Palette,
+                    useV4ExpressiveTheme = persistedThemeState.useV4ExpressiveTheme,
+                    oledBlack = persistedThemeState.oledBlackEnabled,
+                    adaptiveAccentEnabled = persistedThemeState.adaptiveAccentEnabled,
+                    activeProfileId = persistedThemeState.activeProfileId,
+                    tempCelsius = hudState.tempCelsius.takeIf { it > 0f } ?: 32f,
+                    customAccentHex = persistedThemeState.accentHex,
+                    highContrastEnabled = persistedThemeState.highContrastEnabled,
+                    uiDensity = persistedThemeState.uiDensity
+                ) {
+                    val ac = LocalAtlasColors.current
+                    val syncedState = hudState.copy(
+                        themeColors = AtlasHudThemeColors(
+                            surface = ac.surface,
+                            surfaceAlt = ac.surface2,
+                            ink = ac.ink,
+                            inkMuted = ac.inkMuted,
+                            accent = ac.accent,
+                            accentSoft = ac.accentSoft,
+                            accentInk = ac.accentInk,
+                            border = ac.borderStrong,
+                            ok = ac.ok,
+                            warn = ac.warn,
+                            danger = ac.danger
+                        )
+                    )
+                    AtlasHudOverlay(
+                        state = syncedState,
+                        onDrag = { dx, dy ->
+                            hudLayoutParams?.let { params ->
+                                val safe = resolveSafeOverlayBounds()
+                                val clamped = HudBoundsCalculator.clampPosition(params.x + dx, params.y + dy, safe)
+                                params.x = clamped.x
+                                params.y = clamped.y
+                                runCatching { windowManager.updateViewLayout(this, params) }
+                            }
+                        },
+                        onDragEnd = {
+                            hudLayoutParams?.let { params ->
+                                val safe = resolveSafeOverlayBounds()
+                                val thresholdPx = (HudBoundsCalculator.DEFAULT_SNAP_THRESHOLD_PX * resources.displayMetrics.density).toInt()
+                                val finalPos = if (hudState.snapEdges) {
+                                    HudBoundsCalculator.snapToEdges(params.x, params.y, safe, thresholdPx)
+                                } else {
+                                    HudBoundsCalculator.clampPosition(params.x, params.y, safe)
+                                }
+                                params.x = finalPos.x
+                                params.y = finalPos.y
+                                runCatching { windowManager.updateViewLayout(this, params) }
+                                serviceScope.launch(Dispatchers.IO) {
+                                    repository.update {
+                                        it.copy(apexConfig = it.apexConfig.copy(overlayAnchorX = finalPos.x, overlayAnchorY = finalPos.y))
+                                    }
                                 }
                             }
-                        }
-                    },
-                    onToggleExpand = {
-                        val nextExpanded = !hudState.expanded
-                        hudState = hudState.copy(expanded = nextExpanded)
-                        serviceScope.launch(Dispatchers.IO) {
-                            repository.update {
-                                it.copy(apexConfig = it.apexConfig.copy(overlayCollapsed = !nextExpanded))
+                        },
+                        onToggleExpand = {
+                            val nextMode = if (hudState.expanded) HudDisplayMode.COMPACT else HudDisplayMode.EXPANDED
+                            hudState = hudState.copy(expanded = nextMode == HudDisplayMode.EXPANDED, displayMode = nextMode)
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.update {
+                                    it.copy(
+                                        apexConfig = it.apexConfig.copy(
+                                            overlayCollapsed = nextMode != HudDisplayMode.EXPANDED,
+                                            overlayDisplayMode = nextMode.raw
+                                        )
+                                    )
+                                }
                             }
-                        }
-                    },
-                    onSelectQuickProfile = { profileId ->
-                        applyQuickProfileFromOverlay(profileId)
-                    },
-                    onFreeRamNow = {
-                        serviceScope.launch(Dispatchers.IO) {
-                            coordinator.freeHibernationAppsNow()
-                        }
-                    },
-                    onToggleFirewall = { enabled ->
-                        toggleFirewallFromOverlay(enabled)
-                    },
-                    onToggleCrosshair = { enabled ->
-                        toggleCrosshairFromOverlay(enabled)
-                    },
-                    onTogglePixelShift = { enabled ->
-                        togglePixelShiftFromOverlay(enabled)
-                    },
-                    onOpacityChange = { next ->
-                        val clamped = HudBoundsCalculator.clampOpacity(next)
-                        hudState = hudState.copy(opacity = clamped)
-                        serviceScope.launch(Dispatchers.IO) {
-                            repository.update {
-                                it.copy(apexConfig = it.apexConfig.copy(overlayOpacity = clamped))
+                        },
+                        onChangeDisplayMode = { nextMode ->
+                            hudState = hudState.copy(
+                                expanded = nextMode == HudDisplayMode.EXPANDED,
+                                displayMode = nextMode
+                            )
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.update {
+                                    it.copy(
+                                        apexConfig = it.apexConfig.copy(
+                                            overlayCollapsed = nextMode != HudDisplayMode.EXPANDED,
+                                            overlayDisplayMode = nextMode.raw
+                                        )
+                                    )
+                                }
                             }
-                        }
-                    },
-                    onScaleChange = { next ->
-                        val clamped = HudBoundsCalculator.clampScale(next)
-                        hudState = hudState.copy(scale = clamped)
-                        serviceScope.launch(Dispatchers.IO) {
-                            repository.update {
-                                it.copy(apexConfig = it.apexConfig.copy(overlayScale = clamped))
+                        },
+                        onToggleSnapEdges = { enabled ->
+                            hudState = hudState.copy(snapEdges = enabled)
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.update {
+                                    it.copy(apexConfig = it.apexConfig.copy(overlaySnapEdges = enabled))
+                                }
                             }
-                        }
-                    },
-                    onPixelShiftDelta = { dx, dy ->
-                        applyPixelShiftToWindows(dx, dy)
-                    },
-                    onRollbackAll = {
-                        serviceScope.launch(Dispatchers.IO) {
-                            coordinator.rollbackActiveSession("Restauración manual desde HUD flotante")
+                        },
+                        onSelectQuickProfile = { profileId ->
+                            applyQuickProfileFromOverlay(profileId)
+                        },
+                        onFreeRamNow = {
+                            serviceScope.launch(Dispatchers.IO) {
+                                coordinator.freeHibernationAppsNow()
+                            }
+                        },
+                        onToggleFirewall = { enabled ->
+                            toggleFirewallFromOverlay(enabled)
+                        },
+                        onToggleCrosshair = { enabled ->
+                            toggleCrosshairFromOverlay(enabled)
+                        },
+                        onTogglePixelShift = { enabled ->
+                            togglePixelShiftFromOverlay(enabled)
+                        },
+                        onOpacityChange = { next ->
+                            val clamped = HudBoundsCalculator.clampOpacity(next)
+                            hudState = hudState.copy(opacity = clamped)
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.update {
+                                    it.copy(apexConfig = it.apexConfig.copy(overlayOpacity = clamped))
+                                }
+                            }
+                        },
+                        onScaleChange = { next ->
+                            val clamped = HudBoundsCalculator.clampScale(next)
+                            hudState = hudState.copy(scale = clamped)
+                            serviceScope.launch(Dispatchers.IO) {
+                                repository.update {
+                                    it.copy(apexConfig = it.apexConfig.copy(overlayScale = clamped))
+                                }
+                            }
+                        },
+                        onPixelShiftDelta = { dx, dy ->
+                            applyPixelShiftToWindows(dx, dy)
+                        },
+                        onRollbackAll = {
+                            serviceScope.launch(Dispatchers.IO) {
+                                coordinator.rollbackActiveSession("Restauración manual desde HUD flotante")
+                                stopOverlayAndSelf()
+                            }
+                        },
+                        onCloseOverlay = {
                             stopOverlayAndSelf()
                         }
-                    },
-                    onCloseOverlay = {
-                        stopOverlayAndSelf()
-                    }
-                )
+                    )
+                }
             }
         }
         hudView = compose

@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
 
             val systemDark = isSystemInDarkTheme()
             val useDark = ThemeResolver.resolveUseDark(persisted.darkModeOverride, systemDark)
-            val activePalette = if (persisted.useV4ExpressiveTheme && persisted.themePreset != com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {
+            val baseBarPalette = if (persisted.useV4ExpressiveTheme && persisted.themePreset != com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {
                 ThemeEngine.toAtlasColors(
                     ThemeEngine.resolveSpec(
                         palette = persisted.v4Palette,
@@ -91,6 +91,44 @@ class MainActivity : ComponentActivity() {
                         accentSoft = customCol.copy(alpha = if (useDark) 0.18f else 0.14f)
                     )
                 } else raw
+            }
+
+            val activePalette = when {
+                persisted.themePreset == com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU &&
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S -> {
+                    val dyn = if (useDark) {
+                        androidx.compose.material3.dynamicDarkColorScheme(context)
+                    } else {
+                        androidx.compose.material3.dynamicLightColorScheme(context)
+                    }
+                    baseBarPalette.copy(
+                        bg = when {
+                            persisted.highContrastEnabled && useDark -> androidx.compose.ui.graphics.Color.Black
+                            persisted.highContrastEnabled && !useDark -> androidx.compose.ui.graphics.Color.White
+                            useDark && persisted.oledBlackEnabled -> androidx.compose.ui.graphics.Color.Black
+                            else -> dyn.background
+                        },
+                        surface = when {
+                            persisted.highContrastEnabled && useDark -> androidx.compose.ui.graphics.Color(0xFF0A0D10)
+                            persisted.highContrastEnabled && !useDark -> androidx.compose.ui.graphics.Color(0xFFFAFAFA)
+                            useDark && persisted.oledBlackEnabled -> androidx.compose.ui.graphics.Color(0xFF0A0C0F)
+                            else -> dyn.surface
+                        }
+                    )
+                }
+                persisted.highContrastEnabled && useDark -> baseBarPalette.copy(
+                    bg = androidx.compose.ui.graphics.Color.Black,
+                    surface = androidx.compose.ui.graphics.Color(0xFF0A0D10)
+                )
+                persisted.highContrastEnabled && !useDark -> baseBarPalette.copy(
+                    bg = androidx.compose.ui.graphics.Color.White,
+                    surface = androidx.compose.ui.graphics.Color(0xFFFAFAFA)
+                )
+                useDark && persisted.oledBlackEnabled -> baseBarPalette.copy(
+                    bg = androidx.compose.ui.graphics.Color.Black,
+                    surface = androidx.compose.ui.graphics.Color(0xFF0A0C0F)
+                )
+                else -> baseBarPalette
             }
 
             LaunchedEffect(useDark, activePalette.bg, activePalette.surface) {
@@ -114,7 +152,7 @@ class MainActivity : ComponentActivity() {
                 preset = persisted.themePreset,
                 darkModeOverride = persisted.darkModeOverride,
                 cornerRadiusDp = persisted.cornerRadiusDp,
-                fontScale = persisted.fontScale,
+                fontScale = persisted.uiScale,
                 v4Palette = persisted.v4Palette,
                 useV4ExpressiveTheme = persisted.useV4ExpressiveTheme,
                 oledBlack = persisted.oledBlackEnabled,

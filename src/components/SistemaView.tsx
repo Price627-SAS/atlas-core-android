@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -15,21 +15,56 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useAtlas, resolveUseDark } from '../core/AtlasContext';
-import { OEM_COMPAT_MATRIX, OSS_SBOM, THEME_PRESETS, UPDATE_CHANGELOG, V4_PALETTES } from '../core/defaults';
+import { useAtlas } from '../core/AtlasContext';
+import { OEM_COMPAT_MATRIX, OSS_SBOM, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
 import { decryptBackupBundle, encryptBackupBundle } from '../core/crypto';
 import { LOCAL_GLOSSARY } from '../core/i18n';
+import { DEFAULT_LAUNCHER_ICON_ID, LAUNCHER_ICON_VARIANTS, resolveLauncherIcon } from '../core/launcherIcons';
+import {
+  filterUnifiedThemes,
+  isUnifiedThemeActive,
+  THEME_CATEGORIES,
+  ThemeCategoryId,
+  UnifiedThemeEntry,
+} from '../core/unifiedThemes';
 import { APP_VERSION, checkLatestGitHubRelease, WebUpdateCheckResult } from '../core/updateChecker';
-import { CustomTheme, DarkModePreference, RadiusPreset, ThemeConfig, UiDensity, UpdateChannel, UxMode } from '../types/atlas';
+import {
+  CustomTheme,
+  DarkModePreference,
+  RadiusPreset,
+  SistemaSubTab,
+  ThemeConfig,
+  UiDensity,
+  UpdateChannel,
+  UxMode,
+} from '../types/atlas';
+import { AtlasSwitch } from './AtlasSwitch';
 import { ConfirmModal } from './ConfirmModal';
 import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
 import { AUDITED_ANDROID_PERMISSIONS } from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
 
-export function SistemaView() {
+interface SistemaViewProps {
+  initialTab?: SistemaSubTab;
+  onTabChange?: (tab: SistemaSubTab) => void;
+}
+
+export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) {
   const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
-  const [tab, setTab] = useState<'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos'>('temas');
+  const [tab, setTab] = useState<SistemaSubTab>(initialTab ?? 'temas');
+  const [themeCategory, setThemeCategory] = useState<ThemeCategoryId>('all');
   const [updateState, setUpdateState] = useState<WebUpdateCheckResult | { status: 'idle' } | { status: 'checking' }>({ status: 'idle' });
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
+
+  const handleTabSelect = (next: SistemaSubTab) => {
+    setTab(next);
+    onTabChange?.(next);
+  };
 
   const handleCheckUpdates = async () => {
     setUpdateState({ status: 'checking' });
@@ -64,15 +99,36 @@ export function SistemaView() {
 
   const adbWssCommand = 'adb shell pm grant com.atlascore.android android.permission.WRITE_SECURE_SETTINGS';
 
-  const applyThemePreset = (t: ThemeConfig) => {
+  const handleSelectUnifiedTheme = (entry: UnifiedThemeEntry) => {
+    if (entry.v4Palette) {
+      setState((prev) => ({
+        ...prev,
+        useV4ExpressiveTheme: true,
+        activeCustomThemeId: null,
+        v4Palette: entry.v4Palette,
+      }));
+      pushToast(`Tema aplicado: ${entry.name}`, 'ok');
+      return;
+    }
+    const matched = THEME_PRESETS.find((p) => p.id === entry.classicPreset) ?? THEME_PRESETS[0];
     setState((prev) => ({
       ...prev,
       useV4ExpressiveTheme: false,
       activeCustomThemeId: null,
-      darkModePreference: t.id === 'material-you' ? prev.darkModePreference : t.isDark ? 'dark' : 'light',
-      theme: { ...t, blurPx: prev.theme.blurPx, radius: prev.theme.radius, fontScale: prev.theme.fontScale },
+      darkModePreference: matched.id === 'material-you' ? prev.darkModePreference : matched.isDark ? 'dark' : 'light',
+      theme: {
+        ...matched,
+        blurPx: entry.isFlatClassic ? 0 : prev.theme.blurPx,
+        radius: prev.theme.radius,
+        fontScale: prev.uiScale ?? prev.theme.fontScale,
+      },
     }));
+    pushToast(`Tema aplicado: ${entry.name}`, 'ok');
   };
+
+  const activeUiScale = state.uiScale ?? state.theme.fontScale ?? 1;
+  const activeIcon = resolveLauncherIcon(state.launcherIconId ?? DEFAULT_LAUNCHER_ICON_ID);
+  const filteredUnifiedThemes = filterUnifiedThemes(themeCategory);
 
   const handleSaveCustomTheme = () => {
     const name = customThemeName.trim() || `Tema ${state.customThemes.length + 1}`;
@@ -251,7 +307,7 @@ export function SistemaView() {
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'temas', label: state.uxMode === 'principiante' ? 'Temas y colores' : 'Temas y QR' },
+            { id: 'temas', label: 'Apariencia y temas' },
             { id: 'permisos', label: state.uxMode === 'principiante' ? 'Permisos del sistema' : 'Permisos y Compat' },
             { id: 'idioma', label: 'Idiomas' },
             { id: 'respaldo', label: 'Respaldo' },
@@ -260,7 +316,7 @@ export function SistemaView() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => handleTabSelect(t.id)}
               className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] whitespace-nowrap ac-focus ${
                 tab === t.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
               }`}
@@ -273,16 +329,13 @@ export function SistemaView() {
 
       {tab === 'temas' && (
         <div className="space-y-6">
-          <div className="ac-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Hub único de Apariencia y temas */}
+          <div className="ac-surface p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-semibold">
-                  {state.uxMode === 'principiante' ? 'Colores y estilo visual' : 'Motor de temas Expressive (v4.0)'}
-                </h2>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  {state.uxMode === 'principiante'
-                    ? 'Elige una de las 4 paletas principales o selecciona tonos claros u oscuros.'
-                    : 'Paletas exclusivas con soporte para negro puro OLED (#000000) y acento adaptativo.'}
+                <h2 className="font-display text-lg font-semibold">Apariencia y temas</h2>
+                <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5 max-w-2xl">
+                  Todos los temas reunidos en una sola categoría: Material You dinámico, Material Clásico plano, Monocromáticos, Adaptativos y AMOLED. Solo un tema permanece Activo.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -295,6 +348,7 @@ export function SistemaView() {
                       oledBlackEnabled: state.oledBlackEnabled,
                       highContrastEnabled: state.highContrastEnabled,
                       uiDensity: state.uiDensity,
+                      uiScale: activeUiScale,
                       useV4ExpressiveTheme: state.useV4ExpressiveTheme,
                       activeCustomThemeId: state.activeCustomThemeId,
                       theme: state.theme,
@@ -316,290 +370,355 @@ export function SistemaView() {
                         oledBlackEnabled: false,
                         highContrastEnabled: false,
                         uiDensity: 'comfortable',
+                        uiScale: 1,
+                        theme: { ...s.theme, fontScale: 1, radius: 'expressive' },
                       }),
                     });
                   }}
                   className="ac-btn-secondary px-3 py-1.5 text-xs font-medium min-h-[34px] inline-flex items-center gap-1.5 ac-focus"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Restaurar tema de fábrica
+                  Tema de fábrica
                 </button>
                 <span className="text-[11px] font-mono-tabular text-[var(--ac-accent)]">v{APP_VERSION}</span>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {V4_PALETTES.map((p) => {
-                const isV4Active = (state.useV4ExpressiveTheme !== false) && !state.activeCustomThemeId;
-                const active = isV4Active && ((state.v4Palette ?? 'apex_cyber') === p.id);
-                const isDark = resolveUseDark(state.darkModePreference);
-                const currentSubtitle = (isDark ? p.subtitleDark : p.subtitleLight) || p.subtitle;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setState((prev) => ({
-                        ...prev,
-                        useV4ExpressiveTheme: true,
-                        activeCustomThemeId: null,
-                        v4Palette: p.id,
-                      }));
-                      pushToast(`Paleta aplicada: ${p.name}`, 'ok');
-                    }}
-                    className={`p-3.5 rounded-[var(--ac-radius-sm)] border text-left transition-all ac-focus ${
-                      active
-                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
-                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ background: p.primary }} />
-                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.secondary }} />
-                        <span className="text-xs font-semibold truncate">{p.name}</span>
-                      </div>
-                      {active && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
-                          Activo
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{currentSubtitle}</p>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--ac-border)]">
-              <div className="flex flex-wrap gap-5">
-                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(state.oledBlackEnabled)}
-                    onChange={(e) => setState((prev) => ({ ...prev, oledBlackEnabled: e.target.checked, darkModePreference: e.target.checked ? 'dark' : prev.darkModePreference }))}
-                    className="h-4 w-4 accent-[var(--ac-accent)]"
-                  />
-                  {state.uxMode === 'principiante' ? 'Negro profundo para ahorrar energía' : 'Negro puro OLED (#000000)'}
-                </label>
-                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(state.adaptiveAccentEnabled ?? true)}
-                    onChange={(e) => setState((prev) => ({ ...prev, adaptiveAccentEnabled: e.target.checked }))}
-                    className="h-4 w-4 accent-[var(--ac-accent)]"
-                  />
-                  Acento adaptativo por estado
-                </label>
-                <label className="inline-flex items-center gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(state.highContrastEnabled)}
-                    onChange={(e) => setState((prev) => ({ ...prev, highContrastEnabled: e.target.checked }))}
-                    className="h-4 w-4 accent-[var(--ac-accent)]"
-                  />
-                  Alto Contraste (WCAG AAA)
-                </label>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[var(--ac-ink-muted)]">Densidad visual:</span>
-                <div className="flex gap-1 p-1 ac-surface-muted">
+            {/* Día / Noche / Auto + Modo de interfaz */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div className="ac-surface-muted p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--ac-ink)]">Modo Día / Noche</span>
+                <div className="flex gap-1">
                   {([
-                    { id: 'compact', label: 'Compacta' },
-                    { id: 'comfortable', label: 'Normal' },
-                    { id: 'spacious', label: 'Amplia' },
-                  ] as { id: UiDensity; label: string }[]).map((d) => (
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'light', label: 'Día' },
+                    { id: 'dark', label: 'Noche' },
+                  ] as { id: DarkModePreference; label: string }[]).map((m) => (
                     <button
-                      key={d.id}
+                      key={m.id}
                       type="button"
-                      onClick={() => setState((prev) => ({ ...prev, uiDensity: d.id }))}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[32px] ac-focus ${
-                        (state.uiDensity ?? 'comfortable') === d.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+                      onClick={() => setState((prev) => ({ ...prev, darkModePreference: m.id }))}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[32px] ac-focus ${
+                        state.darkModePreference === m.id
+                          ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
+                          : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
                       }`}
                     >
-                      {d.label}
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ac-surface-muted p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--ac-ink)]">Modo de interfaz</span>
+                <div className="flex gap-1">
+                  {([
+                    { id: 'principiante', label: 'Principiante' },
+                    { id: 'avanzado', label: 'Avanzado' },
+                  ] as { id: UxMode; label: string }[]).map((ux) => (
+                    <button
+                      key={ux.id}
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, uxMode: ux.id }))}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[32px] ac-focus ${
+                        state.uxMode === ux.id
+                          ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
+                          : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
+                      }`}
+                    >
+                      {ux.label}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Auto/Día/Noche + Principiante/Avanzado */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-base font-semibold">Auto tema (Día / Noche)</h2>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Auto sigue el sistema o cambia a oscuro entre 19:00 y 06:59.
-                </p>
-              </div>
-              <div className="flex gap-1 p-1 ac-surface-muted">
-                {([
-                  { id: 'auto', label: 'Auto' },
-                  { id: 'light', label: 'Día' },
-                  { id: 'dark', label: 'Noche' },
-                ] as { id: DarkModePreference; label: string }[]).map((m) => (
+            {/* Category filter chips */}
+            <div className="flex flex-wrap gap-1.5">
+              {THEME_CATEGORIES.map((cat) => {
+                const active = themeCategory === cat.id;
+                return (
                   <button
-                    key={m.id}
+                    key={cat.id}
                     type="button"
-                    onClick={() => setState((prev) => ({ ...prev, darkModePreference: m.id }))}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[36px] ac-focus ${
-                      state.darkModePreference === m.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+                    onClick={() => setThemeCategory(cat.id)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-all ac-focus ${
+                      active
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
                     }`}
                   >
-                    {m.label}
+                    {cat.label}
                   </button>
-                ))}
+                );
+              })}
+            </div>
+
+            {/* Single unified grid of all 13 themes — strictly ONE Active badge */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredUnifiedThemes.map((entry) => {
+                const active = isUnifiedThemeActive(entry, state);
+                const swatch = entry.classicPreset === 'material-you' ? state.theme.seedColor : entry.primaryHex;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => handleSelectUnifiedTheme(entry)}
+                    className={`p-3.5 rounded-[var(--ac-radius)] border text-left transition-all ac-focus ${
+                      active
+                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
+                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-9 h-9 rounded-[10px] border border-black/15 shrink-0 flex items-center justify-center"
+                          style={{ backgroundColor: entry.previewBgHex }}
+                          aria-hidden="true"
+                        >
+                          <span className="w-4 h-4 rounded-full" style={{ backgroundColor: swatch }} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate text-[var(--ac-ink)]">{entry.name}</p>
+                          <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug mt-0.5 line-clamp-2">
+                            {entry.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      {active ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
+                          Activo
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--ac-surface)] text-[var(--ac-ink-muted)] border border-[var(--ac-border)] shrink-0">
+                          {entry.categoryLabel}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Material You seed color */}
+            <div className="pt-4 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[var(--ac-ink)]">Color semilla Material You</p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                  En Android 12+ toma los colores de tu fondo de pantalla automáticamente; en la vista previa web puedes elegir el color semilla en vivo.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Color semilla Material You"
+                  value={state.theme.seedColor}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      useV4ExpressiveTheme: false,
+                      activeCustomThemeId: null,
+                      theme: { ...prev.theme, id: 'material-you', seedColor: e.target.value },
+                    }))
+                  }
+                  className="h-9 w-14 rounded-lg border border-[var(--ac-border)] bg-transparent cursor-pointer"
+                />
+                <span className="font-mono-tabular text-xs text-[var(--ac-ink)]">{state.theme.seedColor}</span>
               </div>
             </div>
 
-            <div className="ac-surface p-5 flex flex-wrap items-center justify-between gap-3">
+            {/* Material You Switches */}
+            <div className="pt-4 border-t border-[var(--ac-border)] grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-2">
+              <AtlasSwitch
+                id="sw-oled"
+                checked={Boolean(state.oledBlackEnabled)}
+                onChange={(checked) =>
+                  setState((prev) => ({
+                    ...prev,
+                    oledBlackEnabled: checked,
+                    darkModePreference: checked ? 'dark' : prev.darkModePreference,
+                  }))
+                }
+                label={state.uxMode === 'principiante' ? 'Negro profundo' : 'Negro puro OLED'}
+                description="#000000 real para ahorrar energía en OLED."
+              />
+              <AtlasSwitch
+                id="sw-adaptive"
+                checked={Boolean(state.adaptiveAccentEnabled ?? true)}
+                onChange={(checked) => setState((prev) => ({ ...prev, adaptiveAccentEnabled: checked }))}
+                label="Acento adaptativo"
+                description="Ajusta énfasis según estado y alertas."
+              />
+              <AtlasSwitch
+                id="sw-contrast"
+                checked={Boolean(state.highContrastEnabled)}
+                onChange={(checked) => setState((prev) => ({ ...prev, highContrastEnabled: checked }))}
+                label="Alto contraste"
+                description="Lectura WCAG AAA y bordes reforzados."
+              />
+            </div>
+
+            <div className="pt-3 border-t border-[var(--ac-border)] flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-semibold">Modo de interfaz</h2>
-                <p className="text-xs text-[var(--ac-ink-muted)]">
-                  Principiante prioriza seguridad guiada; Avanzado expone detalle técnico.
+                <p className="text-xs font-semibold text-[var(--ac-ink)]">Frases diarias, consejos y datos curiosos</p>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                  Muestra una frase corta local al abrir la app o cambiar de pestaña.
                 </p>
               </div>
-              <div className="flex gap-1 p-1 ac-surface-muted">
-                {([
-                  { id: 'principiante', label: 'Principiante' },
-                  { id: 'avanzado', label: 'Avanzado' },
-                ] as { id: UxMode; label: string }[]).map((ux) => (
-                  <button
-                    key={ux.id}
-                    type="button"
-                    onClick={() => setState((prev) => ({ ...prev, uxMode: ux.id }))}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[36px] ac-focus ${
-                      state.uxMode === ux.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
-                    }`}
-                  >
-                    {ux.label}
-                  </button>
-                ))}
-              </div>
+              <AtlasSwitch
+                checked={state.dailyPhrasesEnabled ?? true}
+                onChange={(checked) => setState((prev) => ({ ...prev, dailyPhrasesEnabled: checked }))}
+                label="Frases diarias"
+              />
             </div>
-          </div>
 
-          {/* 9 Theme Presets (4 dark + 4 light + Material You) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {THEME_PRESETS.map((preset) => {
-              const isPresetActive = (state.useV4ExpressiveTheme === false) && !state.activeCustomThemeId;
-              const active = isPresetActive && (state.theme.id === preset.id);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyThemePreset(preset)}
-                  className={`ac-surface p-3 text-left transition-colors ac-focus ${
-                    active ? 'border-[var(--ac-accent)] ring-1 ring-[var(--ac-accent)]' : ''
-                  }`}
-                >
-                  <div
-                    className="h-10 rounded-lg border border-black/10 flex items-end justify-between p-1.5"
-                    style={{ backgroundColor: preset.isDark ? '#0E1113' : '#F4F7F6' }}
-                  >
-                    <span className="h-3 w-8 rounded-full" style={{ backgroundColor: preset.seedColor }} />
-                    <span className={`text-[10px] font-mono-tabular font-medium ${active ? 'text-[var(--ac-accent)] font-semibold' : ''}`} style={{ color: active ? undefined : preset.isDark ? '#9BA6AE' : '#52625D' }}>
-                      {active ? 'Activo' : preset.isDark ? 'Oscuro' : 'Claro'}
-                    </span>
-                  </div>
-                  <p className="text-xs font-medium mt-2 leading-tight truncate">{preset.name}</p>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-7 ac-surface p-6 space-y-5">
-              <h2 className="font-display text-lg font-semibold">Ajuste fino en vivo y QR</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Unified Escala de interfaz (replaces separate corner radius & font scale sliders) */}
+            <div className="pt-4 border-t border-[var(--ac-border)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Color semilla Material You</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={state.theme.seedColor}
-                      onChange={(e) =>
+                  <p className="text-xs font-semibold text-[var(--ac-ink)]">Escala de interfaz</p>
+                  <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                    Un único control coherente que ajusta tipografía y radios de esquina en toda la app.
+                  </p>
+                </div>
+                <span className="font-mono-tabular text-xs font-semibold text-[var(--ac-accent)]">
+                  {activeUiScale.toFixed(2)}x
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Escala de interfaz"
+                min={0.85}
+                max={1.25}
+                step={0.05}
+                value={activeUiScale}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setState((prev) => ({
+                    ...prev,
+                    uiScale: val,
+                    theme: { ...prev.theme, fontScale: val },
+                  }));
+                }}
+                className="w-full accent-[var(--ac-accent)]"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex gap-1.5">
+                  {[0.85, 1.0, 1.15, 1.25].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
                         setState((prev) => ({
                           ...prev,
-                          theme: { ...prev.theme, id: 'material-you', seedColor: e.target.value },
+                          uiScale: preset,
+                          theme: { ...prev.theme, fontScale: preset },
                         }))
                       }
-                      className="h-10 w-14 rounded border border-[var(--ac-border)] bg-transparent cursor-pointer"
-                    />
-                    <span className="font-mono-tabular text-xs">{state.theme.seedColor}</span>
-                  </div>
+                      className={`px-2.5 py-1 text-xs font-mono-tabular rounded-lg border ac-focus ${
+                        Math.abs(activeUiScale - preset) < 0.01
+                          ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold'
+                          : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]'
+                      }`}
+                    >
+                      {preset.toFixed(2)}x
+                    </button>
+                  ))}
                 </div>
 
-                <div>
-                  <label className="block text-xs text-[var(--ac-ink-muted)] mb-1.5">Radio de esquinas</label>
-                  <div className="flex gap-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-[var(--ac-ink-muted)]">Densidad:</span>
+                  <div className="flex gap-1 p-0.5 ac-surface-muted">
                     {([
-                      { id: 'compact', label: 'Compacto' },
-                      { id: 'medium', label: 'Medio' },
-                      { id: 'expressive', label: 'Expresivo' },
-                    ] as { id: RadiusPreset; label: string }[]).map((r) => (
+                      { id: 'compact', label: 'Compacta' },
+                      { id: 'comfortable', label: 'Normal' },
+                      { id: 'spacious', label: 'Amplia' },
+                    ] as { id: UiDensity; label: string }[]).map((d) => (
                       <button
-                        key={r.id}
+                        key={d.id}
                         type="button"
-                        onClick={() =>
-                          setState((prev) => ({ ...prev, theme: { ...prev.theme, radius: r.id } }))
-                        }
-                        className={`flex-1 py-2 text-xs rounded-[var(--ac-radius-sm)] border min-h-[38px] ac-focus ${
-                          state.theme.radius === r.id
-                            ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
-                            : 'border-[var(--ac-border)]'
+                        onClick={() => setState((prev) => ({ ...prev, uiDensity: d.id }))}
+                        className={`px-2 py-1 text-[11px] font-medium rounded-md ac-focus ${
+                          (state.uiDensity ?? 'comfortable') === d.id
+                            ? 'bg-[var(--ac-surface)] shadow-sm text-[var(--ac-ink)]'
+                            : 'text-[var(--ac-ink-muted)]'
                         }`}
                       >
-                        {r.label}
+                        {d.label}
                       </button>
                     ))}
                   </div>
                 </div>
-
-                <div>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-[var(--ac-ink-muted)]">
-                      {state.uxMode === 'principiante' ? 'Suavidad de fondo' : 'Desenfoque (blur)'}
-                    </span>
-                    <span className="font-mono-tabular">{state.theme.blurPx}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    value={state.theme.blurPx}
-                    onChange={(e) =>
-                      setState((prev) => ({
-                        ...prev,
-                        theme: { ...prev.theme, blurPx: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-[var(--ac-accent)]"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-[var(--ac-ink-muted)]">Escala tipográfica (0.85x–1.30x)</span>
-                    <span className="font-mono-tabular">{state.theme.fontScale.toFixed(2)}x</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.85}
-                    max={1.30}
-                    step={0.05}
-                    value={state.theme.fontScale}
-                    onChange={(e) =>
-                      setState((prev) => ({
-                        ...prev,
-                        theme: { ...prev.theme, fontScale: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-[var(--ac-accent)]"
-                  />
-                </div>
               </div>
+            </div>
+
+            {/* Redesigned Logo & 6 Launcher Icon Variants */}
+            <div className="pt-4 border-t border-[var(--ac-border)] space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-[var(--ac-ink)]">Icono de Atlas Core</p>
+                  <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                    En el APK Android cambia el icono real del lanzador mediante <span className="font-mono-tabular">activity-alias</span>. En la vista previa web actualiza el emblema del encabezado y el favicon de la pestaña.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setState((prev) => ({ ...prev, launcherIconId: DEFAULT_LAUNCHER_ICON_ID }));
+                    pushToast('Icono restaurado al original «Esmeralda Atlas».', 'ok');
+                  }}
+                  className="ac-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 ac-focus"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Original
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {LAUNCHER_ICON_VARIANTS.map((variant) => {
+                  const selected = activeIcon.id === variant.id;
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onClick={() => {
+                        setState((prev) => ({ ...prev, launcherIconId: variant.id }));
+                        pushToast(`Icono «${variant.label}» seleccionado.`, 'ok');
+                      }}
+                      className={`p-3 rounded-[var(--ac-radius)] border text-left flex items-center gap-3 transition-all ac-focus ${
+                        selected
+                          ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
+                          : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
+                      }`}
+                    >
+                      <svg width="40" height="40" viewBox="0 0 64 64" fill="none" className="shrink-0" aria-hidden="true">
+                        <rect width="64" height="64" rx="18" fill={variant.bgHex} />
+                        <circle cx="32" cy="32" r="21.5" stroke={variant.accentHex} strokeWidth="2.8" strokeOpacity="0.72" />
+                        <path d="M32 14.5L48 46H39.8L32 29.2L24.2 46H16L32 14.5Z" fill={variant.fgHex} />
+                        <circle cx="32" cy="44" r="3.6" fill={variant.accentHex} />
+                      </svg>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold truncate">{variant.label}</p>
+                          {selected && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
+                              Activo
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] truncate mt-0.5">{variant.subtitle}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 ac-surface p-6 space-y-5">
+              <h2 className="font-display text-lg font-semibold">Guardar y compartir tema</h2>
 
               <div className="pt-4 border-t border-[var(--ac-border)] flex flex-col sm:flex-row gap-2">
                 <input

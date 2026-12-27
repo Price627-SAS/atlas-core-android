@@ -20,6 +20,14 @@ import {
   probeBrowserGpuHonest,
 } from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
+import { AtlasSwitch } from './AtlasSwitch';
+import {
+  clampHudScale,
+  HUD_MAX_SCALE,
+  HUD_MIN_SCALE,
+  HudDisplayMode,
+  normalizeHudMode,
+} from '../core/hudBounds';
 
 interface HerramientasViewProps {
   activeCategory?: HerramientasCategory;
@@ -538,6 +546,86 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
               </div>
 
               <div className="pt-3 border-t border-[var(--ac-border)] space-y-3">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-[var(--ac-ink-muted)] block">Modo del HUD</span>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+                    {([
+                      { id: 'minimal', label: 'Píldora mínima' },
+                      { id: 'compact', label: 'Compacto' },
+                      { id: 'expanded', label: 'Expandido' },
+                    ] as const).map((m) => {
+                      const activeMode: HudDisplayMode = normalizeHudMode(
+                        state.apexConfig.overlayDisplayMode,
+                        state.apexConfig.overlayCollapsed,
+                      );
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              apexConfig: {
+                                ...prev.apexConfig,
+                                overlayDisplayMode: m.id,
+                                overlayCollapsed: m.id !== 'expanded',
+                              },
+                            }))
+                          }
+                          className={`px-2 py-1.5 rounded-full text-xs font-semibold transition-colors ac-focus ${
+                            activeMode === m.id
+                              ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
+                              : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-medium text-[var(--ac-ink)]">Tamaño real del HUD</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={HUD_MIN_SCALE}
+                      max={HUD_MAX_SCALE}
+                      step={0.05}
+                      value={clampHudScale(state.apexConfig.overlayScale)}
+                      aria-label="Tamaño real del HUD"
+                      onChange={(e) => {
+                        const next = clampHudScale(parseFloat(e.target.value));
+                        setState((prev) => ({
+                          ...prev,
+                          apexConfig: { ...prev.apexConfig, overlayScale: next },
+                        }));
+                      }}
+                      className="w-28 accent-[var(--ac-accent)]"
+                    />
+                    <span className="font-mono-tabular w-10 text-right">
+                      {Math.round(clampHudScale(state.apexConfig.overlayScale) * 100)}%
+                    </span>
+                  </div>
+                </label>
+
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium">
+                    {isBeginner ? 'Imán en los bordes' : 'Ajuste magnético a bordes'}
+                  </span>
+                  <AtlasSwitch
+                    checked={state.apexConfig.overlaySnapEdges ?? true}
+                    label="Ajuste magnético a bordes del HUD"
+                    onChange={(checked) =>
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: { ...prev.apexConfig, overlaySnapEdges: checked },
+                      }))
+                    }
+                  />
+                </div>
+
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
                   <span className="text-sm font-medium">{isBeginner ? 'Mira central para juegos' : 'Mira Táctica (Crosshair)'}</span>
                   <input

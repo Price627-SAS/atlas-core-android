@@ -521,7 +521,9 @@ data class ApexEngineConfig(
     val preferNativeGameOverlay: Boolean = true,
     val overlayOpacity: Float = 0.92f,
     val overlayScale: Float = 1.0f,
-    val overlayCollapsed: Boolean = true
+    val overlayCollapsed: Boolean = true,
+    val overlayDisplayMode: String = "COMPACT",
+    val overlaySnapEdges: Boolean = true
 )
 
 @Serializable
@@ -796,11 +798,20 @@ data class AtlasPersistedState(
     val cleanerSafTreeUris: List<String> = emptyList(),
     val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
     val lastCatalogSyncIso: String = "",
-    val lastCatalogVersion: String = "4.2.8",
+    val lastCatalogVersion: String = "4.2.9",
+    val uiScale: Float = 1.0f,
+    val launcherIconId: String = "default",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),
     val realBenchmarkHistory: List<RealBenchmarkHistoryEntry> = emptyList(),
     val hwuiRendererOverride: String? = null,
     val smallestWidthOverrideDp: Int? = null,
+    val previousSmallestWidthOverrideDp: Int? = null,
+    val resolutionOverride: String? = null,
+    val previousResolutionOverride: String? = null,
+    val dpiOverride: Int? = null,
+    val previousDpiOverride: Int? = null,
+    val lastBootReapplySummary: String = "",
+    val dailyPhrasesEnabled: Boolean = true,
     val lilithActionLog: List<com.atlascore.android.core.ai.LilithToolAuditEntry> = emptyList(),
     val lilithLowRiskAutoApproveToolIds: Set<String> = emptySet(),
     val lilithAdaptiveProfile: com.atlascore.android.core.ai.LilithAdaptiveProfileState = com.atlascore.android.core.ai.LilithAdaptiveProfileState()

@@ -1,27 +1,24 @@
 import React, { useState } from 'react';
-import { Cpu, ShieldCheck, Zap } from 'lucide-react';
+import { AlertTriangle, Cpu, ShieldCheck, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { executeRamCleanup, PROTECTED_RAM_APPS, RamCleanerLevel } from '../core/ramCleaner';
+import { executeRamCleanup, RamCleanResult, RamCleanerLevel } from '../core/ramCleaner';
+import { AtlasSwitch } from './AtlasSwitch';
 import { ConfirmModal } from './ConfirmModal';
 
 export function RamCleanerPanel() {
-  const { state, setState, executePsevj, pushToast } = useAtlas();
+  const { state, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
 
   const [level, setLevel] = useState<RamCleanerLevel>('suave');
   const [confirmMaxima, setConfirmMaxima] = useState(false);
-  const [beforeAfter, setBeforeAfter] = useState<{ before: string; after: string; levelLabel: string; skipped: number } | null>(null);
+  const [includeGamesInMaxima, setIncludeGamesInMaxima] = useState(false);
+  const [lastResult, setLastResult] = useState<RamCleanResult | null>(null);
   const [guardMessage, setGuardMessage] = useState<string | null>(null);
+  const [showClosed, setShowClosed] = useState(true);
+  const [showNonClosable, setShowNonClosable] = useState(true);
 
-  const runCleanup = async (targetLevel: RamCleanerLevel, confirmed: boolean) => {
+  const runCleanup = async (targetLevel: RamCleanerLevel, confirmed: boolean, includeGames: boolean) => {
     const telemetry = state.telemetry;
-    const beforeLabel =
-      telemetry.ramUsedGb !== null && telemetry.ramTotalGb !== null
-        ? `${telemetry.ramUsedGb}/${telemetry.ramTotalGb} GB`
-        : telemetry.ramTotalGb !== null
-          ? `~${telemetry.ramTotalGb} GB (uso real solo en Android)`
-          : 'Solo medible en Android';
-
     const res = executeRamCleanup(
       targetLevel,
       telemetry.ramUsedGb,
@@ -30,12 +27,13 @@ export function RamCleanerPanel() {
       telemetry.batteryPct,
       telemetry.charging,
       confirmed,
+      includeGames,
     );
 
     if (res.thermalBlocked || res.batteryBlocked) {
       pushToast(res.message, 'danger');
       setGuardMessage(res.message);
-      setBeforeAfter(null);
+      setLastResult(null);
       return;
     }
 
@@ -45,40 +43,16 @@ export function RamCleanerPanel() {
     }
 
     setGuardMessage(null);
-    const nextUsed =
-      telemetry.ramUsedGb !== null
-        ? Math.max(0.8, Math.round((telemetry.ramUsedGb - res.freedGb) * 10) / 10)
-        : null;
-    const afterLabel =
-      nextUsed !== null && telemetry.ramTotalGb !== null
-        ? `${nextUsed}/${telemetry.ramTotalGb} GB`
-        : 'Sin sonda real en navegador (en Android lee memoria antes/después)';
-
-    setBeforeAfter({
-      before: beforeLabel,
-      after: afterLabel,
-      levelLabel: targetLevel === 'suave' ? 'Suave' : targetLevel === 'fuerte' ? 'Fuerte' : 'Máxima',
-      skipped: res.protectedSkippedCount,
-    });
-
-    if (nextUsed !== null) {
-      setState((prev) => ({
-        ...prev,
-        telemetry: {
-          ...prev.telemetry,
-          ramUsedGb: nextUsed,
-        },
-      }));
-    }
+    setLastResult(res);
 
     await executePsevj({
       action:
         targetLevel === 'maxima'
-          ? `Liberar memoria · Máxima (No se puede deshacer en apps cerradas)`
-          : `Liberar memoria (${targetLevel === 'suave' ? 'Suave' : 'Fuerte'})`,
-      moduleId: 'atlas.ram_cleaner',
-      command: `atlas memory clean --level ${targetLevel} --protected-skipped ${res.protectedSkippedCount}`,
-      risk: targetLevel === 'maxima' ? 'Avanzado' : 'Normal',
+          ? `Boost RAM · Máxima (vista previa web; cierre real en APK)`
+          : `Boost RAM · ${targetLevel === 'suave' ? 'Suave' : 'Fuerte'} (vista previa web)`,
+      moduleId: 'atlas.ram_booster',
+      command: `boost:${targetLevel} games=${includeGames ? '1' : '0'} preview=web`,
+      risk: targetLevel === 'maxima' ? 'Riesgo' : 'Normal',
       requiresUid2000: false,
       reversible: false,
       probeStatus: 'APPLIED_NO_PROBE',
@@ -95,12 +69,12 @@ export function RamCleanerPanel() {
           </div>
           <div>
             <h2 className="font-display text-base font-semibold">
-              {isBeginner ? 'Liberar memoria' : 'Limpieza de RAM con guardas y lista intocable'}
+              {isBeginner ? 'Boost agresivo de memoria' : 'Boost agresivo de RAM y cachés (Suave / Fuerte / Máxima)'}
             </h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
               {isBeginner
-                ? 'Cierra tareas inactivas protegiendo tus apps de banco, mensajería y Atlas Core. No promete mejoras mágicas.'
-                : 'Niveles Suave, Fuerte y Máxima con protección de apps intocables, guardas térmicas/batería y lectura antes/después.'}
+                ? 'En el teléfono cierra apps según el nivel que elijas y te muestra cuáles sí se cerraron y cuáles Android bloqueó.'
+                : 'Intenta cerrar apps de usuario y sistema según nivel (Shizuku am force-stop + API estándar + trim-caches), midiendo MemoryInfo real.'}
             </p>
           </div>
         </div>
@@ -113,19 +87,25 @@ export function RamCleanerPanel() {
               onClick={() => setLevel(lvl)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-[10px] min-h-[34px] uppercase tracking-wide ac-focus ${
                 level === lvl
-                  ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shadow-sm'
+                  ? lvl === 'maxima'
+                    ? 'bg-[var(--ac-danger)] text-white shadow-sm'
+                    : 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shadow-sm'
                   : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
               }`}
             >
-              {lvl === 'suave' ? 'Suave' : lvl === 'fuerte' ? 'Fuerte' : 'Máxima'}
+              {lvl === 'suave' ? 'Suave' : lvl === 'fuerte' ? 'Fuerte' : 'Máxima (!)'}
             </button>
           ))}
         </div>
       </div>
 
-      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed px-3 py-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-        Honestidad técnica: Atlas Core no promete liberar RAM imposible ni «multiplicar» memoria física; Android recicla procesos en caché por sí solo y aquí únicamente se recortan tareas inactivas respetando la lista protegida.
-      </p>
+      {/* Honest web preview banner */}
+      <div className="p-3.5 rounded-[14px] bg-[var(--ac-warn-soft)] border border-[var(--ac-warn)]/40 text-xs text-[var(--ac-ink)] flex items-start gap-2.5 leading-relaxed">
+        <AlertTriangle className="w-4 h-4 text-[var(--ac-warn)] shrink-0 mt-0.5" />
+        <div>
+          <strong className="text-[var(--ac-warn)]">Solo simulación de interfaz en navegador:</strong> el cierre real de procesos de usuario/sistema y la medición de RAM antes/después ocurren exclusivamente en el APK Android (vía Shizuku UID 2000 o <code className="font-mono-tabular">ActivityManager</code>). Aquí no se inventan MB liberados. Atlas Core <strong>nunca inyecta código en juegos</strong>.
+        </div>
+      </div>
 
       {guardMessage && (
         <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] border border-[var(--ac-danger)]/40 leading-relaxed">
@@ -133,78 +113,125 @@ export function RamCleanerPanel() {
         </p>
       )}
 
-      {beforeAfter && (
-        <div className="p-3.5 rounded-[var(--ac-radius-sm)] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-1.5 text-xs">
-          <p className="font-semibold text-[var(--ac-ink)]">
-            Resultado ({beforeAfter.levelLabel}) · {beforeAfter.skipped} categorías protegidas intactas
-          </p>
-          <p className="text-[var(--ac-ink-muted)]">
-            <strong>Antes:</strong> {beforeAfter.before}
-          </p>
-          <p className="text-[var(--ac-ink-muted)]">
-            <strong>Después:</strong> {beforeAfter.after}
-          </p>
+      {lastResult && (
+        <div className="p-4 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--ac-ink)]">
+              Estructura del informe ({lastResult.level === 'suave' ? 'Suave' : lastResult.level === 'fuerte' ? 'Fuerte' : 'Máxima'})
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[10px] font-semibold text-[var(--ac-warn)]">
+              Vista previa web · sin sonda real
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="p-3 rounded-[10px] bg-[var(--ac-surface)] border border-[var(--ac-border)]">
+              <p className="text-[10px] text-[var(--ac-ink-muted)]">RAM libre antes</p>
+              <p className="font-semibold font-mono-tabular text-[var(--ac-ink)] mt-0.5">N/D en navegador (en APK: MemoryInfo)</p>
+            </div>
+            <div className="p-3 rounded-[10px] bg-[var(--ac-surface)] border border-[var(--ac-border)]">
+              <p className="text-[10px] text-[var(--ac-ink-muted)]">RAM libre después / diferencia</p>
+              <p className="font-semibold font-mono-tabular text-[var(--ac-ink)] mt-0.5">N/D en navegador (cero cifras inventadas)</p>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed">{lastResult.message}</p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowClosed((v) => !v)}
+              className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-ok)]"
+            >
+              Objetivos a cerrar ({lastResult.closedPreview.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNonClosable((v) => !v)}
+              className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-warn)]"
+            >
+              No cerrables / excluidas ({lastResult.nonClosablePreview.length})
+            </button>
+          </div>
+
+          {showClosed && (
+            <div className="space-y-1 pt-2 border-t border-[var(--ac-border)]">
+              {lastResult.closedPreview.map((app) => (
+                <div key={app.packageName} className="text-[11px] text-[var(--ac-ok)]">
+                  • <strong>{app.label}</strong>{app.isSystem ? ' [Sistema]' : ''} — {app.reason}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showNonClosable && (
+            <div className="space-y-1 pt-2 border-t border-[var(--ac-border)]">
+              {lastResult.nonClosablePreview.map((app) => (
+                <div key={app.packageName} className="text-[11px] text-[var(--ac-ink-muted)]">
+                  • <strong>{app.label}</strong>{app.isSystem ? ' [Sistema]' : ''} — {app.reason}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Protected Apps List (Intocables) */}
-      <div className="p-4 rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ac-ok)]">
-          <ShieldCheck className="w-4 h-4 shrink-0" />
-          <span>Lista protegida intocable (jamás se cierra):</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-          {PROTECTED_RAM_APPS.map((app) => (
-            <div key={app.id} className="p-2 rounded bg-[var(--ac-surface)] border border-[var(--ac-border)] flex items-center justify-between gap-2">
-              <span className="font-medium truncate">{app.name}</span>
-              <span className="text-[10px] font-mono-tabular uppercase px-1.5 py-0.5 rounded bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)]">
-                {app.category}
-              </span>
-            </div>
-          ))}
-        </div>
+      {/* Level description */}
+      <div className="p-3.5 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] flex items-start gap-2.5 text-xs">
+        <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)] shrink-0 mt-0.5" />
+        <p className="text-[var(--ac-ink-muted)] leading-relaxed">
+          {level === 'maxima'
+            ? 'Nivel Máxima (!): intenta cerrar ABSOLUTAMENTE todas las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Refresca cachés y memoria del sistema. Requiere doble confirmación.'
+            : level === 'fuerte'
+              ? 'Nivel Fuerte: detiene todas las apps de usuario no esenciales (force-stop vía Shizuku o API estándar) y recorta cachés internas.'
+              : 'Nivel Suave: limpieza ligera de tareas inactivas respetando banca, mensajería, juegos y apps de sistema.'}
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="text-xs text-[var(--ac-ink-muted)] space-y-0.5">
-          <p>
-            {level === 'maxima'
-              ? 'Nivel Máximo: cierra apps en segundo plano y su trabajo sin guardar (No se puede deshacer en esa sesión).'
-              : level === 'fuerte'
-                ? 'Nivel Fuerte: limpia procesos inactivos respetando las apps protegidas.'
-                : 'Nivel Suave: limpieza ligera sin cerrar sesiones activas.'}
-          </p>
-        </div>
+        <span className="text-[11px] text-[var(--ac-ink-muted)]">
+          Toda ejecución se registra en el Diario con la diferencia real medida.
+        </span>
 
         <button
           type="button"
-          onClick={() => runCleanup(level, level !== 'maxima')}
-          className="ac-btn-primary px-5 py-2.5 text-xs font-bold min-h-[42px] inline-flex items-center gap-2 ac-focus"
+          onClick={() => runCleanup(level, level !== 'maxima', includeGamesInMaxima)}
+          className={`px-5 py-2.5 rounded-[var(--ac-radius-sm)] text-xs font-bold min-h-[42px] inline-flex items-center gap-2 ac-focus ${
+            level === 'maxima'
+              ? 'bg-[var(--ac-danger)] text-white hover:opacity-95'
+              : 'ac-btn-primary'
+          }`}
         >
           <Zap className="w-4 h-4" />
           {level === 'maxima'
-            ? 'Liberar memoria · Máxima (No se puede deshacer)'
-            : isBeginner
-              ? 'Liberar memoria'
-              : `Ejecutar limpieza [${level.toUpperCase()}]`}
+            ? 'Simular Máxima (doble confirmación)'
+            : `Probar nivel ${level === 'suave' ? 'Suave' : 'Fuerte'} (vista previa)`}
         </button>
       </div>
 
       <ConfirmModal
         open={confirmMaxima}
-        title="Limpieza máxima de memoria — No se puede deshacer"
-        description="Vas a cerrar procesos en segundo plano de forma agresiva. Las aplicaciones pausadas podrían cerrarse y perder trabajo o texto sin guardar."
-        warning="No se puede deshacer el cierre de procesos en curso. Se respetan estrictamente tus apps de banco, mensajería, Atlas Core y sistema."
+        title="Boost Máximo — Doble confirmación (irreversible)"
+        description="En el APK Android intentará cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Puede cerrar banca, mensajería, notificaciones o trabajo sin guardar. Atlas Core nunca inyecta en juegos."
+        warning="Las apps que el núcleo Android/OEM impida cerrar se reportarán honestamente con su motivo exacto. En navegador solo se muestra la vista previa."
         requireSecondCheck
         danger
-        secondCheckLabel="Entiendo que esta acción cerrará apps en pausa y NO se puede deshacer."
-        confirmLabel="Liberar memoria (Máxima)"
+        secondCheckLabel="Entiendo el riesgo, que no se puede deshacer y deseo continuar."
+        confirmLabel="Ejecutar Máxima (vista previa)"
         onClose={() => setConfirmMaxima(false)}
         onConfirm={() => {
           setConfirmMaxima(false);
-          runCleanup('maxima', true);
+          runCleanup('maxima', true, includeGamesInMaxima);
         }}
-      />
+      >
+        <div className="p-3 rounded-[10px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+          <AtlasSwitch
+            checked={includeGamesInMaxima}
+            onChange={setIncludeGamesInMaxima}
+            label="Incluir juegos abiertos (solo cierre normal, sin inyección)"
+          />
+        </div>
+      </ConfirmModal>
     </div>
   );
 }

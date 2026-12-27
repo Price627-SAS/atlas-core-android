@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.documentfile.provider.DocumentFile
@@ -150,6 +151,54 @@ enum class StorageScanStatus {
     }
 }
 
+enum class CleanerModule(val label: String, val shortLabel: String, val description: String) {
+    CORPSE_FINDER(
+        "Buscador de cadáveres",
+        "Cadáveres",
+        "Carpetas y restos de aplicaciones que ya desinstalaste."
+    ),
+    SYSTEM_CLEANER(
+        "Limpiador del sistema",
+        "Sistema",
+        "Miniaturas, temporales y registros regenerables."
+    ),
+    APP_CLEANER(
+        "Limpiador de aplicaciones",
+        "Aplicaciones",
+        "Cachés propias y temporales creados por apps accesibles."
+    ),
+    DUPLICATES(
+        "Archivos duplicados",
+        "Duplicados",
+        "Copias idénticas detectadas por tamaño y huella SHA-256."
+    ),
+    LARGE_FILES(
+        "Archivos grandes",
+        "Grandes",
+        "Elementos pesados (≥10 MB) para revisión manual."
+    ),
+    LEFTOVERS(
+        "Restos y descargas",
+        "Restos",
+        "Instaladores APK, descargas antiguas y archivos sueltos."
+    )
+}
+
+enum class AndroidDataAccessStatus(val beginnerLabel: String) {
+    DIRECT_OK("Acceso directo activo"),
+    SAF_GRANTED("Carpeta autorizada por usuario"),
+    SHIZUKU_READY("Lectura asistida disponible (Shizuku)"),
+    BLOCKED_SCOPED_STORAGE("Restringido por Android/MagicOS"),
+    MISSING_FOLDER("Carpeta no encontrada")
+}
+
+data class AndroidDataAccessReport(
+    val subdir: String,
+    val status: AndroidDataAccessStatus,
+    val explanation: String,
+    val howToFix: String
+)
+
 /**
  * Multi-tier Honor / MagicOS / Android 10-16 storage scanner and reversible Trash Vault.
  * Zero invented files, zero silent failures, strict personal/media/banking safety guardrails.
@@ -203,13 +252,151 @@ object AtlasStorageCleaner {
         "cache" -> "Cachés"
         "temp" -> "Temporales y registros"
         "thumbnail" -> "Miniaturas"
-        "leftover" -> "Restos de apps quitadas"
+        "leftover" -> "Cadáveres (apps desinstaladas)"
         "apk" -> "Instaladores APK"
         "download" -> "Descargas antiguas"
         "large" -> "Archivos grandes"
         "duplicate" -> "Archivos repetidos"
         "personal" -> "Protegidos (No tocar)"
         else -> "Otros archivos"
+    }
+
+    fun moduleForItem(item: CleanerFileItem): CleanerModule = when (item.category) {
+        "leftover" -> CleanerModule.CORPSE_FINDER
+        "thumbnail", "temp" -> CleanerModule.SYSTEM_CLEANER
+        "cache" -> CleanerModule.APP_CLEANER
+        "duplicate" -> CleanerModule.DUPLICATES
+        "large" -> CleanerModule.LARGE_FILES
+        else -> CleanerModule.LEFTOVERS
+    }
+
+    fun itemDescription(item: CleanerFileItem): String = when (item.category) {
+        "leftover" -> if (!item.packageOwner.isNullOrBlank()) {
+            "Resto huérfano del paquete desinstalado ${item.packageOwner}."
+        } else {
+            "Resto residual de una aplicación que ya no está instalada."
+        }
+        "cache" -> "Caché temporal recreable automáticamente."
+        "thumbnail" -> "Vista previa en miniatura regenerable."
+        "temp" -> "Archivo temporal o registro antiguo del sistema/app."
+        "apk" -> "Paquete instalador de aplicación (.apk/.xapk)."
+        "duplicate" -> "Copia idéntica de otro archivo existente."
+        "large" -> "Archivo pesado para revisar manualmente."
+        "download" -> "Descarga con más de $OLD_DOWNLOAD_DAYS días de antigüedad."
+        "personal" -> "Archivo personal protegido (nunca se limpia automáticamente)."
+        else -> "Archivo general accesible en la carpeta revisada."
+    }
+
+    fun buildAndroidDataSafInitialUri(subdir: String): String {
+        val clean = subdir.trim('/').replace("/", "%2F")
+        return "content://com.android.externalstorage.documents/document/primary%3A$clean"
+    }
+
+    fun buildAndroidDataSafIntent(subdir: String): Intent {
+        return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(buildAndroidDataSafInitialUri(subdir)))
+            }
+        }
+    }
+
+    fun inspectAndroidDataAccess(
+        context: Context,
+        safTreeUris: List<String> = emptyList(),
+        shizukuAvailable: Boolean = false
+    ): List<AndroidDataAccessReport> {
+        val extRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        val persistedUris = runCatching {
+            safTreeUris + context.contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+        }.getOrDefault(safTreeUris).distinct()
+
+        return listOf("Android/data", "Android/obb").map { subdir ->
+            val encodedSub = subdir.replace("/", "%2F").lowercase()
+            val hasSafForSub = persistedUris.any { uri ->
+                val lower = uri.lowercase()
+                lower.contains(encodedSub) || lower.contains(subdir.lowercase())
+            }
+            val dir = extRoot?.let { File(it, subdir) }
+            val exists = dir?.exists() == true
+            val canDirectList = exists && runCatching { dir?.listFiles() != null }.getOrDefault(false)
+
+            when {
+                canDirectList -> AndroidDataAccessReport(
+                    subdir = subdir,
+                    status = AndroidDataAccessStatus.DIRECT_OK,
+                    explanation = "Atlas Core puede leer $subdir directamente en este dispositivo.",
+                    howToFix = "No necesitas conceder permisos extra para este análisis."
+                )
+                hasSafForSub -> AndroidDataAccessReport(
+                    subdir = subdir,
+                    status = AndroidDataAccessStatus.SAF_GRANTED,
+                    explanation = "Ya autorizaste acceso mediante selector de carpetas del sistema (SAF) a $subdir.",
+                    howToFix = "Puedes re-escanear cuando quieras o revocar el acceso en Ajustes > Aplicaciones."
+                )
+                shizukuAvailable -> AndroidDataAccessReport(
+                    subdir = subdir,
+                    status = AndroidDataAccessStatus.SHIZUKU_READY,
+                    explanation = "Android 11+/MagicOS bloquea el acceso directo, pero Shizuku permite listar restos de $subdir en modo solo lectura.",
+                    howToFix = "Atlas Core detectará restos de apps desinstaladas sin borrar nada sin tu doble confirmación."
+                )
+                !exists -> AndroidDataAccessReport(
+                    subdir = subdir,
+                    status = AndroidDataAccessStatus.MISSING_FOLDER,
+                    explanation = "La ruta $subdir no existe o no es visible en este almacenamiento.",
+                    howToFix = "Comprueba en Almacenamiento del sistema si usas almacenamiento secundario."
+                )
+                else -> AndroidDataAccessReport(
+                    subdir = subdir,
+                    status = AndroidDataAccessStatus.BLOCKED_SCOPED_STORAGE,
+                    explanation = "Android 11+ y Honor/MagicOS bloquean la lectura directa de $subdir por privacidad entre apps (incluso con Acceso a todos los archivos).",
+                    howToFix = "1) Pulsa «Elegir $subdir» para autorizar esa carpeta (o una subcarpeta) con SAF. 2) Si MagicOS oculta el botón «Usar esta carpeta», usa Shizuku en modo solo lectura o limpia cachés desde Almacenamiento del sistema."
+                )
+            }
+        }
+    }
+
+    /**
+     * Pure parser for read-only `ls -1` output on Android/data or Android/obb.
+     * Safe to unit test on JVM without Android framework.
+     */
+    fun parseAndroidDataDirListing(
+        listingOutput: String,
+        androidSub: String,
+        installedPackages: Set<String>,
+        extRootPath: String = "/storage/emulated/0"
+    ): List<CleanerFileItem> {
+        if (listingOutput.isBlank() || installedPackages.isEmpty()) return emptyList()
+        val pkgRegex = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")
+        val installedLower = installedPackages.map { it.lowercase() }.toSet()
+        return listingOutput.lineSequence()
+            .map { it.trim().trimEnd('/') }
+            .filter { it.isNotEmpty() && pkgRegex.matches(it) }
+            .filter { it.lowercase() !in installedLower }
+            .distinct()
+            .take(80)
+            .map { pkg ->
+                val fullPath = "$extRootPath/$androidSub/$pkg"
+                CleanerFileItem(
+                    id = "corpse_${androidSub.replace('/', '_')}_$pkg",
+                    name = "Resto: $pkg",
+                    path = fullPath,
+                    sizeBytes = 0L,
+                    category = "leftover",
+                    lastModifiedMs = 0L,
+                    sourceLabel = "$androidSub (Shizuku solo lectura)",
+                    safetyClass = StorageSafetyClass.MANUAL_REVIEW,
+                    packageOwner = pkg
+                )
+            }
+            .toList()
     }
 
     private fun loadScanIndex(context: Context): Map<String, ScanIndexEntry> {
@@ -308,7 +495,8 @@ object AtlasStorageCleaner {
         safTreeUris: List<String> = emptyList(),
         isCancelled: () -> Boolean = { false },
         onProgress: (String) -> Unit = {},
-        onProgressDetail: (StorageScanProgress) -> Unit = {}
+        onProgressDetail: (StorageScanProgress) -> Unit = {},
+        shizukuDirListing: ((String) -> String?)? = null
     ): StorageScanReport {
         val overview = inspectStorageOverview(context)
         val scanStartedAtMs = System.currentTimeMillis()
@@ -475,7 +663,21 @@ object AtlasStorageCleaner {
                 if (!subDir.exists()) continue
                 val children = runCatching { subDir.listFiles() }.getOrNull()
                 if (children == null) {
-                    warnings += "MagicOS/Android bloqueó la lectura directa de $androidSub (usa «Elegir carpeta» o «Limpiar caché sistema»)."
+                    val listing = shizukuDirListing?.invoke(subDir.absolutePath)
+                    if (!listing.isNullOrBlank()) {
+                        val parsed = parseAndroidDataDirListing(listing, androidSub, installedPackages, extRoot.absolutePath)
+                        parsed.forEach { orphan ->
+                            leftovers += orphan
+                            items.putIfAbsent(orphan.path, orphan)
+                        }
+                        if (parsed.isNotEmpty()) {
+                            warnings += "En $androidSub se detectaron ${parsed.size} carpeta(s) huérfana(s) vía Shizuku solo lectura (tamaño exacto requiere SAF)."
+                        } else {
+                            warnings += "En $androidSub no se detectaron carpetas huérfanas vía Shizuku solo lectura."
+                        }
+                    } else {
+                        warnings += "MagicOS/Android bloqueó la lectura directa de $androidSub. Usa «Elegir $androidSub» (SAF), Shizuku solo lectura o «Almacenamiento del sistema»."
+                    }
                 } else {
                     children.filter { it.isDirectory && "." in it.name && it.name !in installedPackages }
                         .take(80)
@@ -1132,6 +1334,88 @@ object AtlasStorageCleaner {
             probeStatus = if (ok) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
             trashBatchId = batchId,
             message = if (ok) "Restaurado «${target.fileName}»." else "No se pudo restaurar «${target.fileName}»."
+        )
+    }
+
+    fun permanentlyDeleteTrashEntry(
+        context: Context,
+        batchId: String,
+        entryId: String,
+        doubleConfirmed: Boolean
+    ): CleanupOutcome {
+        if (!doubleConfirmed) {
+            return CleanupOutcome(
+                confirmed = false,
+                movedToTrashCount = 0,
+                freedBytes = 0L,
+                probeStatus = StorageProbeStatus.NOT_APPLICABLE,
+                trashBatchId = batchId,
+                message = "Doble confirmación requerida: borrar permanentemente no se puede deshacer."
+            )
+        }
+        val batchDir = File(vaultRoot(context), batchId)
+        val manifestFile = File(batchDir, "manifest.json")
+        val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "No encontrado en Papelera.")
+        val target = batch.entries.firstOrNull { it.id == entryId }
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Elemento no encontrado en Papelera.")
+        val src = File(batchDir, target.vaultFileName)
+        val deleted = !src.exists() || runCatching {
+            if (src.isDirectory) src.deleteRecursively() else src.delete()
+        }.getOrDefault(false)
+        val probe = if (deleted && !src.exists()) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED
+        if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
+            val rest = batch.entries.filterNot { it.id == entryId }
+            if (rest.isEmpty()) runCatching { batchDir.deleteRecursively() }
+            else runCatching { manifestFile.writeText(json.encodeToString(batch.copy(entries = rest))) }
+        }
+        return CleanupOutcome(
+            confirmed = true,
+            movedToTrashCount = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) 1 else 0,
+            freedBytes = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) target.sizeBytes else 0L,
+            probeStatus = probe,
+            trashBatchId = batchId,
+            message = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
+                "Eliminado permanentemente «${target.fileName}» (${formatBytes(target.sizeBytes)}). No se puede deshacer."
+            } else {
+                "No se pudo eliminar «${target.fileName}» de la Papelera."
+            }
+        )
+    }
+
+    fun permanentlyDeleteTrashBatch(
+        context: Context,
+        batchId: String,
+        doubleConfirmed: Boolean
+    ): CleanupOutcome {
+        if (!doubleConfirmed) {
+            return CleanupOutcome(
+                confirmed = false,
+                movedToTrashCount = 0,
+                freedBytes = 0L,
+                probeStatus = StorageProbeStatus.NOT_APPLICABLE,
+                trashBatchId = batchId,
+                message = "Doble confirmación requerida: borrar el lote no se puede deshacer."
+            )
+        }
+        val batchDir = File(vaultRoot(context), batchId)
+        val manifestFile = File(batchDir, "manifest.json")
+        val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
+        val count = batch?.entries?.size ?: 0
+        val bytes = batch?.totalBytes ?: 0L
+        val deleted = !batchDir.exists() || runCatching { batchDir.deleteRecursively() }.getOrDefault(false)
+        val probe = if (deleted && !batchDir.exists()) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED
+        return CleanupOutcome(
+            confirmed = true,
+            movedToTrashCount = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) count else 0,
+            freedBytes = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) bytes else 0L,
+            probeStatus = probe,
+            trashBatchId = batchId,
+            message = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
+                "Lote eliminado permanentemente ($count elemento(s), ${formatBytes(bytes)}). No se puede deshacer."
+            } else {
+                "No se pudo eliminar completamente el lote de la Papelera."
+            }
         )
     }
 

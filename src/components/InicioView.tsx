@@ -28,6 +28,7 @@ import {
 import { useAtlas, resolveUseDark } from '../core/AtlasContext';
 import { computeHealthScore } from '../core/allowlist';
 import { OEM_COMPAT_MATRIX, THEME_PRESETS, V4_PALETTES, resolveTodoListoTarget } from '../core/defaults';
+import { FUNCTION_DIRECTORY_CATEGORIES } from '../core/functionCatalog';
 import { humanizeForBeginners, humanizeProfile } from '../core/antiJargon';
 import {
   compareBenchmarkRuns,
@@ -1079,110 +1080,36 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </div>
       </section>
 
-      {/* 5. Temas Claro / Oscuro con mini vista previa y UN SOLO Activo */}
-      <section className="ac-card-expressive p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* 5. Directorio organizado por categoría (todos los temas viven en Ajustes › Apariencia y temas) */}
+      <section className="ac-card-expressive p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-xl font-bold">Temas Claro y Oscuro</h2>
+            <h2 className="font-display text-xl font-bold">Funciones por categoría</h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-              Cambia cuando quieras entre modo oscuro carbono y modo claro nítido.
+              Todo ordenado en {FUNCTION_DIRECTORY_CATEGORIES.length} áreas claras para encontrar cada función sin perderte.
             </p>
           </div>
-          <div className="flex items-center gap-1.5 p-1 ac-surface-muted w-fit">
-            {([
-              { id: 'dark', label: 'Oscuro', icon: Moon },
-              { id: 'light', label: 'Claro', icon: Sun },
-              { id: 'auto', label: 'Auto', icon: Activity },
-            ] as const).map((opt) => {
-              const Icon = opt.icon;
-              const active = state.darkModePreference === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleSelectMode(opt.id)}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-[12px] min-h-[38px] inline-flex items-center gap-1.5 transition-all ac-focus ${
-                    active
-                      ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
-                      : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate({ section: 'sistema', sistemaTab: 'temas' })}
+            className="text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus w-fit"
+          >
+            Abrir Apariencia y temas →
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {V4_PALETTES.map((pal) => {
-            const active = activePaletteId === pal.id;
-            const previewBg = useDark ? pal.bgDark : '#F4F7F9';
-            const previewCard = useDark ? '#141D2A' : '#FFFFFF';
-            return (
-              <button
-                key={pal.id}
-                type="button"
-                onClick={() => handleSelectPalette(pal.id)}
-                className={`p-3.5 rounded-[20px] border text-left transition-all ac-focus ${
-                  active
-                    ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
-                    : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]/50 hover:border-[var(--ac-border-strong)]'
-                }`}
-              >
-                <div
-                  className="h-16 rounded-[12px] p-2.5 flex flex-col justify-between border border-white/10 mb-3"
-                  style={{ backgroundColor: previewBg }}
-                  aria-hidden="true"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: pal.primary }} />
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: pal.secondary }} />
-                  </div>
-                  <div className="flex gap-1.5">
-                    <div className="h-5 flex-1 rounded-md" style={{ backgroundColor: previewCard }} />
-                    <div className="h-5 w-10 rounded-md" style={{ backgroundColor: pal.primary }} />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-sm font-semibold text-[var(--ac-ink)]">{pal.name}</span>
-                  {active && (
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
-                      Activo
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--ac-ink-muted)] mt-1 leading-snug">
-                  {useDark ? pal.subtitleDark : pal.subtitleLight}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--ac-border)]">
-          <p className="text-xs text-[var(--ac-ink-muted)]">
-            {THEME_PRESETS.length} estilos clásicos adicionales disponibles en Mi teléfono.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {FUNCTION_DIRECTORY_CATEGORIES.map((cat) => (
             <button
+              key={cat.id}
               type="button"
-              onClick={handleRestoreFactoryTheme}
-              className="ac-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 ac-focus"
+              onClick={() => onNavigate(cat.route)}
+              className="p-4 rounded-[var(--ac-radius)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]/55 hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)]/50 text-left transition-all ac-focus"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Restaurar tema de fábrica
+              <p className="text-sm font-semibold text-[var(--ac-ink)]">{cat.title}</p>
+              <p className="text-[11px] text-[var(--ac-ink-muted)] mt-1 leading-snug">{cat.subtitle}</p>
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate({ section: 'sistema' })}
-              className="text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
-            >
-              Ver todos los temas →
-            </button>
-          </div>
+          ))}
         </div>
       </section>
 

@@ -15,6 +15,7 @@ import { decryptJournalEntry, redactDiagnosticText, verifyJournalChain } from '.
 import { PARITY_MATRIX } from '../core/defaults';
 import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { beginnerJournalStatusLabel, formatStorageTrimStatus, humanizeForBeginners } from '../core/antiJargon';
+import { evaluateJournalGuidance, stripTechnicalNoise } from '../core/journalHonesty';
 import { JournalEntry, JournalStatus } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -86,7 +87,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.2.8',
+        app: 'Atlas Core v4.2.9',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -212,15 +213,15 @@ export function DiarioView() {
       return;
     }
     if (format === 'md') {
-      const header = `# Atlas Core v4.2.8 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
-      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.2.8')}`, state.settings.privateDnsHost);
+      const header = `# Atlas Core v4.2.9 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.2.9')}`, state.settings.privateDnsHost);
       downloadTextFile(`atlas-core-diagnostico-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
       pushToast('Informe Markdown exportado (redactado).', 'ok');
       return;
     }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.2.8',
+        app: 'Atlas Core v4.2.9',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -449,36 +450,50 @@ export function DiarioView() {
               /fstrim/i.test(entry.command);
             const trimInfo = isTrimLike ? formatStorageTrimStatus(entry.probeStatus, isBeginner) : null;
 
+            const isFailedEntry =
+              entry.probeStatus === 'PROBE_FAILED' ||
+              entry.status === 'FAILED_VERIFICATION' ||
+              entry.status === 'BLOCKED_ALLOWLIST' ||
+              entry.status === 'BLOCKED_THERMAL';
+            const guidance = evaluateJournalGuidance(
+              entry.action,
+              entry.command,
+              entry.diagnosticDetail,
+              entry.probeStatus,
+              isFailedEntry,
+            );
+
             const statusColor =
-              entry.probeStatus === 'APPLIED_NO_PROBE'
+              guidance.isUnverified || entry.probeStatus === 'APPLIED_NO_PROBE'
                 ? 'var(--ac-warn)'
-                : entry.probeStatus === 'PROBE_FAILED' || entry.status === 'FAILED_VERIFICATION' || entry.status === 'BLOCKED_ALLOWLIST' || entry.status === 'BLOCKED_THERMAL'
+                : isFailedEntry
                   ? 'var(--ac-danger)'
                   : entry.status === 'ROLLED_BACK'
                     ? 'var(--ac-ink-muted)'
                     : 'var(--ac-ok)';
 
             const statusLabel = isBeginner
-              ? beginnerJournalStatusLabel(entry.status, entry.probeStatus)
+              ? guidance.honestStatusLabel || beginnerJournalStatusLabel(entry.status, entry.probeStatus)
               : entry.probeStatus === 'APPLIED_NO_PROBE'
-                ? 'APPLIED_NO_PROBE'
+                ? 'No verificado (APPLIED_NO_PROBE)'
                 : entry.probeStatus === 'PROBE_FAILED'
                   ? 'PROBE_FAILED'
                   : entry.status;
 
-            const simpleTitle = humanizeForBeginners(entry.action, isBeginner);
-            const simpleDetail = trimInfo
-              ? trimInfo.summary
-              : entry.diagnosticDetail
-                ? humanizeForBeginners(entry.diagnosticDetail, isBeginner)
-                : null;
+            const rawHumanTitle = humanizeForBeginners(entry.action, isBeginner);
+            const simpleTitle = isBeginner ? stripTechnicalNoise(rawHumanTitle) : rawHumanTitle;
+            const rawDetail = guidance.plainExplanation
+              ?? (trimInfo ? trimInfo.summary : entry.diagnosticDetail ? humanizeForBeginners(entry.diagnosticDetail, isBeginner) : '');
+            const simpleDetail = rawDetail ? (isBeginner ? stripTechnicalNoise(rawDetail) : rawDetail) : null;
 
             return (
               <div key={entry.id} className="ac-card-expressive p-5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                      <span className="font-mono-tabular text-[var(--ac-ink-muted)]">#{entry.seq}</span>
+                      <span className={isBeginner ? 'text-[var(--ac-ink-muted)]' : 'font-mono-tabular text-[var(--ac-ink-muted)]'}>
+                        #{entry.seq}
+                      </span>
                       <span className="font-semibold" style={{ color: statusColor }}>
                         {statusLabel}
                       </span>
@@ -491,9 +506,14 @@ export function DiarioView() {
                     {simpleDetail && (
                       <p
                         className="text-xs leading-relaxed"
-                        style={{ color: entry.probeStatus === 'APPLIED_NO_PROBE' ? 'var(--ac-warn)' : 'var(--ac-ink-muted)' }}
+                        style={{ color: guidance.isUnverified || entry.probeStatus === 'APPLIED_NO_PROBE' ? 'var(--ac-warn)' : 'var(--ac-ink-muted)' }}
                       >
                         {simpleDetail}
+                      </p>
+                    )}
+                    {guidance.recommendedAction !== 'none' && guidance.actionLabel && (
+                      <p className="text-[11px] font-medium text-[var(--ac-accent)] pt-0.5">
+                        Alternativa segura en APK Android: {guidance.actionLabel}
                       </p>
                     )}
                   </div>

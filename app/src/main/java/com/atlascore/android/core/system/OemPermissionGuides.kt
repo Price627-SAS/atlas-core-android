@@ -302,108 +302,276 @@ object OemPermissionGuides {
         )
     }
 
-    /**
-     * Attempts to open the exact OEM/Android settings screen safely.
-     * Returns false honestly when the device blocks or does not expose the Intent.
-     */
-    fun openPermissionSettings(context: Context, permissionId: CriticalPermissionId): Boolean {
-        val pkgUri = Uri.parse("package:${context.packageName}")
-        val candidates: List<Intent> = when (permissionId) {
-            CriticalPermissionId.BATTERY -> listOf(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri),
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-            )
-            CriticalPermissionId.ALL_FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                listOf(
-                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri),
-                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-                )
-            } else {
-                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
-            }
-            CriticalPermissionId.AUTOSTART -> buildAutostartCandidates(OemCompatibility.detectCurrent().vendor) +
-                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
-            CriticalPermissionId.OVERLAY -> listOf(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-            )
-            CriticalPermissionId.ACCESSIBILITY -> listOf(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                Intent(Settings.ACTION_SETTINGS)
-            )
-            CriticalPermissionId.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                listOf(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-                )
-            } else {
-                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
-            }
-            CriticalPermissionId.USAGE_STATS -> listOf(
-                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-            )
-            CriticalPermissionId.DND_POLICY -> listOf(
-                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-            )
-        }
+    data class RedirectResult(
+        val opened: Boolean,
+        val routeLabel: String,
+        val explanation: String
+    )
+
+    private fun tryLaunchCandidates(
+        context: Context,
+        candidates: List<Triple<Intent, String, String>>,
+        unavailableMessage: String
+    ): RedirectResult {
         val pm = context.packageManager
-        for (intent in candidates) {
+        for ((intent, routeLabel, explanation) in candidates) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val resolved = runCatching { intent.resolveActivity(pm) }.getOrNull()
             if (resolved != null) {
                 val started = runCatching { context.startActivity(intent); true }.getOrDefault(false)
-                if (started) return true
+                if (started) {
+                    return RedirectResult(opened = true, routeLabel = routeLabel, explanation = explanation)
+                }
             }
         }
-        return false
+        return RedirectResult(opened = false, routeLabel = "No disponible", explanation = unavailableMessage)
     }
 
     /**
-     * Opens Android's Running Services inspector with honest fallbacks
-     * (RunningServices -> Developer Options -> App Details).
+     * Attempts to open the exact OEM/Android settings screen safely and returns honest details.
      */
-    fun openRunningServices(context: Context): Boolean {
+    fun openPermissionSettingsWithDetail(context: Context, permissionId: CriticalPermissionId): RedirectResult {
         val pkgUri = Uri.parse("package:${context.packageName}")
-        val candidates = listOf(
-            Intent().apply {
-                component = ComponentName("com.android.settings", "com.android.settings.RunningServices")
-            },
-            Intent().apply {
-                component = ComponentName("com.android.settings", "com.android.settings.Settings\$RunningServicesActivity")
-            },
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        val pm = context.packageManager
-        for (intent in candidates) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { intent.resolveActivity(pm) }.getOrNull() != null) {
-                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+        val candidates: List<Triple<Intent, String, String>> = when (permissionId) {
+            CriticalPermissionId.BATTERY -> listOf(
+                Triple(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri),
+                    "Batería sin restricciones",
+                    "Se abrió la confirmación directa de batería sin restricciones para Atlas Core."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    "Lista de optimización de batería",
+                    "Se abrió la lista del sistema: busca Atlas Core y elige «Sin restricciones»."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                    "Información de Atlas Core",
+                    "Tu fabricante ocultó el acceso directo. Entra en Batería → Sin restricciones."
+                )
+            )
+            CriticalPermissionId.ALL_FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                listOf(
+                    Triple(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri),
+                        "Acceso a todos los archivos (Atlas Core)",
+                        "Se abrió el permiso de acceso a archivos para Atlas Core."
+                    ),
+                    Triple(
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        "Acceso a todos los archivos",
+                        "Se abrió la lista general: selecciona Atlas Core y activa el permiso."
+                    ),
+                    Triple(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                        "Información de Atlas Core",
+                        "Entra en Permisos → Archivos y contenido multimedia."
+                    )
+                )
+            } else {
+                listOf(
+                    Triple(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                        "Información de Atlas Core",
+                        "Activa Almacenamiento dentro de Permisos."
+                    )
+                )
             }
+            CriticalPermissionId.AUTOSTART -> buildAutostartCandidates(OemCompatibility.detectCurrent().vendor).map {
+                Triple(
+                    it,
+                    "Inicio automático del fabricante",
+                    "Se abrió el gestor de inicio automático. Busca Atlas Core y actívalo."
+                )
+            } + listOf(
+                Triple(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                    "Información de Atlas Core",
+                    "No se expuso el menú directo de inicio automático. Revisa Batería o Inicio de apps."
+                )
+            )
+            CriticalPermissionId.OVERLAY -> listOf(
+                Triple(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
+                    "Mostrar sobre otras apps",
+                    "Se abrió el permiso de superposición para el HUD flotante."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                    "Información de Atlas Core",
+                    "Activa «Mostrar sobre otras apps» dentro de Acceso especial."
+                )
+            )
+            CriticalPermissionId.ACCESSIBILITY -> listOf(
+                Triple(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                    "Accesibilidad",
+                    "Se abrió Accesibilidad. Es opcional y solo se usa si activas atajos de pantalla."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_SETTINGS),
+                    "Ajustes del sistema",
+                    "Ve a Accesibilidad → Apps instaladas → Atlas Core."
+                )
+            )
+            CriticalPermissionId.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                listOf(
+                    Triple(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                        "Notificaciones de Atlas Core",
+                        "Se abrió la configuración de notificaciones de Atlas Core."
+                    ),
+                    Triple(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                        "Información de Atlas Core",
+                        "Entra en Notificaciones para permitir los avisos de sesión."
+                    )
+                )
+            } else {
+                listOf(
+                    Triple(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                        "Información de Atlas Core",
+                        "Entra en Notificaciones para permitir los avisos."
+                    )
+                )
+            }
+            CriticalPermissionId.USAGE_STATS -> listOf(
+                Triple(
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                    "Acceso a uso",
+                    "Se abrió Acceso a uso. Selecciona Atlas Core si usas reglas por app."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                    "Información de Atlas Core",
+                    "Ve a Acceso especial → Acceso a uso → Atlas Core."
+                )
+            )
+            CriticalPermissionId.DND_POLICY -> listOf(
+                Triple(
+                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                    "Acceso a No molestar",
+                    "Se abrió el acceso a No molestar para perfiles de juego o estudio."
+                ),
+                Triple(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                    "Información de Atlas Core",
+                    "Ve a Acceso especial → Acceso a No molestar → Atlas Core."
+                )
+            )
         }
-        return false
+        return tryLaunchCandidates(
+            context,
+            candidates,
+            "No se pudo abrir esta pantalla en tu dispositivo. Ábrela manualmente desde Ajustes."
+        )
     }
 
-    fun openDeveloperSettings(context: Context): Boolean {
+    fun openPermissionSettings(context: Context, permissionId: CriticalPermissionId): Boolean =
+        openPermissionSettingsWithDetail(context, permissionId).opened
+
+    /**
+     * Opens Android's Running Services inspector supporting AOSP/MagicOS SubSettings fragments
+     * and honest fallback explanations (never a silent toast without opening a screen).
+     */
+    fun openRunningServicesWithDetail(context: Context): RedirectResult {
+        val pkgUri = Uri.parse("package:${context.packageName}")
         val candidates = listOf(
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.SubSettings")
+                    putExtra(":settings:show_fragment", "com.android.settings.applications.RunningServices")
+                },
+                "Servicios en ejecución",
+                "Se abrió la lista real de Servicios en ejecución del sistema."
+            ),
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.Settings\$RunningServicesActivity")
+                },
+                "Servicios en ejecución",
+                "Se abrió Servicios en ejecución."
+            ),
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.applications.RunningServicesActivity")
+                },
+                "Servicios en ejecución",
+                "Se abrió Servicios en ejecución."
+            ),
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.RunningServices")
+                },
+                "Servicios en ejecución",
+                "Se abrió Servicios en ejecución."
+            ),
+            Triple(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                "Opciones de desarrollador",
+                "Este fabricante restringe el acceso directo a Servicios en ejecución. Dentro de Opciones de desarrollador toca «Servicios en ejecución»."
+            ),
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity")
+                },
+                "Opciones de desarrollador",
+                "Se abrió Opciones de desarrollador. Entra en «Servicios en ejecución»."
+            ),
+            Triple(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
+                "Información de la aplicación",
+                "Se abrió Información de Atlas Core como alternativa porque Servicios en ejecución está oculto en este equipo."
+            ),
+            Triple(
+                Intent(Settings.ACTION_SETTINGS),
+                "Ajustes del sistema",
+                "Se abrió Ajustes. Ve a Sistema → Opciones de desarrollador → Servicios en ejecución."
+            )
         )
-        val pm = context.packageManager
-        for (intent in candidates) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { intent.resolveActivity(pm) }.getOrNull() != null) {
-                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
-            }
-        }
-        return false
+        return tryLaunchCandidates(
+            context,
+            candidates,
+            "No se encontró Servicios en ejecución. Activa Opciones de desarrollador en Ajustes → Acerca del teléfono."
+        )
     }
+
+    fun openRunningServices(context: Context): Boolean = openRunningServicesWithDetail(context).opened
+
+    fun openDeveloperSettingsWithDetail(context: Context): RedirectResult {
+        val candidates = listOf(
+            Triple(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                "Opciones de desarrollador",
+                "Se abrió Opciones de desarrollador."
+            ),
+            Triple(
+                Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity")
+                },
+                "Opciones de desarrollador",
+                "Se abrió Opciones de desarrollador."
+            ),
+            Triple(
+                Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+                "Acerca del teléfono",
+                "Opciones de desarrollador aún está oculto. Toca «Número de compilación» 7 veces en esta pantalla para activarlo."
+            ),
+            Triple(
+                Intent(Settings.ACTION_SETTINGS),
+                "Ajustes del sistema",
+                "Se abrió Ajustes. Ve a Acerca del teléfono → Número de compilación (7 toques)."
+            )
+        )
+        return tryLaunchCandidates(
+            context,
+            candidates,
+            "Abre Ajustes → Sistema → Opciones de desarrollador."
+        )
+    }
+
+    fun openDeveloperSettings(context: Context): Boolean = openDeveloperSettingsWithDetail(context).opened
 
     fun openExternalOfficialUrl(context: Context, url: String): Boolean {
         val allowedPrefixes = listOf(

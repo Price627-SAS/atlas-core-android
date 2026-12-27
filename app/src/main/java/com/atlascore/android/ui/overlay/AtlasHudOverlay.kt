@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Restore
@@ -44,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +82,23 @@ object PixelShiftCalculator {
     }
 }
 
+/**
+ * Theme-synced color tokens passed from the active Atlas Core palette into the floating overlay.
+ */
+data class AtlasHudThemeColors(
+    val surface: Color = Color(0xFF14181F),
+    val surfaceAlt: Color = Color(0xFF1E252E),
+    val ink: Color = Color(0xFFEEF3F7),
+    val inkMuted: Color = Color(0xFF9FB0C0),
+    val accent: Color = Color(0xFF2DD4BF),
+    val accentSoft: Color = Color(0x282DD4BF),
+    val accentInk: Color = Color(0xFF042420),
+    val border: Color = Color(0x33FFFFFF),
+    val ok: Color = Color(0xFF34D399),
+    val warn: Color = Color(0xFFFBBF24),
+    val danger: Color = Color(0xFFF87171)
+)
+
 data class OverlayHudState(
     val tempCelsius: Float = 0f,
     val refreshRateHz: Float = 60f,
@@ -86,13 +107,16 @@ data class OverlayHudState(
     val activeProfileLabel: String = "Equilibrado",
     val activeGameName: String? = null,
     val expanded: Boolean = false,
+    val displayMode: HudDisplayMode = HudDisplayMode.COMPACT,
+    val snapEdges: Boolean = true,
     val thermalWarning: String? = null,
     val firewallActive: Boolean = false,
     val oledPixelShiftEnabled: Boolean = true,
     val opacity: Float = 0.92f,
-    val scale: Float = 1.0f,
+    val scale: Float = 0.85f,
     val isBeginner: Boolean = true,
-    val crosshair: CrosshairConfig = CrosshairConfig()
+    val crosshair: CrosshairConfig = CrosshairConfig(),
+    val themeColors: AtlasHudThemeColors = AtlasHudThemeColors()
 )
 
 @Composable
@@ -101,6 +125,11 @@ fun AtlasHudOverlay(
     onDrag: (dx: Int, dy: Int) -> Unit,
     onDragEnd: () -> Unit = {},
     onToggleExpand: () -> Unit,
+    onChangeDisplayMode: (HudDisplayMode) -> Unit = { mode ->
+        if (mode == HudDisplayMode.EXPANDED && !state.expanded) onToggleExpand()
+        else if (mode != HudDisplayMode.EXPANDED && state.expanded) onToggleExpand()
+    },
+    onToggleSnapEdges: (Boolean) -> Unit = {},
     onSelectQuickProfile: (String) -> Unit,
     onFreeRamNow: () -> Unit,
     onToggleFirewall: (Boolean) -> Unit,
@@ -133,223 +162,352 @@ fun AtlasHudOverlay(
         }
     }
 
-    val accent = Color(0xFF00E5FF)
-    val mintAccent = Color(0xFF34D399)
-    val warnAccent = Color(0xFFF5A524)
-    val critAccent = Color(0xFFFF5A5F)
-    val bg = Color(0xF00D131D)
+    val colors = state.themeColors
     val safeOpacity = HudBoundsCalculator.clampOpacity(state.opacity)
     val safeScale = HudBoundsCalculator.clampScale(state.scale)
-    val borderColor = when {
-        state.tempCelsius >= 42f -> critAccent
-        state.tempCelsius >= 39f -> warnAccent
-        else -> accent.copy(alpha = 0.6f)
+    val effectiveMode = if (state.expanded) HudDisplayMode.EXPANDED else state.displayMode
+    val thermalDotColor = when {
+        state.tempCelsius >= 42f -> colors.danger
+        state.tempCelsius >= 39f -> colors.warn
+        else -> colors.ok
     }
+    val borderColor = when {
+        state.tempCelsius >= 42f -> colors.danger
+        state.tempCelsius >= 39f -> colors.warn
+        else -> colors.accent.copy(alpha = 0.62f)
+    }
+
     val transformModifier = Modifier
         .alpha(safeOpacity)
-        .graphicsLayer(scaleX = safeScale, scaleY = safeScale)
+        .graphicsLayer(
+            scaleX = safeScale,
+            scaleY = safeScale,
+            transformOrigin = TransformOrigin(0f, 0f)
+        )
 
-    if (!state.expanded) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = bg,
-            border = BorderStroke(1.dp, borderColor),
-            tonalElevation = 6.dp,
-            modifier = transformModifier
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
+    val tempStr = if (state.tempCelsius > 0f) String.format(Locale.US, "%.0f°", state.tempCelsius) else "—"
+    val rateStr = state.realFps?.let { "${it.roundToInt()}" } ?: "${state.refreshRateHz.roundToInt()}Hz"
+
+    when (effectiveMode) {
+        HudDisplayMode.MINIMAL -> {
+            // Ultra-compact pill: single glance, tiny footprint, free drag + edge magnet
+            Surface(
+                shape = CircleShape,
+                color = colors.surface.copy(alpha = 0.94f),
+                border = BorderStroke(1.2.dp, borderColor),
+                tonalElevation = 4.dp,
+                modifier = transformModifier
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
+                        }
                     }
-                }
-                .clickable { onToggleExpand() }
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clickable { onChangeDisplayMode(HudDisplayMode.COMPACT) }
             ) {
-                Text("HUD", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                val tempStr = if (state.tempCelsius > 0f) String.format(Locale.US, "%.1f°C", state.tempCelsius) else "N/D"
-                val fpsOrHzStr = state.realFps?.let { "${it.roundToInt()} FPS" } ?: if (state.isBeginner) "Fluidez" else "${state.refreshRateHz.roundToInt()}Hz"
-                val ramStr = if (state.freeRamMb > 0L) "${state.freeRamMb}MB" else "N/D"
-                Text(
-                    text = "$tempStr · $fpsOrHzStr · $ramStr",
-                    color = Color(0xFFEAF6FA),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(thermalDotColor)
+                    )
+                    Text(
+                        text = "$tempStr $rateStr",
+                        color = colors.ink,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
         }
-    } else {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = bg,
-            border = BorderStroke(1.dp, borderColor),
-            tonalElevation = 10.dp,
-            modifier = transformModifier
-                .width(292.dp)
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
+
+        HudDisplayMode.COMPACT -> {
+            val ramStr = if (state.freeRamMb > 0L) "${state.freeRamMb}M" else "—"
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = colors.surface.copy(alpha = 0.95f),
+                border = BorderStroke(1.dp, borderColor),
+                tonalElevation = 6.dp,
+                modifier = transformModifier
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
+                        }
                     }
-                }
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .clickable { onChangeDisplayMode(HudDisplayMode.EXPANDED) }
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = state.activeGameName ?: "HUD Apex Engine",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val headerRateStr = state.realFps?.let {
-                            "${it.roundToInt()} FPS (Panel ${state.refreshRateHz.roundToInt()} Hz)"
-                        } ?: "${state.refreshRateHz.roundToInt()} Hz"
-                        Text(
-                            text = "${String.format(Locale.US, "%.1f", state.tempCelsius)} °C · $headerRateStr · ${state.freeRamMb} MB libre",
-                            color = Color(0xFFA9B7C6),
-                            fontSize = 11.sp
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.IconButton(onClick = onToggleExpand, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.ExpandLess, contentDescription = "Minimizar", tint = Color.White)
-                        }
-                        androidx.compose.material3.IconButton(onClick = onCloseOverlay, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Cerrar HUD", tint = Color(0xFFA9B7C6))
-                        }
-                    }
-                }
-
-                if (!state.thermalWarning.isNullOrBlank()) {
-                    Surface(
-                        color = warnAccent.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, warnAccent.copy(alpha = 0.6f))
-                    ) {
-                        Text(
-                            text = state.thermalWarning,
-                            color = Color(0xFFFFE5B4),
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Perfil instantáneo",
-                    color = Color(0xFFA9B7C6),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    QuickProfileChip(if (state.isBeginner) "Ahorro" else "Ahorro\n0.5x", state.activeProfileLabel.contains("Ahorro"), accent, Modifier.weight(1f)) {
-                        onSelectQuickProfile("ahorro")
-                    }
-                    QuickProfileChip(if (state.isBeginner) "Normal" else "Equilib.\n1.0x", state.activeProfileLabel.contains("Equilibrado") || state.activeProfileLabel.contains("Normal"), accent, Modifier.weight(1f)) {
-                        onSelectQuickProfile("equilibrado")
-                    }
-                    QuickProfileChip(if (state.isBeginner) "Fluidez" else "Apex\nRend.", state.activeProfileLabel.contains("Apex") || state.activeProfileLabel.contains("Rendimiento") || state.activeProfileLabel.contains("Fluidez"), accent, Modifier.weight(1f)) {
-                        onSelectQuickProfile("rendimiento")
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Opacidad", color = Color(0xFFA9B7C6), fontSize = 11.sp)
-                        Text("${(safeOpacity * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
-                    }
-                    Slider(
-                        value = safeOpacity,
-                        onValueChange = onOpacityChange,
-                        valueRange = 0.45f..1.0f,
-                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    Icon(
+                        Icons.Rounded.DragHandle,
+                        contentDescription = "Mover",
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(13.dp)
                     )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Tamaño", color = Color(0xFFA9B7C6), fontSize = 11.sp)
-                        Text("${(safeScale * 100).roundToInt()}%", color = Color.White, fontSize = 11.sp)
-                    }
-                    Slider(
-                        value = safeScale,
-                        onValueChange = onScaleChange,
-                        valueRange = 0.85f..1.25f,
-                        colors = SliderDefaults.colors(thumbColor = mintAccent, activeTrackColor = mintAccent)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(thermalDotColor)
                     )
-                }
-
-                OutlinedButton(
-                    onClick = onFreeRamNow,
-                    modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-                ) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (state.isBeginner) "Liberar memoria ahora" else "Liberar RAM ahora", color = Color.White, fontSize = 12.sp)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = mintAccent, modifier = Modifier.size(16.dp))
-                        Text(if (state.isBeginner) "Red protegida" else "Bloquear red externa", color = Color.White, fontSize = 12.sp)
-                    }
-                    Switch(checked = state.firewallActive, onCheckedChange = onToggleFirewall)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.TrackChanges, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                        Text(if (state.isBeginner) "Mira en pantalla" else "Mira Táctica (Crosshair)", color = Color.White, fontSize = 12.sp)
-                    }
-                    Switch(checked = state.crosshair.enabled, onCheckedChange = onToggleCrosshair)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(if (state.isBeginner) "Proteger pantalla" else "Protección OLED (±2 px)", color = Color(0xFFD8E1EA), fontSize = 11.sp)
-                    Switch(checked = state.oledPixelShiftEnabled, onCheckedChange = onTogglePixelShift)
-                }
-
-                Button(
-                    onClick = onRollbackAll,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF223041))
-                ) {
-                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = Color(0xFFFFB4B4), modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (state.isBeginner) "Restaurar todo" else "Restaurar todo (Rollback)", color = Color.White, fontSize = 12.sp)
+                    Text(
+                        text = tempStr,
+                        color = thermalDotColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = state.realFps?.let { "${it.roundToInt()} FPS" } ?: rateStr,
+                        color = colors.ink,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = ramStr,
+                        color = colors.inkMuted,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
                 }
             }
+        }
+
+        HudDisplayMode.EXPANDED -> {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surface.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, borderColor),
+                tonalElevation = 10.dp,
+                modifier = transformModifier
+                    .width(268.dp)
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.x.roundToInt(), dragAmount.y.roundToInt())
+                        }
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = state.activeGameName ?: "HUD Atlas Core",
+                                color = colors.ink,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            val headerRate = state.realFps?.let {
+                                "${it.roundToInt()} FPS · ${state.refreshRateHz.roundToInt()} Hz"
+                            } ?: "${state.refreshRateHz.roundToInt()} Hz"
+                            Text(
+                                text = "${if (state.tempCelsius > 0f) String.format(Locale.US, "%.1f °C", state.tempCelsius) else "N/D"} · $headerRate · ${state.freeRamMb} MB",
+                                color = colors.inkMuted,
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onChangeDisplayMode(HudDisplayMode.COMPACT) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Rounded.ExpandLess, contentDescription = "Minimizar", tint = colors.ink, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = onCloseOverlay, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Cerrar HUD", tint = colors.inkMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    // 3-state mode switcher: Píldora mínima / Compacto / Expandido
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HudModeChip("Mínima", false, colors, Modifier.weight(1f)) {
+                            onChangeDisplayMode(HudDisplayMode.MINIMAL)
+                        }
+                        HudModeChip("Compacto", false, colors, Modifier.weight(1f)) {
+                            onChangeDisplayMode(HudDisplayMode.COMPACT)
+                        }
+                        HudModeChip("Expandido", true, colors, Modifier.weight(1f)) {
+                            onChangeDisplayMode(HudDisplayMode.EXPANDED)
+                        }
+                    }
+
+                    if (!state.thermalWarning.isNullOrBlank()) {
+                        Surface(
+                            color = colors.warn.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.warn.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = state.thermalWarning,
+                                color = colors.ink,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        QuickProfileChip(if (state.isBeginner) "Ahorro" else "Ahorro", state.activeProfileLabel.contains("Ahorro"), colors, Modifier.weight(1f)) {
+                            onSelectQuickProfile("ahorro")
+                        }
+                        QuickProfileChip(if (state.isBeginner) "Normal" else "Equilib.", state.activeProfileLabel.contains("Equilibrado") || state.activeProfileLabel.contains("Normal"), colors, Modifier.weight(1f)) {
+                            onSelectQuickProfile("equilibrado")
+                        }
+                        QuickProfileChip(if (state.isBeginner) "Fluidez" else "Juego", state.activeProfileLabel.contains("Rendimiento") || state.activeProfileLabel.contains("Fluidez") || state.activeProfileLabel.contains("Jugar"), colors, Modifier.weight(1f)) {
+                            onSelectQuickProfile("rendimiento")
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Opacidad", color = colors.inkMuted, fontSize = 10.sp)
+                            Text("${(safeOpacity * 100).roundToInt()}%", color = colors.ink, fontSize = 10.sp)
+                        }
+                        Slider(
+                            value = safeOpacity,
+                            onValueChange = onOpacityChange,
+                            valueRange = 0.45f..1.0f,
+                            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Tamaño real", color = colors.inkMuted, fontSize = 10.sp)
+                            Text("${(safeScale * 100).roundToInt()}%", color = colors.ink, fontSize = 10.sp)
+                        }
+                        Slider(
+                            value = safeScale,
+                            onValueChange = onScaleChange,
+                            valueRange = HudBoundsCalculator.MIN_SCALE..HudBoundsCalculator.MAX_SCALE,
+                            colors = SliderDefaults.colors(thumbColor = colors.ok, activeTrackColor = colors.ok)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onFreeRamNow,
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.5f))
+                    ) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = colors.accent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.isBeginner) "Liberar memoria ahora" else "Liberar RAM ahora", color = colors.ink, fontSize = 11.sp)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(if (state.isBeginner) "Imán en bordes" else "Efecto imán en bordes", color = colors.ink, fontSize = 11.sp)
+                        Switch(checked = state.snapEdges, onCheckedChange = onToggleSnapEdges)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = colors.ok, modifier = Modifier.size(15.dp))
+                            Text(if (state.isBeginner) "Red protegida" else "Bloquear red externa", color = colors.ink, fontSize = 11.sp)
+                        }
+                        Switch(checked = state.firewallActive, onCheckedChange = onToggleFirewall)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.TrackChanges, contentDescription = null, tint = colors.accent, modifier = Modifier.size(15.dp))
+                            Text(if (state.isBeginner) "Mira en pantalla" else "Mira (Crosshair)", color = colors.ink, fontSize = 11.sp)
+                        }
+                        Switch(checked = state.crosshair.enabled, onCheckedChange = onToggleCrosshair)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(if (state.isBeginner) "Proteger pantalla" else "Protección OLED (±2 px)", color = colors.inkMuted, fontSize = 10.sp)
+                        Switch(checked = state.oledPixelShiftEnabled, onCheckedChange = onTogglePixelShift)
+                    }
+
+                    Button(
+                        onClick = onRollbackAll,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceAlt, contentColor = colors.ink)
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, tint = colors.danger, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.isBeginner) "Restaurar todo" else "Restaurar todo (Rollback)", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudModeChip(
+    label: String,
+    selected: Boolean,
+    colors: AtlasHudThemeColors,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .height(30.dp)
+            .clickable { onClick() },
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) colors.accentSoft else colors.surfaceAlt,
+        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                text = label,
+                color = if (selected) colors.accent else colors.inkMuted,
+                fontSize = 9.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
         }
     }
 }
@@ -358,25 +516,25 @@ fun AtlasHudOverlay(
 private fun QuickProfileChip(
     label: String,
     selected: Boolean,
-    accent: Color,
+    colors: AtlasHudThemeColors,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier
-            .height(42.dp)
+            .height(34.dp)
             .clickable { onClick() },
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) accent.copy(alpha = 0.22f) else Color(0xFF1A2026),
-        border = BorderStroke(1.dp, if (selected) accent else Color(0xFF2C3640))
+        color = if (selected) colors.accentSoft else colors.surfaceAlt,
+        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
             Text(
                 text = label,
-                color = if (selected) accent else Color(0xFFD8E1EA),
+                color = if (selected) colors.accent else colors.ink,
                 fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
             )
         }
     }

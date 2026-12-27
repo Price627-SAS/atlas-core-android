@@ -10,12 +10,13 @@ import { SignedCatalogPanel } from './SignedCatalogPanel';
 
 interface ModulosViewProps {
   onNavigate?: (target: NavSection | AtlasRoute) => void;
+  initialQuery?: string;
 }
 
-export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
+export function ModulosView({ onNavigate, initialQuery }: ModulosViewProps = {}) {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
-  const [tab, setTab] = useState<'declarativos' | 'whitelist' | 'blacklist' | 'fuentes'>('declarativos');
+  const [tab, setTab] = useState<'declarativos' | 'whitelist' | 'blacklist'>('declarativos');
 
   // Allowlist form
   const [wlPrefix, setWlPrefix] = useState('settings put global');
@@ -28,9 +29,6 @@ export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
   const [blKind, setBlKind] = useState<'package' | 'action'>('package');
   const [blReason, setBlReason] = useState('');
   const [unlockTarget, setUnlockTarget] = useState<BlacklistEntry | null>(null);
-
-  // Community source
-  const [newSource, setNewSource] = useState('');
 
   const handleAddAllowlist = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,8 +89,8 @@ export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Catálogo único y seguridad</h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
             {isBeginner
-              ? 'Un solo catálogo con todas las funciones integradas y complementos de la app, más listas de protección.'
-              : 'Catálogo unificado (68 módulos integrados/base/firmados), Lista Blanca/Negra editables y fuentes HTTPS.'}
+              ? 'Un solo catálogo con todas las funciones integradas de Atlas Core, sin descargas obligatorias.'
+              : 'Lista única de módulos integrados (sin requerir descargas) más Lista Blanca y Lista Negra editables.'}
           </p>
         </div>
 
@@ -101,7 +99,6 @@ export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
             { id: 'declarativos', label: `Catálogo único (${10 + state.modules.length + 48})` },
             { id: 'whitelist', label: 'Lista blanca' },
             { id: 'blacklist', label: 'Lista negra' },
-            { id: 'fuentes', label: 'Fuentes HTTPS' },
           ] as const).map((t) => (
             <button
               key={t.id}
@@ -117,7 +114,7 @@ export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
         </div>
       </div>
 
-      {tab === 'declarativos' && <SignedCatalogPanel onNavigate={onNavigate} />}
+      {tab === 'declarativos' && <SignedCatalogPanel onNavigate={onNavigate} initialQuery={initialQuery} />}
 
       {tab === 'whitelist' && (
         <div className="space-y-5">
@@ -364,70 +361,6 @@ export function ModulosView({ onNavigate }: ModulosViewProps = {}) {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {tab === 'fuentes' && (
-        <div className="space-y-5">
-          <div className="ac-surface p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[var(--ac-ok)]" />
-              <h2 className="font-display text-lg font-semibold">
-                {isBeginner ? 'Fuentes seguras comprobadas' : 'Fuentes HTTPS verificadas por SHA-256'}
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">
-              {isBeginner
-                ? 'Solo se aceptan fuentes seguras que se comprueban automáticamente antes de activarse.'
-                : 'Igual que en el APK nativo, solo se admiten fuentes HTTPS explícitas con verificación de firma y SHA-256 antes de activar cualquier extensión.'}
-            </p>
-            <ul className="divide-y divide-[var(--ac-border)] text-xs font-mono-tabular">
-              {state.communitySources.map((src) => (
-                <li key={src} className="py-2 flex items-center justify-between gap-2">
-                  <span className="truncate">{src}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setState((prev) => ({
-                        ...prev,
-                        communitySources: prev.communitySources.filter((s) => s !== src),
-                      }))
-                    }
-                    className="text-[var(--ac-ink-muted)] hover:text-[var(--ac-danger)] px-2 py-1"
-                  >
-                    Quitar
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-col sm:flex-row gap-2 pt-2">
-              <input
-                type="url"
-                value={newSource}
-                onChange={(e) => setNewSource(e.target.value)}
-                placeholder="https://repo.mi-servidor.dev/atlas-modules.json"
-                className="flex-1 px-3 py-2 text-xs font-mono-tabular rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-bg)] ac-focus"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newSource.startsWith('https://')) {
-                    pushToast('Solo se permiten fuentes HTTPS.', 'warn');
-                    return;
-                  }
-                  setState((prev) => ({
-                    ...prev,
-                    communitySources: [...prev.communitySources, newSource.trim()],
-                  }));
-                  setNewSource('');
-                  pushToast('Fuente HTTPS añadida.', 'ok');
-                }}
-                className="ac-btn-secondary px-4 py-2 text-xs font-medium min-h-[38px] whitespace-nowrap ac-focus"
-              >
-                Añadir fuente
-              </button>
-            </div>
           </div>
         </div>
       )}

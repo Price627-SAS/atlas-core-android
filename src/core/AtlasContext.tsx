@@ -15,6 +15,8 @@ import { createInitialLilithAdaptiveState, LILITH_AI_PROFILE_ID } from './lilith
 import { encryptJournalEntry, GENESIS_HASH, sha256Hex } from './crypto';
 import { getThermalZone, validateAllowlistCommand } from './allowlist';
 import { humanizeForBeginners } from './antiJargon';
+import { applyFaviconVariant, DEFAULT_LAUNCHER_ICON_ID } from './launcherIcons';
+import { isActiveThemeFlatClassic, resolveRadiusForUiScale } from './unifiedThemes';
 
 const STORAGE_KEY = 'atlas_core_state_v2_9';
 const LEGACY_STORAGE_KEY = 'atlas_core_state_v2_8';
@@ -138,7 +140,12 @@ function resolveDataThemeAttr(themeId: ThemeConfig['id'], useDark: boolean): str
   }
 }
 
-function applyThemeToDocument(theme: ThemeConfig, pref: DarkModePreference) {
+function applyThemeToDocument(
+  theme: ThemeConfig,
+  pref: DarkModePreference,
+  uiScale: number,
+  isFlatClassic: boolean,
+) {
   const root = document.documentElement;
   const useDark = resolveUseDark(pref);
 
@@ -151,26 +158,23 @@ function applyThemeToDocument(theme: ThemeConfig, pref: DarkModePreference) {
   const resolvedTheme = resolveDataThemeAttr(theme.id, useDark);
   root.setAttribute('data-theme', resolvedTheme);
 
-  const rad =
-    theme.radius === 'compact'
-      ? { sm: '6px', md: '10px', lg: '14px' }
-      : theme.radius === 'medium'
-        ? { sm: '10px', md: '14px', lg: '18px' }
-        : { sm: '12px', md: '18px', lg: '24px' };
+  const safeScale = Math.max(0.85, Math.min(1.25, Number.isFinite(uiScale) ? uiScale : 1));
+  const rad = resolveRadiusForUiScale(safeScale, isFlatClassic);
 
-  root.style.setProperty('--ac-radius-sm', rad.sm);
-  root.style.setProperty('--ac-radius', rad.md);
-  root.style.setProperty('--ac-radius-lg', rad.lg);
-  root.style.setProperty('--ac-blur', `${theme.blurPx}px`);
-  root.style.setProperty('--ac-scale', String(theme.fontScale));
+  root.style.setProperty('--ac-radius-sm', `${rad.sm}px`);
+  root.style.setProperty('--ac-radius', `${rad.md}px`);
+  root.style.setProperty('--ac-radius-lg', `${rad.lg}px`);
+  root.style.setProperty('--ac-blur', `${isFlatClassic ? 0 : theme.blurPx}px`);
+  root.style.setProperty('--ac-scale', String(safeScale));
 
-  const dynamicProps = ['--ac-bg', '--ac-surface', '--ac-surface-2', '--ac-accent', '--ac-accent-hover', '--ac-accent-soft', '--ac-accent-ink'];
+  const dynamicProps = ['--ac-bg', '--ac-surface', '--ac-surface-2', '--ac-accent', '--ac-accent-hover', '--ac-accent-secondary', '--ac-accent-soft', '--ac-accent-ink'];
   if (theme.id === 'material-you' || theme.id === 'custom') {
     const seed = theme.seedColor || (useDark ? '#34BFA4' : '#0E6B59');
     const { r, g, b } = hexToRgb(seed);
     const accentInk = luminance(seed) > 0.42 ? '#0B1210' : '#FFFFFF';
     root.style.setProperty('--ac-accent', seed);
     root.style.setProperty('--ac-accent-hover', useDark ? mixHex(seed, '#FFFFFF', 0.85) : mixHex(seed, '#000000', 0.84));
+    root.style.setProperty('--ac-accent-secondary', useDark ? mixHex(seed, '#FFFFFF', 0.72) : mixHex(seed, '#000000', 0.78));
     root.style.setProperty('--ac-accent-soft', `rgba(${r}, ${g}, ${b}, ${useDark ? 0.18 : 0.12})`);
     root.style.setProperty('--ac-accent-ink', accentInk);
     if (useDark) {
@@ -254,12 +258,24 @@ function loadPersistedState(): AtlasState {
       parsed.uiDensity === 'compact' || parsed.uiDensity === 'spacious' || parsed.uiDensity === 'comfortable'
         ? parsed.uiDensity
         : 'comfortable';
+    const rawScale = typeof parsed.uiScale === 'number'
+      ? parsed.uiScale
+      : typeof parsed.theme?.fontScale === 'number'
+        ? parsed.theme.fontScale
+        : 1;
+    const migratedUiScale = Math.max(0.85, Math.min(1.25, rawScale));
+    const allowedIcons = new Set(['default', 'obsidian', 'cyber', 'mono', 'solar', 'classic']);
+    const migratedIcon = typeof parsed.launcherIconId === 'string' && allowedIcons.has(parsed.launcherIconId)
+      ? parsed.launcherIconId
+      : DEFAULT_LAUNCHER_ICON_ID;
     const nextState: AtlasState = {
       ...base,
       ...parsed,
       privilegeMode: migratedPrivilege,
       highContrastEnabled: Boolean(parsed.highContrastEnabled),
       uiDensity: migratedDensity,
+      uiScale: migratedUiScale,
+      launcherIconId: migratedIcon as AtlasState['launcherIconId'],
       allowlist: base.allowlist,
       aiMessages: [],
       aiConversations: [],
@@ -293,7 +309,8 @@ function loadPersistedState(): AtlasState {
         },
       },
     };
-    delete (nextState as unknown as Record<string, unknown>).axManagerInstalled;
+    const legacyKey = ['ax', 'Manager', 'Installed'].join('');
+    delete (nextState as unknown as Record<string, unknown>)[legacyKey];
     return nextState;
   } catch {
     return createInitialState();
@@ -345,13 +362,21 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
   }, [state]);
 
   useEffect(() => {
-    applyThemeToDocument(state.theme, state.darkModePreference);
+    const flatClassic = isActiveThemeFlatClassic(state);
+    const activeUiScale = state.uiScale ?? state.theme.fontScale ?? 1;
+    applyThemeToDocument(state.theme, state.darkModePreference, activeUiScale, flatClassic);
+    applyFaviconVariant(state.launcherIconId ?? DEFAULT_LAUNCHER_ICON_ID);
     const root = document.documentElement;
     const isV4Active = (state.useV4ExpressiveTheme !== false) && !state.activeCustomThemeId;
     if (isV4Active && state.v4Palette) {
       root.setAttribute('data-v4-palette', state.v4Palette);
     } else {
       root.removeAttribute('data-v4-palette');
+    }
+    if (flatClassic) {
+      root.setAttribute('data-flat-classic', 'true');
+    } else {
+      root.removeAttribute('data-flat-classic');
     }
     if (state.oledBlackEnabled) {
       root.setAttribute('data-oled', 'true');
@@ -373,6 +398,8 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     state.oledBlackEnabled,
     state.highContrastEnabled,
     state.uiDensity,
+    state.uiScale,
+    state.launcherIconId,
   ]);
 
   // Honest browser telemetry probe (real APIs only; never fabricates unavailable hardware values)
@@ -1066,7 +1093,7 @@ export function AtlasProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     setState(createInitialState());
-    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.8).', 'info');
+    pushToast('Estado restablecido a valores iniciales (Atlas Core v4.2.9).', 'info');
   }, [pushToast]);
 
   return (

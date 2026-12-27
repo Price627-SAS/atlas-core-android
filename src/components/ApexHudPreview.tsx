@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flame, GripHorizontal, Shield, Trash2, X } from 'lucide-react';
+import { Flame, GripHorizontal, Magnet, Shield, Trash2, X } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { evaluateThermalGuard } from '../core/diagnosticsAndBench';
 import {
@@ -7,7 +7,14 @@ import {
   clampHudPosition,
   clampHudScale,
   computeSafeHudBounds,
+  HUD_MAX_SCALE,
+  HUD_MIN_SCALE,
+  HUD_SNAP_THRESHOLD_PX,
+  HudDisplayMode,
+  normalizeHudMode,
+  snapHudToEdges,
 } from '../core/hudBounds';
+import { AtlasSwitch } from './AtlasSwitch';
 
 const PIXEL_SHIFT_PATTERN: readonly [number, number][] = [
   [-2, 0],
@@ -24,11 +31,11 @@ export function ApexHudPreview() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
 
-  const persistedCollapsed = state.apexConfig.overlayCollapsed ?? true;
+  const hudMode = normalizeHudMode(state.apexConfig.overlayDisplayMode, state.apexConfig.overlayCollapsed);
+  const snapEdges = state.apexConfig.overlaySnapEdges ?? true;
   const hudOpacity = clampHudOpacity(state.apexConfig.overlayOpacity);
   const hudScale = clampHudScale(state.apexConfig.overlayScale);
 
-  const [expanded, setExpanded] = useState(!persistedCollapsed);
   const [pixelStep, setPixelStep] = useState(0);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
     if (
@@ -49,15 +56,14 @@ export function ApexHudPreview() {
   const oledShiftEnabled = state.apexConfig.oledPixelShiftEnabled;
   const thermal = evaluateThermalGuard(state.telemetry.tempC);
 
-  useEffect(() => {
-    setExpanded(!(state.apexConfig.overlayCollapsed ?? true));
-  }, [state.apexConfig.overlayCollapsed]);
-
-  const setCollapsedPersisted = (nextCollapsed: boolean) => {
-    setExpanded(!nextCollapsed);
+  const setHudModePersisted = (nextMode: HudDisplayMode) => {
     setState((prev) => ({
       ...prev,
-      apexConfig: { ...prev.apexConfig, overlayCollapsed: nextCollapsed },
+      apexConfig: {
+        ...prev.apexConfig,
+        overlayDisplayMode: nextMode,
+        overlayCollapsed: nextMode !== 'expanded',
+      },
     }));
   };
 
@@ -70,8 +76,10 @@ export function ApexHudPreview() {
     const navRect = mobileNav ? mobileNav.getBoundingClientRect() : null;
     const floatingNavHeight = navRect && navRect.height > 0 ? Math.ceil(window.innerHeight - navRect.top) : 16;
 
-    const rawW = hudRef.current?.offsetWidth ?? (expanded ? 286 : 168);
-    const rawH = hudRef.current?.offsetHeight ?? (expanded ? 280 : 42);
+    const fallbackW = hudMode === 'expanded' ? 268 : hudMode === 'minimal' ? 88 : 164;
+    const fallbackH = hudMode === 'expanded' ? 320 : hudMode === 'minimal' ? 28 : 36;
+    const rawW = hudRef.current?.offsetWidth ?? fallbackW;
+    const rawH = hudRef.current?.offsetHeight ?? fallbackH;
     const scaledW = Math.round(rawW * hudScale);
     const scaledH = Math.round(rawH * hudScale);
 
@@ -106,7 +114,7 @@ export function ApexHudPreview() {
       window.removeEventListener('resize', clampCurrent);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hudVisible, expanded, hudScale]);
+  }, [hudVisible, hudMode, hudScale]);
 
   useEffect(() => {
     if (!hudVisible || !oledShiftEnabled) {
@@ -146,17 +154,22 @@ export function ApexHudPreview() {
   const handlePointerUp = () => {
     if (!dragOrigin.current) return;
     dragOrigin.current = null;
-    const saved = latestPosRef.current;
-    if (saved) {
-      setState((prev) => ({
-        ...prev,
-        apexConfig: {
-          ...prev.apexConfig,
-          overlayAnchorX: saved.x,
-          overlayAnchorY: saved.y,
-        },
-      }));
-    }
+    const current = latestPosRef.current;
+    if (!current) return;
+    const bounds = getBounds();
+    const finalPos = snapEdges
+      ? snapHudToEdges(current, bounds, HUD_SNAP_THRESHOLD_PX, false)
+      : clampHudPosition(current, bounds);
+    latestPosRef.current = finalPos;
+    setPos(finalPos);
+    setState((prev) => ({
+      ...prev,
+      apexConfig: {
+        ...prev.apexConfig,
+        overlayAnchorX: finalPos.x,
+        overlayAnchorY: finalPos.y,
+      },
+    }));
   };
 
   const [shiftX, shiftY] = oledShiftEnabled && hudVisible ? PIXEL_SHIFT_PATTERN[pixelStep] : [0, 0];
@@ -170,8 +183,7 @@ export function ApexHudPreview() {
     state.telemetry.tempC !== null
       ? `${state.telemetry.tempC}°C${state.telemetry.isSimulatedTemp ? ' (prueba)' : ''}`
       : 'No disponible';
-  const tempPill =
-    state.telemetry.tempC !== null ? `${state.telemetry.tempC}°C` : 'N/D';
+  const tempPill = state.telemetry.tempC !== null ? `${state.telemetry.tempC}°` : '—';
   const ramLabel =
     state.telemetry.ramUsedGb !== null
       ? `${state.telemetry.ramUsedGb} GB`
@@ -223,22 +235,61 @@ export function ApexHudPreview() {
         </div>
       )}
 
-      {/* Compact carbon/cyan draggable HUD with persisted position, opacity, scale and safe-area clamping */}
+      {/* Theme-matched draggable HUD: Minimal pill / Compact / Expanded, 0.55x–1.25x, magnetic edges */}
       {hudVisible && (
         <div
           ref={hudRef}
-          className="fixed z-[25] pointer-events-none max-w-[min(290px,calc(100vw-24px))] touch-none origin-top-left"
+          className="fixed z-[25] pointer-events-none max-w-[min(276px,calc(100vw-24px))] touch-none origin-top-left"
           style={{
             left: pos ? `${pos.x}px` : undefined,
             right: pos ? undefined : `${EDGE_MARGIN_PX}px`,
             top: pos ? `${pos.y}px` : `calc(env(safe-area-inset-top, 0px) + ${DEFAULT_HEADER_HEIGHT_PX + HEADER_SAFE_GAP_PX}px)`,
             opacity: hudOpacity,
             transform: `translate(${shiftX}px, ${shiftY}px) scale(${hudScale})`,
-            transition: dragOrigin.current ? 'none' : 'transform 220ms ease, opacity 180ms ease',
+            transition: dragOrigin.current ? 'none' : 'left 180ms cubic-bezier(0.16, 1, 0.3, 1), top 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms ease, opacity 160ms ease',
           }}
         >
-          {!expanded ? (
-            <div className="pointer-events-auto flex items-center gap-0.5 rounded-full bg-[#0D131D]/95 text-[#EAF6FA] border border-[#00E5FF]/65 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md text-xs font-mono-tabular">
+          {hudMode === 'minimal' && (
+            <div
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 shadow-lg backdrop-blur-xl text-[11px] font-mono-tabular cursor-grab active:cursor-grabbing select-none"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--ac-surface) 92%, transparent)',
+                border: '1.2px solid var(--ac-border-strong)',
+                color: 'var(--ac-ink)',
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onDoubleClick={() => setHudModePersisted('compact')}
+              title="Doble toque para modo compacto"
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: thermalColor }}
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHudModePersisted('compact');
+                }}
+                className="font-semibold tracking-tight ac-focus rounded"
+              >
+                {tempPill} {state.settings.refreshMode}Hz
+              </button>
+            </div>
+          )}
+
+          {hudMode === 'compact' && (
+            <div
+              className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full shadow-lg backdrop-blur-xl text-xs font-mono-tabular"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--ac-surface) 94%, transparent)',
+                border: '1px solid var(--ac-border-strong)',
+                color: 'var(--ac-ink)',
+              }}
+            >
               <button
                 type="button"
                 aria-label="Arrastrar HUD"
@@ -246,23 +297,33 @@ export function ApexHudPreview() {
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                className="pl-2.5 pr-1 py-2 text-[#8BA2B5] hover:text-[#EAF6FA] cursor-grab active:cursor-grabbing touch-none"
+                className="pl-2.5 pr-1 py-1.5 text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)] cursor-grab active:cursor-grabbing touch-none"
               >
                 <GripHorizontal className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => setCollapsedPersisted(false)}
-                className="flex items-center gap-2 pr-3.5 py-2 ac-focus rounded-r-full"
+                onClick={() => setHudModePersisted('expanded')}
+                className="flex items-center gap-1.5 pr-3 py-1.5 ac-focus rounded-r-full"
                 title="Expandir HUD"
               >
-                <span className="font-bold text-[#00E5FF] tracking-wide">HUD</span>
-                <span className="text-[#9FD8E6]">{isBeginner ? 'Vista web' : `${state.settings.refreshMode}Hz`}</span>
-                <span style={{ color: thermalColor }}>{tempPill}</span>
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: thermalColor }} />
+                <span className="font-bold text-[var(--ac-accent)]">HUD</span>
+                <span className="text-[var(--ac-ink)]">{tempPill}</span>
+                <span className="text-[var(--ac-ink-muted)]">{state.settings.refreshMode}Hz</span>
               </button>
             </div>
-          ) : (
-            <div className="pointer-events-auto rounded-[20px] bg-[#0D131D]/95 text-[#EAF6FA] border border-[#00E5FF]/55 shadow-[0_14px_34px_rgba(0,0,0,0.55)] backdrop-blur-md p-3.5 space-y-3 text-xs">
+          )}
+
+          {hudMode === 'expanded' && (
+            <div
+              className="pointer-events-auto rounded-[22px] shadow-xl backdrop-blur-xl p-3.5 space-y-2.5 text-xs"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--ac-surface) 95%, transparent)',
+                border: '1px solid var(--ac-border-strong)',
+                color: 'var(--ac-ink)',
+              }}
+            >
               <div
                 className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none touch-none"
                 onPointerDown={handlePointerDown}
@@ -271,45 +332,67 @@ export function ApexHudPreview() {
                 onPointerCancel={handlePointerUp}
               >
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <Flame className="w-3.5 h-3.5 text-[#00E5FF] shrink-0" />
+                  <Flame className="w-3.5 h-3.5 text-[var(--ac-accent)] shrink-0" />
                   <span className="font-display font-semibold truncate">
-                    {state.activeGameSession?.gameName ?? 'HUD (Vista previa web)'}
+                    {state.activeGameSession?.gameName ?? 'HUD Atlas Core'}
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCollapsedPersisted(true)}
+                  onClick={() => setHudModePersisted('compact')}
                   aria-label="Contraer HUD"
-                  className="p-1 rounded-full hover:bg-white/10 text-[#8BA2B5] hover:text-white"
+                  className="p-1 rounded-full hover:bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 font-mono-tabular text-[11px] bg-[#141D2A] border border-[#00E5FF]/20 rounded-[12px] p-2.5">
+              {/* 3-state mode switcher */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+                {([
+                  { id: 'minimal', label: 'Mínima' },
+                  { id: 'compact', label: 'Compacto' },
+                  { id: 'expanded', label: 'Expandido' },
+                ] as const).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setHudModePersisted(m.id)}
+                    className={`py-1 px-1.5 rounded-full text-[10px] font-semibold transition-colors ac-focus ${
+                      hudMode === m.id
+                        ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)]'
+                        : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 font-mono-tabular text-[11px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] rounded-[12px] p-2">
                 <div>
-                  <span className="text-[#8BA2B5] block text-[10px]">Temp</span>
-                  <span className="truncate block" style={{ color: thermalColor }}>{tempPill}</span>
+                  <span className="text-[var(--ac-ink-muted)] block text-[10px]">Temp</span>
+                  <span className="truncate block font-semibold" style={{ color: thermalColor }}>{tempPill}</span>
                 </div>
                 <div>
-                  <span className="text-[#8BA2B5] block text-[10px]">{isBeginner ? 'Fluidez' : 'FPS/Hz'}</span>
-                  <span className="truncate block">{isBeginner ? 'N/D' : `N/D · ${state.settings.refreshMode}Hz`}</span>
+                  <span className="text-[var(--ac-ink-muted)] block text-[10px]">{isBeginner ? 'Fluidez' : 'FPS/Hz'}</span>
+                  <span className="truncate block">{isBeginner ? 'N/D' : `${state.settings.refreshMode}Hz`}</span>
                 </div>
                 <div>
-                  <span className="text-[#8BA2B5] block text-[10px]">Memoria</span>
+                  <span className="text-[var(--ac-ink-muted)] block text-[10px]">RAM</span>
                   <span className="truncate block">{state.telemetry.ramUsedGb !== null ? `${state.telemetry.ramUsedGb}G` : 'N/D'}</span>
                 </div>
               </div>
 
-              <p className="text-[10px] text-[#9BB0C2] leading-snug">
+              <p className="text-[10px] text-[var(--ac-ink-muted)] leading-snug">
                 {isBeginner
-                  ? 'Vista previa en el navegador. Temperatura y fluidez reales se leen solo en la app Android.'
-                  : `Simulación web · Temp: ${tempLabel} · RAM: ${ramLabel}. SurfaceFlinger FPS solo en APK nativo.`}
+                  ? 'Vista previa web. La lectura real de temperatura y fluidez ocurre en la app Android.'
+                  : `Vista previa web · Temp: ${tempLabel} · RAM: ${ramLabel}.`}
               </p>
 
-              {/* Persisted opacity & size controls */}
-              <div className="space-y-2 pt-1 border-t border-white/10">
-                <label className="flex items-center justify-between gap-3 text-[11px] text-[#B8CAD9]">
+              {/* Persisted opacity & true compact scale (55%–125%) */}
+              <div className="space-y-2 pt-1 border-t border-[var(--ac-border)]">
+                <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
                   <span>Opacidad</span>
                   <div className="flex items-center gap-2">
                     <input
@@ -326,19 +409,19 @@ export function ApexHudPreview() {
                           apexConfig: { ...prev.apexConfig, overlayOpacity: next },
                         }));
                       }}
-                      className="w-24 accent-[#00E5FF]"
+                      className="w-24 accent-[var(--ac-accent)]"
                     />
-                    <span className="font-mono-tabular w-8 text-right">{Math.round(hudOpacity * 100)}%</span>
+                    <span className="font-mono-tabular w-8 text-right text-[var(--ac-ink)]">{Math.round(hudOpacity * 100)}%</span>
                   </div>
                 </label>
 
-                <label className="flex items-center justify-between gap-3 text-[11px] text-[#B8CAD9]">
+                <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
                   <span>Tamaño</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="range"
-                      min={0.85}
-                      max={1.25}
+                      min={HUD_MIN_SCALE}
+                      max={HUD_MAX_SCALE}
                       step={0.05}
                       value={hudScale}
                       aria-label="Tamaño del HUD"
@@ -349,9 +432,9 @@ export function ApexHudPreview() {
                           apexConfig: { ...prev.apexConfig, overlayScale: next },
                         }));
                       }}
-                      className="w-24 accent-[#34D399]"
+                      className="w-24 accent-[var(--ac-ok)]"
                     />
-                    <span className="font-mono-tabular w-8 text-right">{Math.round(hudScale * 100)}%</span>
+                    <span className="font-mono-tabular w-8 text-right text-[var(--ac-ink)]">{Math.round(hudScale * 100)}%</span>
                   </div>
                 </label>
               </div>
@@ -377,9 +460,9 @@ export function ApexHudPreview() {
                       apply: (s) => s,
                     });
                   }}
-                  className="flex-1 px-2.5 py-1.5 rounded-[12px] bg-[#141D2A] border border-white/15 hover:border-[#00E5FF]/60 inline-flex items-center justify-center gap-1.5 font-medium text-[#EAF6FA]"
+                  className="flex-1 px-2.5 py-1.5 rounded-[12px] ac-btn-secondary inline-flex items-center justify-center gap-1.5 font-medium"
                 >
-                  <Trash2 className="w-3 h-3 text-[#00E5FF]" />
+                  <Trash2 className="w-3 h-3 text-[var(--ac-accent)]" />
                   <span>Liberar memoria</span>
                 </button>
                 <button
@@ -395,50 +478,69 @@ export function ApexHudPreview() {
                   }
                   className={`px-2.5 py-1.5 rounded-[12px] font-medium border ${
                     crosshair.enabled
-                      ? 'border-[#00E5FF] bg-[#00E5FF]/20 text-[#00E5FF]'
-                      : 'border-white/15 bg-[#141D2A] text-[#EAF6FA]'
+                      ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]'
+                      : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] text-[var(--ac-ink)]'
                   }`}
                 >
                   Mira {crosshair.enabled ? 'ON' : 'OFF'}
                 </button>
               </div>
 
-              <label className="flex items-center justify-between gap-2 text-[11px] text-[#B8CAD9] cursor-pointer pt-0.5">
-                <span>{isBeginner ? 'Proteger pantalla' : 'Protección OLED (±2 px / 45 s)'}</span>
-                <input
-                  type="checkbox"
-                  checked={oledShiftEnabled}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setState((prev) => ({
-                      ...prev,
-                      apexConfig: { ...prev.apexConfig, oledPixelShiftEnabled: checked },
-                    }));
-                  }}
-                  className="h-3.5 w-3.5 accent-[#00E5FF]"
-                />
-              </label>
+              <div className="space-y-2 pt-0.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--ac-ink)]">
+                    <Magnet className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
+                    {isBeginner ? 'Imán en bordes' : 'Ajuste magnético a bordes'}
+                  </span>
+                  <AtlasSwitch
+                    checked={snapEdges}
+                    label="Imán en bordes del HUD"
+                    onChange={(checked) =>
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: { ...prev.apexConfig, overlaySnapEdges: checked },
+                      }))
+                    }
+                  />
+                </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 text-[11px]">
-                <span className="inline-flex items-center gap-1 text-[#9BB0C2]">
-                  <Shield className="w-3 h-3 text-[#34D399]" />
-                  {isBeginner
-                    ? state.apexConfig.firewallActive
-                      ? 'Red protegida'
-                      : 'Red normal'
-                    : `VPN ${state.apexConfig.firewallActive ? 'ON (10.0.0.2)' : 'OFF'}`}
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[var(--ac-ink-muted)]">
+                    {isBeginner ? 'Proteger pantalla' : 'Protección OLED (±2 px)'}
+                  </span>
+                  <AtlasSwitch
+                    checked={oledShiftEnabled}
+                    label="Protección OLED del HUD"
+                    onChange={(checked) =>
+                      setState((prev) => ({
+                        ...prev,
+                        apexConfig: { ...prev.apexConfig, oledPixelShiftEnabled: checked },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--ac-border)] text-[11px]">
+                <span className="inline-flex items-center gap-1 text-[var(--ac-ink-muted)]">
+                  <Shield className="w-3 h-3 text-[var(--ac-ok)]" />
+                  {state.apexConfig.firewallActive ? 'Red protegida' : 'Red normal'}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     setState((prev) => ({
                       ...prev,
-                      apexConfig: { ...prev.apexConfig, overlayLiveVisible: false, overlayCollapsed: true },
+                      apexConfig: {
+                        ...prev.apexConfig,
+                        overlayLiveVisible: false,
+                        overlayCollapsed: true,
+                        overlayDisplayMode: 'compact',
+                      },
                     }));
-                    setExpanded(false);
                     pushToast('Vista previa del HUD cerrada.', 'info');
                   }}
-                  className="text-[#9BB0C2] hover:text-white underline"
+                  className="text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)] underline"
                 >
                   Cerrar HUD
                 </button>

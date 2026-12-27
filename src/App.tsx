@@ -25,13 +25,17 @@ import {
   canGoBack,
   canGoForward,
   createInitialNavHistory,
-  getRouteBreadcrumbs,
+  getRouteBreadcrumbItems,
   goBackHistory,
   goForwardHistory,
   isSecondaryRoute,
   NavHistoryState,
+  normalizeRoute,
   pushRouteHistory,
+  serializeRouteToHash,
 } from './core/navigation';
+import { resolveLauncherIcon } from './core/launcherIcons';
+import { APP_VERSION } from './core/updateChecker';
 import { InicioView } from './components/InicioView';
 import { JuegosView } from './components/JuegosView';
 import { HerramientasView } from './components/HerramientasView';
@@ -43,6 +47,7 @@ import { AuditoriaView } from './components/AuditoriaView';
 import { DesarrolladorView } from './components/DesarrolladorView';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ApexHudPreview } from './components/ApexHudPreview';
+import { DailyPhraseBar } from './components/DailyPhraseBar';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'inicio', label: 'Inicio', icon: Home },
@@ -52,12 +57,14 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ cl
   { id: 'sistema', label: 'Ajustes', icon: Settings },
 ];
 
-function AtlasMark() {
+function AtlasMark({ variantId }: { variantId?: string }) {
+  const icon = resolveLauncherIcon(variantId);
   return (
-    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true" className="shrink-0">
-      <rect width="28" height="28" rx="8" fill="var(--ac-accent)" />
-      <path d="M14 6.5L21 20.5H17.4L14 13.2L10.6 20.5H7L14 6.5Z" fill="var(--ac-accent-ink)" />
-      <circle cx="14" cy="19.5" r="1.6" fill="var(--ac-accent-ink)" />
+    <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true" className="shrink-0">
+      <rect width="64" height="64" rx="18" fill={icon.bgHex} />
+      <circle cx="32" cy="32" r="21.5" stroke={icon.accentHex} strokeWidth="2.8" strokeOpacity="0.72" />
+      <path d="M32 14.5L48 46H39.8L32 29.2L24.2 46H16L32 14.5Z" fill={icon.fgHex} />
+      <circle cx="32" cy="44" r="3.6" fill={icon.accentHex} />
     </svg>
   );
 }
@@ -72,7 +79,7 @@ function AtlasShell() {
   const backAvailable = canGoBack(navHistory);
   const forwardAvailable = canGoForward(navHistory);
   const secondary = isSecondaryRoute(currentRoute);
-  const breadcrumbs = getRouteBreadcrumbs(currentRoute);
+  const breadcrumbItems = getRouteBreadcrumbItems(currentRoute);
 
   const labels = NAV_LABELS[state.locale];
 
@@ -87,17 +94,46 @@ function AtlasShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Sync browser Back/Forward history (predictive-style navigation mirror in web preview)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.history.state?.atlasRoute) {
+      window.history.replaceState({ atlasRoute: currentRoute }, '', serializeRouteToHash(currentRoute));
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      const target = ev.state?.atlasRoute as AtlasRoute | undefined;
+      if (!target) return;
+      setNavHistory((prev) => {
+        const backIdx = prev.index - 1;
+        if (backIdx >= 0 && serializeRouteToHash(prev.entries[backIdx]) === serializeRouteToHash(target)) {
+          return { ...prev, index: backIdx };
+        }
+        const fwdIdx = prev.index + 1;
+        if (fwdIdx < prev.entries.length && serializeRouteToHash(prev.entries[fwdIdx]) === serializeRouteToHash(target)) {
+          return { ...prev, index: fwdIdx };
+        }
+        return pushRouteHistory(prev, target);
+      });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const navigate = (next: NavSection | AtlasRoute) => {
-    setNavHistory((prev) => pushRouteHistory(prev, next));
+    const normalized = normalizeRoute(next);
+    setNavHistory((prev) => pushRouteHistory(prev, normalized));
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ atlasRoute: normalized }, '', serializeRouteToHash(normalized));
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBack = () => {
     if (backAvailable) {
       setNavHistory((prev) => goBackHistory(prev));
+      if (typeof window !== 'undefined') window.history.back();
     } else if (secondary) {
-      const fallback: AtlasRoute = { section: 'inicio' };
-      setNavHistory((prev) => pushRouteHistory(prev, fallback));
+      navigate({ section: 'inicio' });
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -105,6 +141,7 @@ function AtlasShell() {
   const handleForward = () => {
     if (!forwardAvailable) return;
     setNavHistory((prev) => goForwardHistory(prev));
+    if (typeof window !== 'undefined') window.history.forward();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -118,13 +155,13 @@ function AtlasShell() {
       {/* Navegación principal */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 my-3 ml-4 rounded-[26px] border border-[var(--ac-border)] bg-[var(--ac-surface)]/95 backdrop-blur-xl shadow-lg sticky top-3 h-[calc(100vh-1.5rem)] z-20">
         <div className="px-5 h-16 flex items-center gap-3 border-b border-[var(--ac-border)]">
-          <AtlasMark />
+          <AtlasMark variantId={state.launcherIconId} />
           <div className="min-w-0">
             <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap block leading-tight">
               Atlas Core
             </span>
             <span className="text-[10px] text-[var(--ac-ink-muted)] font-mono-tabular block leading-none mt-0.5">
-              v4.2.8 · Carbono
+              v{APP_VERSION}
             </span>
           </div>
         </div>
@@ -154,7 +191,7 @@ function AtlasShell() {
 
         <div className="p-4 border-t border-[var(--ac-border)] text-xs text-[var(--ac-ink-muted)] leading-snug rounded-b-[26px]">
           <p className="font-medium text-[var(--ac-ink)]">Atlas Core · Price627-SAS</p>
-          <p className="mt-0.5 font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">Price627-SAS · v4.2.8</p>
+          <p className="mt-0.5 font-mono-tabular text-[10px] text-[var(--ac-ink-muted)]">Price627-SAS · v{APP_VERSION}</p>
         </div>
       </aside>
 
@@ -190,25 +227,10 @@ function AtlasShell() {
 
               {!secondary && !backAvailable && (
                 <div className="lg:hidden flex items-center gap-2 shrink-0">
-                  <AtlasMark />
+                  <AtlasMark variantId={state.launcherIconId} />
                   <span className="font-display text-base font-bold whitespace-nowrap">Atlas Core</span>
                 </div>
               )}
-
-              {/* Simple breadcrumbs */}
-              <nav aria-label="Migas de pan" className="flex items-center gap-1 text-xs sm:text-sm text-[var(--ac-ink-muted)] truncate min-w-0 ml-1">
-                {breadcrumbs.map((crumb, idx) => {
-                  const isLast = idx === breadcrumbs.length - 1;
-                  return (
-                    <React.Fragment key={`${crumb}-${idx}`}>
-                      {idx > 0 && <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />}
-                      <span className={isLast ? 'font-semibold text-[var(--ac-ink)] truncate' : 'truncate'}>
-                        {crumb}
-                      </span>
-                    </React.Fragment>
-                  );
-                })}
-              </nav>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -233,6 +255,34 @@ function AtlasShell() {
               </button>
             </div>
           </div>
+
+          {/* Dedicated breadcrumb row: full readable labels, horizontal scroll if narrow, never P. > C. */}
+          <nav
+            aria-label="Migas de pan"
+            className="flex items-center gap-1.5 text-xs sm:text-[13px] text-[var(--ac-ink)] overflow-x-auto whitespace-nowrap pb-0.5 border-t border-[var(--ac-border)]/60 pt-1.5"
+          >
+            {breadcrumbItems.map((crumb, idx) => {
+              const isLast = idx === breadcrumbItems.length - 1;
+              return (
+                <React.Fragment key={`${crumb.label}-${idx}`}>
+                  {idx > 0 && <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[var(--ac-ink-muted)]" />}
+                  {isLast ? (
+                    <span className="font-semibold text-[var(--ac-accent)] whitespace-nowrap shrink-0">
+                      {crumb.label}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate(crumb.route)}
+                      className="whitespace-nowrap shrink-0 font-medium text-[var(--ac-ink)] hover:text-[var(--ac-accent)] hover:underline ac-focus rounded px-1 py-0.5"
+                    >
+                      {crumb.label}
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </nav>
         </header>
 
         {/* Global visible Revertir banner right after applying any reversible change */}
@@ -268,7 +318,11 @@ function AtlasShell() {
         )}
 
         {/* Active View */}
-        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-36 lg:pb-16 max-w-[1320px] w-full mx-auto min-w-0">
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-36 lg:pb-16 max-w-[1320px] w-full mx-auto min-w-0 space-y-4">
+          <DailyPhraseBar
+            routeKey={serializeRouteToHash(currentRoute)}
+            enabled={state.dailyPhrasesEnabled ?? true}
+          />
           {section === 'inicio' && <InicioView onNavigate={navigate} />}
           {section === 'juegos' && <JuegosView />}
           {section === 'limpiar' && (
@@ -285,9 +339,20 @@ function AtlasShell() {
               onNavigate={navigate}
             />
           )}
-          {section === 'modulos' && <ModulosView onNavigate={navigate} />}
-          {section === 'desarrollador' && <DesarrolladorView onNavigate={navigate} />}
-          {section === 'sistema' && <SistemaView />}
+          {section === 'modulos' && <ModulosView onNavigate={navigate} initialQuery={currentRoute.searchQuery} />}
+          {section === 'desarrollador' && (
+            <DesarrolladorView
+              onNavigate={navigate}
+              initialCategory={currentRoute.devCategory}
+              initialQuery={currentRoute.searchQuery}
+            />
+          )}
+          {section === 'sistema' && (
+            <SistemaView
+              initialTab={currentRoute.sistemaTab}
+              onTabChange={(sistemaTab) => navigate({ section: 'sistema', sistemaTab })}
+            />
+          )}
           {section === 'diario' && <DiarioView />}
           {section === 'auditoria' && <AuditoriaView />}
         </main>

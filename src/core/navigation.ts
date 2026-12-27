@@ -1,25 +1,49 @@
-import { AtlasRoute, HerramientasCategory, LimpiarSubTab, NavSection } from '../types/atlas';
+import { AtlasRoute, HerramientasCategory, LimpiarSubTab, NavSection, SistemaSubTab } from '../types/atlas';
 
 export interface NavHistoryState {
   entries: AtlasRoute[];
   index: number;
 }
 
+export interface BreadcrumbItem {
+  label: string;
+  route: AtlasRoute;
+}
+
 export function normalizeRoute(input: NavSection | AtlasRoute): AtlasRoute {
   const raw: AtlasRoute = typeof input === 'string' ? { section: input } : { ...input };
-  if (raw.section === 'modulos' || raw.section === 'desarrollador' || raw.section === 'sistema' || raw.section === 'diario' || raw.section === 'auditoria') {
-    return { section: raw.section };
-  }
+  const query = raw.searchQuery?.trim() || undefined;
   if (raw.section === 'herramientas') {
     return {
       section: 'herramientas',
       category: raw.category ?? 'pantalla',
+      ...(query ? { searchQuery: query } : {}),
     };
   }
   if (raw.section === 'limpiar') {
     return {
       section: 'limpiar',
       limpiarTab: raw.limpiarTab ?? 'memoria',
+      ...(query ? { searchQuery: query } : {}),
+    };
+  }
+  if (raw.section === 'sistema') {
+    return {
+      section: 'sistema',
+      sistemaTab: raw.sistemaTab ?? 'temas',
+    };
+  }
+  if (raw.section === 'desarrollador') {
+    return {
+      section: 'desarrollador',
+      ...(raw.devCategory ? { devCategory: raw.devCategory } : {}),
+      ...(query ? { searchQuery: query } : {}),
+    };
+  }
+  if (raw.section === 'modulos') {
+    return {
+      section: 'modulos',
+      ...(query ? { searchQuery: query } : {}),
     };
   }
   return { section: raw.section };
@@ -29,13 +53,16 @@ export function routesEqual(a: AtlasRoute, b: AtlasRoute): boolean {
   return (
     a.section === b.section &&
     (a.category ?? undefined) === (b.category ?? undefined) &&
-    (a.limpiarTab ?? undefined) === (b.limpiarTab ?? undefined)
+    (a.limpiarTab ?? undefined) === (b.limpiarTab ?? undefined) &&
+    (a.sistemaTab ?? undefined) === (b.sistemaTab ?? undefined) &&
+    (a.devCategory ?? undefined) === (b.devCategory ?? undefined) &&
+    (a.searchQuery ?? undefined) === (b.searchQuery ?? undefined)
   );
 }
 
-export function createInitialNavHistory(): NavHistoryState {
+export function createInitialNavHistory(initialRoute?: AtlasRoute): NavHistoryState {
   return {
-    entries: [{ section: 'inicio' }],
+    entries: [normalizeRoute(initialRoute ?? { section: 'inicio' })],
     index: 0,
   };
 }
@@ -84,34 +111,86 @@ const LIMPIAR_SUB_LABELS: Record<LimpiarSubTab, string> = {
   restos: 'Restos de apps',
 };
 
-export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
+const SISTEMA_SUB_LABELS: Record<SistemaSubTab, string> = {
+  temas: 'Apariencia y temas',
+  permisos: 'Permisos',
+  idioma: 'Idiomas',
+  respaldo: 'Respaldo',
+  creditos: 'Créditos',
+};
+
+export function getRouteBreadcrumbItems(route: AtlasRoute): BreadcrumbItem[] {
+  const home: BreadcrumbItem = { label: 'Panel', route: { section: 'inicio' } };
   switch (route.section) {
     case 'inicio':
-      return ['Panel'];
+      return [home];
     case 'juegos':
-      return ['Juegos'];
+      return [home, { label: 'Juegos', route: { section: 'juegos' } }];
     case 'limpiar':
-      return ['Limpiar', LIMPIAR_SUB_LABELS[route.limpiarTab ?? 'memoria']];
+      return [
+        home,
+        { label: 'Limpiar', route: { section: 'limpiar', limpiarTab: 'memoria' } },
+        { label: LIMPIAR_SUB_LABELS[route.limpiarTab ?? 'memoria'], route },
+      ];
     case 'herramientas':
-      return ['Panel', CATEGORY_LABELS[route.category ?? 'pantalla']];
+      return [
+        home,
+        { label: CATEGORY_LABELS[route.category ?? 'pantalla'], route },
+      ];
     case 'modulos':
-      return ['Catálogo'];
-    case 'desarrollador':
-      return ['Opciones de desarrollador'];
+      return [home, { label: 'Catálogo único', route: { section: 'modulos' } }];
+    case 'desarrollador': {
+      const items: BreadcrumbItem[] = [
+        home,
+        { label: 'Catálogo', route: { section: 'modulos' } },
+        { label: 'Opciones de desarrollador', route: { section: 'desarrollador' } },
+      ];
+      if (route.devCategory) {
+        items.push({ label: route.devCategory, route });
+      }
+      return items;
+    }
     case 'sistema':
-      return ['Ajustes'];
+      return [
+        home,
+        { label: 'Ajustes', route: { section: 'sistema', sistemaTab: 'temas' } },
+        ...(route.sistemaTab ? [{ label: SISTEMA_SUB_LABELS[route.sistemaTab], route }] : []),
+      ];
     case 'diario':
-      return ['Diario'];
+      return [home, { label: 'Diario', route }];
     case 'auditoria':
-      return ['Permisos'];
+      return [home, { label: 'Permisos por app', route }];
     default:
-      return ['Panel'];
+      return [home];
   }
+}
+
+export function getRouteBreadcrumbs(route: AtlasRoute): string[] {
+  return getRouteBreadcrumbItems(route).map((item) => item.label);
 }
 
 export function isSecondaryRoute(route: AtlasRoute): boolean {
   if (route.section === 'herramientas') return true;
-  if (route.section === 'modulos' || route.section === 'desarrollador' || route.section === 'sistema' || route.section === 'diario' || route.section === 'auditoria') return true;
+  if (
+    route.section === 'modulos' ||
+    route.section === 'desarrollador' ||
+    route.section === 'sistema' ||
+    route.section === 'diario' ||
+    route.section === 'auditoria'
+  ) {
+    return true;
+  }
   if (route.section === 'limpiar' && route.limpiarTab && route.limpiarTab !== 'memoria') return true;
   return false;
+}
+
+export function serializeRouteToHash(route: AtlasRoute): string {
+  const params = new URLSearchParams();
+  if (route.category) params.set('cat', route.category);
+  if (route.limpiarTab) params.set('tab', route.limpiarTab);
+  if (route.sistemaTab) params.set('stab', route.sistemaTab);
+  if (route.devCategory) params.set('dcat', route.devCategory);
+  if (route.searchQuery) params.set('q', route.searchQuery);
+  const qs = params.toString();
+  return `#/${route.section}${qs ? `?${qs}` : ''}`;
 }

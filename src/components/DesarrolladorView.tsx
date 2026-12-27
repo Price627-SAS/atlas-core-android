@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -21,6 +21,8 @@ import { ConfirmModal } from './ConfirmModal';
 
 interface DesarrolladorViewProps {
   onNavigate?: (target: NavSection | AtlasRoute) => void;
+  initialCategory?: string;
+  initialQuery?: string;
 }
 
 const PREVIEW_ONLY_OPTION_IDS = new Set([
@@ -47,12 +49,35 @@ function apiToAndroidLabel(minApi: number): string {
   }
 }
 
-export function DesarrolladorView({ onNavigate }: DesarrolladorViewProps = {}) {
+export function DesarrolladorView({
+  onNavigate,
+  initialCategory,
+  initialQuery,
+}: DesarrolladorViewProps = {}) {
   const { state, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
 
-  const [selectedCategory, setSelectedCategory] = useState<'Todas' | DevOptionCategory>('Todas');
-  const [query, setQuery] = useState('');
+  const resolvedInitCat =
+    initialCategory && DEV_OPTION_CATEGORIES.includes(initialCategory as DevOptionCategory)
+      ? (initialCategory as DevOptionCategory)
+      : 'Todas';
+
+  const [selectedCategory, setSelectedCategory] = useState<'Todas' | DevOptionCategory>(resolvedInitCat);
+  const [query, setQuery] = useState(initialQuery ?? '');
+
+  useEffect(() => {
+    if (initialCategory && DEV_OPTION_CATEGORIES.includes(initialCategory as DevOptionCategory)) {
+      setSelectedCategory(initialCategory as DevOptionCategory);
+    } else if (initialCategory === '') {
+      setSelectedCategory('Todas');
+    }
+  }, [initialCategory]);
+
+  useEffect(() => {
+    if (initialQuery !== undefined) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
   const [overrides, setOverrides] = useState<Record<string, { value: string; label: string; kind: 'normal' | 'optimal' }>>({});
   const [pendingAction, setPendingAction] = useState<{
     spec: DeveloperOptionSpec;

@@ -113,7 +113,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.display_sw",
         title = "Ancho mínimo (sw dp) y DPI",
         category = "Pantalla",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Calcula tu ancho mínimo real y aplica valores seguros (320–720 dp) con restauración inmediata.",
         requirement = "Shizuku UID 2000",
         riskLevel = "Normal",
@@ -125,7 +125,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.gpu_hwui",
         title = "Selector de renderizado GPU (HWUI)",
         category = "Gráficos",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Detecta SoC/GPU real y permite alternar SkiaGL, Vulkan o ANGLE según soporte del teléfono.",
         requirement = "Shizuku UID 2000 + Vulkan compatible",
         riskLevel = "Avanzado",
@@ -137,7 +137,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.dev_options",
         title = "Opciones de desarrollador (9 áreas)",
         category = "Diagnóstico",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Agrupa animaciones, depuración, red, renderizado, entrada, audio, energía, pantalla y servicios.",
         requirement = "Solo lectura o Shizuku / Ajustes Android",
         riskLevel = "Avanzado",
@@ -149,7 +149,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.running_services",
         title = "Servicios en ejecución del sistema",
         category = "Diagnóstico",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Acceso directo al monitor nativo de procesos activos en memoria de Android.",
         requirement = "Ajustes de desarrollador habilitados",
         riskLevel = "Seguro",
@@ -161,7 +161,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.battery_unrestricted",
         title = "Exclusión de optimización de batería",
         category = "Batería",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Abre la solicitud oficial de Android para mantener activas sesiones de juego y reversión automática.",
         requirement = "Permiso manual del usuario en Android",
         riskLevel = "Seguro",
@@ -173,7 +173,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.storage_vault",
         title = "Limpiar espacio y papelera reversible",
         category = "Almacenamiento",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Escaneo real con ruta completa, tipo de archivo, origen, nivel de seguridad y papelera reversible.",
         requirement = "Almacenamiento / Carpeta elegida / Todos los archivos opcional",
         riskLevel = "Seguro",
@@ -185,7 +185,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.thermal_guard",
         title = "Guarda térmica preventiva (≥39–42 °C)",
         category = "Rendimiento",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Supervisa la temperatura real de batería/sistema y pospone tareas pesadas si supera el umbral.",
         requirement = "Sensores integrados",
         riskLevel = "Seguro",
@@ -197,7 +197,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.network_dns",
         title = "Perfiles de DNS privado y prueba de latencia",
         category = "Red",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Mide latencia real TLS y alterna perfiles seguros (Cloudflare, Quad9, Mullvad, AdGuard o Auto).",
         requirement = "Shizuku UID 2000",
         riskLevel = "Normal",
@@ -209,7 +209,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.accessibility_detector",
         title = "Detector automático de juegos en ventana",
         category = "Automatización",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Detecta inicio y salida de juegos sin leer contenido de pantalla ni contraseñas.",
         requirement = "Servicio de Accesibilidad (canRetrieveWindowContent=false)",
         riskLevel = "Seguro",
@@ -221,7 +221,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
         id = "int.panel_diagnostics",
         title = "Comprobación integral (12 puntos)",
         category = "Privacidad",
-        version = "4.2.8",
+        version = "4.2.9",
         plainSummary = "Evalúa memoria, temperatura, almacenamiento, red, permisos, juegos y pantalla en tiempo real.",
         requirement = "Integrado en la app",
         riskLevel = "Seguro",
@@ -234,6 +234,7 @@ private val INTEGRATED_CATALOG_MODULES: List<IntegratedModuleSpec> = listOf(
 @Composable
 fun ModulosCatalogScreen(
     vm: AtlasViewModel,
+    initialQuery: String = "",
     onNavigateCatalogAction: (String) -> Unit = {}
 ) {
     val ac = LocalAtlasColors.current
@@ -248,7 +249,7 @@ fun ModulosCatalogScreen(
     val sdkInt = Build.VERSION.SDK_INT
     val shizukuReady = snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
     var selectedCategory by remember { mutableStateOf("Todas") }
     var statusFilter by remember { mutableStateOf(CatalogStatusFilter.ALL) }
     var riskFilter by remember { mutableStateOf("Todos") }
@@ -256,8 +257,6 @@ fun ModulosCatalogScreen(
     var detailEntry by remember { mutableStateOf<UnifiedCatalogEntry?>(null) }
     var pendingRiskConfirm by remember { mutableStateOf<UnifiedCatalogEntry?>(null) }
     var doubleConfirmCheck by remember { mutableStateOf(false) }
-    var showExtraSection by remember { mutableStateOf(false) }
-    var newSourceUrl by remember { mutableStateOf("") }
 
     // ONE unified catalog: 48 signed packs + 10 core contracts + 10 integrated Android tools, deduplicated by id
     val unifiedEntries = remember(
@@ -654,52 +653,6 @@ fun ModulosCatalogScreen(
         }
 
         item {
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showExtraSection = !showExtraSection },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Sonda de audio y fuentes comunitarias",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ac.ink
-                    )
-                    Text(if (showExtraSection) "Ocultar" else "Ver", color = ac.accent, fontSize = 12.sp)
-                }
-                if (showExtraSection) {
-                    HorizontalDivider(color = ac.border)
-                    Text(
-                        "Audio hardware: NS=${if (audio.noiseSuppressorAvailable) "Sí" else "No"} · AEC=${if (audio.echoCancelerAvailable) "Sí" else "No"} · AGC=${if (audio.autoGainControlAvailable) "Sí" else "No"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ac.ink
-                    )
-                    Text("Salidas activas: ${audio.activeOutputs.joinToString(", ").ifEmpty { "Predeterminada" }}", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-                    Text(AntiJargon.humanizeForBeginners(audio.note, isBeginner), style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-                    HorizontalDivider(color = ac.border)
-                    state.communitySources.forEach { src ->
-                        Text("• $src", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-                    }
-                    OutlinedTextField(
-                        value = newSourceUrl,
-                        onValueChange = { newSourceUrl = it },
-                        label = { Text("https://repo.mi-servidor.dev/catalog.json") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Button(
-                        onClick = {
-                            vm.addCommunitySource(newSourceUrl)
-                            newSourceUrl = ""
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
-                    ) { Text("Añadir fuente HTTPS") }
-                }
-            }
             Spacer(Modifier.height(16.dp))
         }
     }

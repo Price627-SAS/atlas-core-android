@@ -34,34 +34,93 @@ import androidx.compose.ui.unit.sp
 import com.atlascore.android.ui.theme.LocalAtlasColors
 
 /**
- * Exact 1:1 Compose port of the web AtlasMark SVG emblem.
+ * Exact 1:1 Compose port of the redesigned Atlas Core v4.2.9 emblem with compass ring.
+ * Accepts optional explicit colors so the launcher icon preview matches the real activity-alias drawables.
  */
 @Composable
-fun AtlasMark(sizeDp: Dp = 28.dp) {
+fun AtlasMark(
+    sizeDp: Dp = 28.dp,
+    bgColor: Color? = null,
+    fgColor: Color? = null,
+    ringColor: Color? = null
+) {
     val ac = LocalAtlasColors.current
+    val resolvedBg = bgColor ?: ac.accent
+    val resolvedFg = fgColor ?: ac.accentInk
+    val resolvedRing = ringColor ?: ac.accentInk.copy(alpha = 0.45f)
     Canvas(modifier = Modifier.size(sizeDp)) {
         val s = size.minDimension
         drawRoundRect(
-            color = ac.accent,
+            color = resolvedBg,
             size = Size(s, s),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.28f, s * 0.28f)
         )
+        drawCircle(
+            color = resolvedRing,
+            radius = s * 0.34f,
+            center = Offset(s * 0.50f, s * 0.50f),
+            style = Stroke(width = (s * 0.045f).coerceAtLeast(1f))
+        )
         val path = Path().apply {
             moveTo(s * 0.50f, s * 0.23f)
-            lineTo(s * 0.75f, s * 0.73f)
-            lineTo(s * 0.62f, s * 0.73f)
-            lineTo(s * 0.50f, s * 0.47f)
-            lineTo(s * 0.38f, s * 0.73f)
-            lineTo(s * 0.25f, s * 0.73f)
+            lineTo(s * 0.75f, s * 0.72f)
+            lineTo(s * 0.62f, s * 0.72f)
+            lineTo(s * 0.50f, s * 0.46f)
+            lineTo(s * 0.38f, s * 0.72f)
+            lineTo(s * 0.25f, s * 0.72f)
             close()
         }
-        drawPath(path = path, color = ac.accentInk)
+        drawPath(path = path, color = resolvedFg)
         drawCircle(
-            color = ac.accentInk,
-            radius = s * 0.057f,
-            center = Offset(s * 0.50f, s * 0.70f)
+            color = resolvedRing.copy(alpha = 0.95f),
+            radius = s * 0.058f,
+            center = Offset(s * 0.50f, s * 0.69f)
         )
     }
+}
+
+/**
+ * Material You styled switch used across Atlas Core v4.2.9.
+ * Shows an explicit check icon inside the thumb when active and strong outline when off.
+ */
+@Composable
+fun AtlasSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val ac = LocalAtlasColors.current
+    androidx.compose.material3.Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = {
+            if (checked) {
+                Canvas(modifier = Modifier.size(12.dp)) {
+                    val p = Path().apply {
+                        moveTo(size.width * 0.16f, size.height * 0.52f)
+                        lineTo(size.width * 0.40f, size.height * 0.76f)
+                        lineTo(size.width * 0.84f, size.height * 0.24f)
+                    }
+                    drawPath(
+                        path = p,
+                        color = ac.accent,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+        },
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            checkedThumbColor = ac.accentInk,
+            checkedTrackColor = ac.accent,
+            checkedBorderColor = ac.accent,
+            uncheckedThumbColor = ac.inkMuted,
+            uncheckedTrackColor = ac.surface2,
+            uncheckedBorderColor = ac.borderStrong
+        )
+    )
 }
 
 /**

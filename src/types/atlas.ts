@@ -11,11 +11,16 @@ export type NavSection =
 
 export type HerramientasCategory = 'pantalla' | 'rendimiento' | 'apps' | 'avanzado';
 export type LimpiarSubTab = 'memoria' | 'archivos' | 'restos';
+export type SistemaSubTab = 'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos';
+export type LauncherIconId = 'default' | 'obsidian' | 'cyber' | 'mono' | 'solar' | 'classic';
 
 export interface AtlasRoute {
   section: NavSection;
   category?: HerramientasCategory;
   limpiarTab?: LimpiarSubTab;
+  sistemaTab?: SistemaSubTab;
+  devCategory?: string;
+  searchQuery?: string;
 }
 
 export type Locale = 'es' | 'en';
@@ -251,6 +256,8 @@ export interface ApexEngineConfig {
   overlayOpacity?: number;
   overlayScale?: number;
   overlayCollapsed?: boolean;
+  overlayDisplayMode?: 'minimal' | 'compact' | 'expanded';
+  overlaySnapEdges?: boolean;
 }
 
 export interface GameEntry {
@@ -451,6 +458,9 @@ export interface AtlasState {
   oledBlackEnabled?: boolean;
   highContrastEnabled?: boolean;
   uiDensity?: UiDensity;
+  uiScale?: number;
+  dailyPhrasesEnabled?: boolean;
+  launcherIconId?: LauncherIconId;
   adaptiveAccentEnabled?: boolean;
   aiAutonomyMode?: AgentAutonomyMode;
   installedStoreModuleIds?: string[];

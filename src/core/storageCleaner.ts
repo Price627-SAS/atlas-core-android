@@ -303,3 +303,102 @@ export function emptyTrashForever(
     blockedReason: null,
   };
 }
+
+export type CleanerModuleId = 'cadaveres' | 'sistema' | 'apps' | 'duplicados' | 'grandes' | 'restos';
+
+export const CLEANER_MODULES: { id: CleanerModuleId; label: string; description: string }[] = [
+  { id: 'cadaveres', label: 'Cadáveres', description: 'Carpetas y restos de apps que ya desinstalaste.' },
+  { id: 'sistema', label: 'Sistema', description: 'Miniaturas, temporales y registros regenerables.' },
+  { id: 'apps', label: 'Aplicaciones', description: 'Cachés accesibles y temporales de apps.' },
+  { id: 'duplicados', label: 'Duplicados', description: 'Copias idénticas verificadas con SHA-256.' },
+  { id: 'grandes', label: 'Grandes', description: 'Archivos pesados para revisión manual.' },
+  { id: 'restos', label: 'Restos', description: 'Instaladores APK y otros archivos sueltos.' },
+];
+
+export function moduleForFileItem(item: ScannedFileItem): CleanerModuleId {
+  if (item.category === 'leftover') return 'cadaveres';
+  if (item.category === 'thumbnail' || item.category === 'temp') return 'sistema';
+  if (item.category === 'cache') return 'apps';
+  if (item.category === 'duplicate') return 'duplicados';
+  if (item.category === 'large') return 'grandes';
+  return 'restos';
+}
+
+export function describeFileItem(item: ScannedFileItem): string {
+  switch (item.category) {
+    case 'leftover':
+      return 'Resto residual o carpeta huérfana de una app desinstalada.';
+    case 'cache':
+      return 'Caché temporal recreable automáticamente.';
+    case 'thumbnail':
+      return 'Vista previa en miniatura regenerable.';
+    case 'temp':
+      return 'Archivo temporal o registro antiguo.';
+    case 'apk':
+      return 'Paquete instalador de aplicación (.apk/.xapk).';
+    case 'duplicate':
+      return 'Copia idéntica de otro archivo existente.';
+    case 'large':
+      return 'Archivo pesado para revisión manual.';
+    default:
+      return 'Archivo general en la carpeta analizada.';
+  }
+}
+
+export function permanentlyDeleteTrashBatch(
+  batches: CleanerTrashBatch[],
+  batchId: string,
+  confirmed: boolean,
+  irreversibleAck: boolean,
+): { remainingBatches: CleanerTrashBatch[]; purgedItems: number; purgedBytes: number; blockedReason: string | null } {
+  if (!confirmed || !irreversibleAck) {
+    return {
+      remainingBatches: batches,
+      purgedItems: 0,
+      purgedBytes: 0,
+      blockedReason: 'Se requiere doble confirmación explícita para borrar este lote definitivamente.',
+    };
+  }
+  const target = batches.find((b) => b.id === batchId);
+  const purgedItems = target?.items.length ?? 0;
+  const purgedBytes = target?.totalBytes ?? 0;
+  return {
+    remainingBatches: batches.filter((b) => b.id !== batchId),
+    purgedItems,
+    purgedBytes,
+    blockedReason: null,
+  };
+}
+
+export function permanentlyDeleteTrashItem(
+  batches: CleanerTrashBatch[],
+  batchId: string,
+  itemId: string,
+  confirmed: boolean,
+  irreversibleAck: boolean,
+): { remainingBatches: CleanerTrashBatch[]; purgedBytes: number; blockedReason: string | null } {
+  if (!confirmed || !irreversibleAck) {
+    return {
+      remainingBatches: batches,
+      purgedBytes: 0,
+      blockedReason: 'Se requiere doble confirmación explícita para borrar este archivo definitivamente.',
+    };
+  }
+  let purgedBytes = 0;
+  const next = batches
+    .map((b) => {
+      if (b.id !== batchId) return b;
+      const found = b.items.find((i) => i.id === itemId);
+      if (found) purgedBytes = found.sizeBytes;
+      const rest = b.items.filter((i) => i.id !== itemId);
+      return {
+        ...b,
+        items: rest,
+        totalBytes: rest.reduce((acc, i) => acc + i.sizeBytes, 0),
+        restored: rest.length === 0 ? true : b.restored,
+      };
+    })
+    .filter((b) => b.items.length > 0 || b.restored);
+  return { remainingBatches: next, purgedBytes, blockedReason: null };
+}
+

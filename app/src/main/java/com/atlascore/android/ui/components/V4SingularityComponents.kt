@@ -59,149 +59,58 @@ import com.atlascore.android.ui.theme.UiDensityScale
 @Composable
 fun ThemeSelectorCard(
     selectedPalette: V4ThemePalette?,
+    useV4ExpressiveTheme: Boolean = true,
+    themePreset: com.atlascore.android.core.model.ThemePreset = com.atlascore.android.core.model.ThemePreset.CARBON,
+    activeCustomThemeId: String? = null,
+    darkModeOverride: Boolean? = true,
     oledBlack: Boolean,
     adaptiveAccent: Boolean,
     highContrastEnabled: Boolean = false,
     uiDensity: String = "comfortable",
+    uiScale: Float = 1.0f,
+    launcherIconId: String = "default",
     isMaterialYouActive: Boolean = false,
     onSelectPalette: (V4ThemePalette) -> Unit,
+    onSelectPreset: (com.atlascore.android.core.model.ThemePreset) -> Unit = {},
+    onSetDarkModeOverride: (Boolean?) -> Unit = {},
     onToggleOled: (Boolean) -> Unit,
     onToggleAdaptive: (Boolean) -> Unit,
     onToggleHighContrast: (Boolean) -> Unit = {},
     onSelectDensity: (String) -> Unit = {},
+    onChangeUiScale: (Float) -> Unit = {},
+    onSelectLauncherIcon: (String) -> Unit = {},
+    onRevertLauncherIcon: () -> Unit = {},
     onSelectMaterialYou: () -> Unit = {}
 ) {
     val ac = LocalAtlasColors.current
+    var activeCategory by remember { mutableStateOf(com.atlascore.android.ui.theme.ThemeCategory.ALL) }
+    val filteredThemes = remember(activeCategory) {
+        com.atlascore.android.ui.theme.UnifiedThemeCatalog.filterByCategory(activeCategory)
+    }
+
     AtlasCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Motor de temas y apariencia",
+            "Apariencia y temas",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = ac.ink
         )
         Text(
-            "Paletas adaptativas, negro puro OLED, contraste alto (WCAG AAA), Material You del sistema y densidad visual.",
+            "Todos los temas reunidos en un solo lugar: Material You dinámico, Clásico plano, Monocromáticos, Adaptativos y AMOLED. Solo un tema permanece Activo.",
             style = MaterialTheme.typography.bodySmall,
             color = ac.inkMuted
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            V4ThemePalette.entries.forEach { palette ->
-                val isSelected = palette == selectedPalette && !isMaterialYouActive
-                val swatch = ThemeEngine.parseHexColor(palette.primaryHex)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) ac.accentSoft else ac.surface2,
-                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) ac.accent else ac.border),
-                    modifier = Modifier.clickable { onSelectPalette(palette) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(swatch)
-                        )
-                        Text(
-                            palette.displayName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) ac.accent else ac.ink,
-                            maxLines = 1
-                        )
-                        if (isSelected) {
-                            AtlasPillLabel(
-                                text = "Activo",
-                                color = ac.accent,
-                                bgColor = ac.bg
-                            )
-                        }
-                    }
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isMaterialYouActive) ac.accentSoft else ac.surface2,
-                    border = BorderStroke(if (isMaterialYouActive) 1.5.dp else 1.dp, if (isMaterialYouActive) ac.accent else ac.border),
-                    modifier = Modifier.clickable { onSelectMaterialYou() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Text(
-                            "Material You",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isMaterialYouActive) ac.accent else ac.ink,
-                            maxLines = 1
-                        )
-                        if (isMaterialYouActive) {
-                            AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.bg)
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = ac.border)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Negro puro OLED (#000000)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Apaga píxeles en pantallas AMOLED/OLED en modo oscuro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-            }
-            Switch(checked = oledBlack, onCheckedChange = onToggleOled)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Alto contraste (WCAG AAA)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Refuerza bordes y legibilidad de textos en todas las pantallas.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-            }
-            Switch(checked = highContrastEnabled, onCheckedChange = onToggleHighContrast)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Acento adaptativo por estado", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Verde=Ahorro · Cian=Equilibrado · Ámbar/Coral=Rendimiento o >41 °C.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-            }
-            Switch(checked = adaptiveAccent, onCheckedChange = onToggleAdaptive)
-        }
-        HorizontalDivider(color = ac.border)
-        Text("Densidad visual", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
+
+        // Claro / Oscuro / Auto día-noche
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            UiDensityScale.entries.forEach { d ->
+            listOf(null to "Auto", false to "Día", true to "Noche").forEach { (overrideVal, label) ->
                 FilterChip(
-                    selected = uiDensity == d.id,
-                    onClick = { onSelectDensity(d.id) },
-                    label = { Text(d.label, maxLines = 1) },
+                    selected = darkModeOverride == overrideVal,
+                    onClick = { onSetDarkModeOverride(overrideVal) },
+                    label = { Text(label, maxLines = 1) },
                     modifier = Modifier.weight(1f),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ac.accentSoft,
@@ -210,6 +119,266 @@ fun ThemeSelectorCard(
                         labelColor = ac.inkMuted
                     )
                 )
+            }
+        }
+
+        // Unified category tabs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            com.atlascore.android.ui.theme.ThemeCategory.entries.forEach { cat ->
+                FilterChip(
+                    selected = activeCategory == cat,
+                    onClick = { activeCategory = cat },
+                    label = { Text(cat.label, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ac.accentSoft,
+                        selectedLabelColor = ac.accent,
+                        containerColor = ac.surface2,
+                        labelColor = ac.inkMuted
+                    )
+                )
+            }
+        }
+
+        // Unified single list of themes (strictly one Active badge at any time)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            filteredThemes.forEach { entry ->
+                val isSelected = if (entry.classicPreset == com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {
+                    isMaterialYouActive
+                } else if (entry.v4Palette != null) {
+                    useV4ExpressiveTheme && activeCustomThemeId == null && (selectedPalette == entry.v4Palette)
+                } else {
+                    !useV4ExpressiveTheme && activeCustomThemeId == null && themePreset == entry.classicPreset
+                }
+                val swatch = if (entry.classicPreset == com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    ThemeEngine.parseHexColor(entry.primaryHex)
+                }
+                val bgPreview = ThemeEngine.parseHexColor(entry.previewBgHex)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) ac.accentSoft else ac.surface2,
+                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) ac.accent else ac.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            when {
+                                entry.classicPreset == com.atlascore.android.core.model.ThemePreset.MATERIAL_YOU -> onSelectMaterialYou()
+                                entry.v4Palette != null -> onSelectPalette(entry.v4Palette)
+                                entry.classicPreset != null -> onSelectPreset(entry.classicPreset)
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgPreview),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                entry.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) ac.accent else ac.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                entry.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            AtlasPillLabel(text = "Activo", color = ac.accent, bgColor = ac.bg)
+                        } else {
+                            AtlasPillLabel(
+                                text = entry.category.label,
+                                color = ac.inkMuted,
+                                bgColor = ac.surface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Text(
+                "Nota: Material You dinámico requiere Android 12+. En este equipo se usa la paleta base segura.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ac.warn
+            )
+        }
+
+        HorizontalDivider(color = ac.border)
+
+        // Material You Switches
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Negro puro OLED (#000000)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Apaga píxeles en pantallas AMOLED/OLED en modo oscuro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+            }
+            AtlasSwitch(checked = oledBlack, onCheckedChange = onToggleOled)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Alto contraste (WCAG AAA)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Refuerza bordes y legibilidad de textos en todas las pantallas.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+            }
+            AtlasSwitch(checked = highContrastEnabled, onCheckedChange = onToggleHighContrast)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Acento adaptativo por estado", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Verde=Ahorro · Cian=Equilibrado · Ámbar/Coral=Rendimiento o >41 °C.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+            }
+            AtlasSwitch(checked = adaptiveAccent, onCheckedChange = onToggleAdaptive)
+        }
+
+        HorizontalDivider(color = ac.border)
+
+        // Unified Escala de interfaz (replaces separate corner radius & font scale sliders)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Escala de interfaz", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
+                Text(
+                    "Ajusta de forma conjunta texto, bordes y espaciado (${String.format(java.util.Locale.US, "%.2f", uiScale)}x).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.inkMuted
+                )
+            }
+            TextButton(onClick = { onChangeUiScale(1.0f) }) {
+                Text("1.00x", color = ac.accent, fontSize = 12.sp)
+            }
+        }
+        androidx.compose.material3.Slider(
+            value = uiScale.coerceIn(0.85f, 1.25f),
+            onValueChange = onChangeUiScale,
+            valueRange = 0.85f..1.25f,
+            steps = 7,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = ac.accent,
+                activeTrackColor = ac.accent
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(0.85f to "Compacta", 1.0f to "Normal", 1.15f to "Amplia", 1.25f to "Máxima").forEach { (valScale, label) ->
+                val close = kotlin.math.abs(uiScale - valScale) < 0.03f
+                FilterChip(
+                    selected = close,
+                    onClick = { onChangeUiScale(valScale) },
+                    label = { Text(label, maxLines = 1, fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ac.accentSoft,
+                        selectedLabelColor = ac.accent,
+                        containerColor = ac.surface2,
+                        labelColor = ac.inkMuted
+                    )
+                )
+            }
+        }
+
+        HorizontalDivider(color = ac.border)
+
+        // Launcher Icon variants (real activity-alias switching, reversible to original)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Icono de Atlas Core", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
+                Text(
+                    "Cambia el icono en el lanzador (activity-alias) y vuelve al original cuando quieras.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.inkMuted
+                )
+            }
+            if (launcherIconId != com.atlascore.android.core.system.LauncherIconManager.DEFAULT_ICON_ID) {
+                TextButton(onClick = onRevertLauncherIcon) {
+                    Text("Original", color = ac.accent, fontSize = 12.sp)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            com.atlascore.android.core.system.LauncherIconManager.variants.forEach { variant ->
+                val active = launcherIconId == variant.id
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (active) ac.accentSoft else ac.surface2,
+                    border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) ac.accent else ac.border),
+                    modifier = Modifier.clickable { onSelectLauncherIcon(variant.id) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AtlasMark(
+                            sizeDp = 38.dp,
+                            bgColor = ThemeEngine.parseHexColor(variant.bgHex),
+                            fgColor = ThemeEngine.parseHexColor(variant.fgHex),
+                            ringColor = ThemeEngine.parseHexColor(variant.accentHex).copy(alpha = 0.7f)
+                        )
+                        Text(
+                            variant.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) ac.accent else ac.ink,
+                            maxLines = 1
+                        )
+                        if (active) {
+                            AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.bg)
+                        }
+                    }
+                }
             }
         }
     }

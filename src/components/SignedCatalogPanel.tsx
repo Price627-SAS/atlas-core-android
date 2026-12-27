@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -40,6 +40,7 @@ import { ConfirmModal } from './ConfirmModal';
 
 interface SignedCatalogPanelProps {
   onNavigate?: (target: NavSection | AtlasRoute) => void;
+  initialQuery?: string;
 }
 
 type UnifiedSourceFilter = 'all' | 'integrated' | 'declarative' | 'signed';
@@ -118,7 +119,7 @@ function buildLocalCatalogManifest(): SignedCatalogManifest {
   };
 }
 
-export function SignedCatalogPanel({ onNavigate }: SignedCatalogPanelProps = {}) {
+export function SignedCatalogPanel({ onNavigate, initialQuery }: SignedCatalogPanelProps = {}) {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
 
@@ -133,7 +134,12 @@ export function SignedCatalogPanel({ onNavigate }: SignedCatalogPanelProps = {})
   const [perModuleStatus, setPerModuleStatus] = useState<Record<string, SignedModuleStateKind>>({});
   const [installProgress, setInstallProgress] = useState<{ id: string; pct: number } | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQuery ?? '');
+  useEffect(() => {
+    if (initialQuery !== undefined) {
+      setSearchQuery(initialQuery);
+    }
+  }, [initialQuery]);
   const [sourceFilter, setSourceFilter] = useState<UnifiedSourceFilter>('all');
   const [statusFilter, setStatusFilter] = useState<UnifiedStatusFilter>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
@@ -281,27 +287,6 @@ export function SignedCatalogPanel({ onNavigate }: SignedCatalogPanelProps = {})
       });
 
       pushToast(isBeginner ? res.reasonBeginner : res.reasonAdvanced, res.valid && revCheck.valid ? 'ok' : 'danger');
-    } finally {
-      setVerifying(false);
-    }
-  };
-
-  const handleCheckOnline = async () => {
-    setVerifying(true);
-    try {
-      const online = await fetchOnlineCatalogHonest();
-      setOnlineStatus(online.status);
-      setOnlineMsg(
-        online.status === 'OFFLINE'
-          ? isBeginner
-            ? 'No pudimos conectar con el servidor de complementos. Todo sigue disponible localmente.'
-            : online.message
-          : online.message,
-      );
-      pushToast(
-        online.status === 'OFFLINE' ? 'Sin conexión con el catálogo remoto.' : online.message,
-        online.status === 'OFFLINE' ? 'warn' : online.ok ? 'ok' : 'danger',
-      );
     } finally {
       setVerifying(false);
     }
@@ -505,16 +490,7 @@ export function SignedCatalogPanel({ onNavigate }: SignedCatalogPanelProps = {})
           className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
         >
           <ShieldCheck className="w-3.5 h-3.5" />
-          {verifying ? 'Comprobando…' : isBeginner ? `Comprobar ${signedCount} complementos` : 'Verificar firma (WebCrypto)'}
-        </button>
-        <button
-          type="button"
-          disabled={verifying}
-          onClick={handleCheckOnline}
-          className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
-        >
-          <Download className="w-3.5 h-3.5" />
-          {isBeginner ? 'Comprobar catálogo remoto' : 'Consultar catálogo remoto'}
+          {verifying ? 'Comprobando…' : isBeginner ? `Verificar ${signedCount} módulos integrados` : 'Verificar firma (WebCrypto)'}
         </button>
         <button
           type="button"

@@ -1,4 +1,4 @@
-name: Android CI (Atlas Core v4.2.8)
+name: Android CI (Atlas Core v4.2.9)
 
 on:
   push:
@@ -19,9 +19,9 @@ jobs:
 
     env:
       ATLAS_PACKAGE: com.atlascore.android
-      ATLAS_VERSION: "4.2.8"
-      ATLAS_VERSION_CODE: "4208"
-      RELEASE_ARTIFACT_NAME: atlas-core-v4.2.8-release-apk
+      ATLAS_VERSION: "4.2.9"
+      ATLAS_VERSION_CODE: "4209"
+      RELEASE_ARTIFACT_NAME: atlas-core-v4.2.9-release-apk
 
     steps:
       - name: Checkout repository
@@ -96,6 +96,18 @@ jobs:
 
       - name: Run unit tests (testDebugUnitTest)
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
+
+      - name: Run Android Lint (lintDebug)
+        run: gradle :app:lintDebug --stacktrace --no-daemon
+
+      - name: Upload Android Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-core-v4.2.9-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build Debug APK (assembleDebug)
         run: gradle :app:assembleDebug --stacktrace --no-daemon
@@ -186,6 +198,13 @@ jobs:
           (cd dist && sha256sum "atlas-core-v${ATLAS_VERSION}.apk" > "atlas-core-v${ATLAS_VERSION}.apk.sha256")
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
           cat "$OUT_SHA"
+          APK_SHA256="$(awk '{print $1}' "$OUT_SHA")"
+          echo "ATLAS_APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
+          {
+            echo "### Atlas Core v${ATLAS_VERSION} (versionCode ${ATLAS_VERSION_CODE})"
+            echo "- Archivo: \`atlas-core-v${ATLAS_VERSION}.apk\`"
+            echo "- SHA-256: \`${APK_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
           ls -lh "$OUT_APK" "$OUT_SHA" build-artifacts/atlas-core-debug.apk
 
       - name: Clean up temporary keystore
@@ -204,10 +223,10 @@ jobs:
       - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.2.8-release-apk
+          name: atlas-core-v4.2.9-release-apk
           path: |
-            dist/atlas-core-v4.2.8.apk
-            dist/atlas-core-v4.2.8.apk.sha256
+            dist/atlas-core-v4.2.9.apk
+            dist/atlas-core-v4.2.9.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -216,6 +235,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/atlas-core-v4.2.8.apk
-            dist/atlas-core-v4.2.8.apk.sha256
+            dist/atlas-core-v4.2.9.apk
+            dist/atlas-core-v4.2.9.apk.sha256
+          body: |
+            ## Atlas Core v4.2.9 (versionCode 4209)
+
+            APK firmada verificada con `apksigner` (`com.atlascore.android`).
+
+            **Verificación de integridad (SHA-256):**
+            ```
+            ${{ env.ATLAS_APK_SHA256 }}  atlas-core-v4.2.9.apk
+            ```
+
+            También se adjunta `atlas-core-v4.2.9.apk.sha256` como artefacto.
+            Nota: las capturas finales de la app se actualizarán tras la validación en dispositivo Honor (MagicOS).
           generate_release_notes: true

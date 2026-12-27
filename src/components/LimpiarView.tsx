@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { HardDrive, Cpu, FolderMinus } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { AtlasRoute, LimpiarSubTab, NavSection } from '../types/atlas';
+import { AtlasSwitch } from './AtlasSwitch';
 import { RamCleanerPanel } from './RamCleanerPanel';
 import { StorageCleanerPanel } from './StorageCleanerPanel';
 
@@ -156,20 +157,18 @@ export function LimpiarView({ activeTab, onTabChange, onNavigate }: LimpiarViewP
                   {isBeginner ? 'Optimizar almacenamiento' : 'Ejecutar sm fstrim'}
                 </button>
               </div>
-              <label className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--ac-border)] cursor-pointer text-xs">
-                <span>Reintentar automáticamente al enfriar (≤38 °C)</span>
-                <input
-                  type="checkbox"
+              <div className="pt-3 border-t border-[var(--ac-border)]">
+                <AtlasSwitch
                   checked={state.settings.fstrimRetryWhenCool}
-                  onChange={(e) =>
+                  onChange={(checked) =>
                     setState((prev) => ({
                       ...prev,
-                      settings: { ...prev.settings, fstrimRetryWhenCool: e.target.checked },
+                      settings: { ...prev.settings, fstrimRetryWhenCool: checked },
                     }))
                   }
-                  className="h-4 w-4 accent-[var(--ac-accent)]"
+                  label="Reintentar automáticamente al enfriar (≤38 °C)"
                 />
-              </label>
+              </div>
               {state.settings.lastFstrim && (
                 <p className="text-xs text-[var(--ac-ink-muted)]">
                   Último registro: {new Date(state.settings.lastFstrim).toLocaleString()}

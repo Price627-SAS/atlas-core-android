@@ -7,9 +7,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -129,9 +132,12 @@ import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.model.UxMode
 import com.atlascore.android.core.model.V4ThemePalette
 import com.atlascore.android.core.security.DiagnosticSanitizer
+import com.atlascore.android.core.system.AndroidDataAccessStatus
+import com.atlascore.android.core.system.AtlasRamBooster
 import com.atlascore.android.core.system.AtlasRamCleanerGuard
 import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.BankModeAndDisplayManager
+import com.atlascore.android.core.system.CleanerModule
 import com.atlascore.android.core.system.CriticalPermissionId
 import com.atlascore.android.core.system.DevOptionCategory
 import com.atlascore.android.core.system.DevOptionRequirement
@@ -157,10 +163,13 @@ import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.ui.components.ApexFirewallAndHibernationCard
 import com.atlascore.android.ui.components.ApexOverlayAndCrosshairCard
 import com.atlascore.android.ui.components.ApexUltraSessionControlsCard
+import com.atlascore.android.core.data.DefaultModuleCatalog
+import com.atlascore.android.core.system.LauncherIconManager
 import com.atlascore.android.ui.components.AtlasCard
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
 import com.atlascore.android.ui.components.AtlasPillLabel
+import com.atlascore.android.ui.components.AtlasSwitch
 import com.atlascore.android.ui.components.ContextualAutomationCard
 import com.atlascore.android.ui.components.FeatureCard
 import com.atlascore.android.ui.components.FloatingNavBar
@@ -172,6 +181,8 @@ import com.atlascore.android.ui.components.ThemeSelectorCard
 import com.atlascore.android.ui.components.ZeroTouchMasterCard
 import com.atlascore.android.ui.components.isZeroTouchAccessibilityEnabled
 import com.atlascore.android.ui.theme.LocalAtlasColors
+import com.atlascore.android.ui.theme.ThemeEngine
+import com.atlascore.android.ui.theme.UnifiedThemeCatalog
 import java.util.Locale
 
 private enum class AtlasTab(val label: String, val icon: ImageVector) {
@@ -198,7 +209,27 @@ private enum class HerramientasCategory(val label: String) {
 private data class AtlasRoute(
     val tab: AtlasTab,
     val category: HerramientasCategory = HerramientasCategory.PANTALLA,
-    val limpiarTab: Int = 0
+    val limpiarTab: Int = 0,
+    val searchQuery: String = "",
+    val devCategory: String? = null
+)
+
+private data class FunctionDirectoryCategory(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val route: AtlasRoute
+)
+
+private val FUNCTION_DIRECTORY_CATEGORIES = listOf(
+    FunctionDirectoryCategory("rendimiento", "Rendimiento y fluidez", "Perfiles, animaciones, frecuencia Hz y reglas", AtlasRoute(AtlasTab.OPTIMIZAR)),
+    FunctionDirectoryCategory("juegos", "Juegos", "Modo partida, overlay, resolución y perfiles", AtlasRoute(AtlasTab.JUEGOS)),
+    FunctionDirectoryCategory("limpieza", "Limpiar y memoria", "RAM, archivos reales, cachés y restos de apps", AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
+    FunctionDirectoryCategory("pantalla", "Pantalla y gráficos", "Ancho mínimo (sw dp), DPI, brillo y renderizado GPU", AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+    FunctionDirectoryCategory("catalogo", "Catálogo único", "Todos los módulos integrados por categoría y riesgo", AtlasRoute(AtlasTab.MODULOS)),
+    FunctionDirectoryCategory("desarrollador", "Opciones de desarrollador", "9 áreas reales con estado verificado y reversión", AtlasRoute(AtlasTab.DESARROLLADOR)),
+    FunctionDirectoryCategory("privacidad", "Permisos y diario", "Audita apps, permisos reales y deshaz cambios", AtlasRoute(AtlasTab.AUDITORIA)),
+    FunctionDirectoryCategory("apariencia", "Apariencia y ajustes", "Temas unificados, icono, escala, respaldo y permisos", AtlasRoute(AtlasTab.SISTEMA))
 )
 
 private val CATALOG_HUB_TABS = setOf(
@@ -212,47 +243,77 @@ private val CATALOG_HUB_TABS = setOf(
 private data class SearchableFeatureItem(
     val title: String,
     val description: String,
+    val categoryLabel: String,
     val risk: RiskLevel,
     val targetRoute: AtlasRoute
 )
 
-private val GLOBAL_SEARCH_CATALOG = listOf(
-    SearchableFeatureItem("Comprobar todo el teléfono (12 puntos)", "Revisa memoria, batería, espacio, permisos, red y pantalla", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
-    SearchableFeatureItem("Test de rendimiento e historial", "Mide rapidez actual y compárala contra tus pruebas anteriores", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
-    SearchableFeatureItem("Congelar y descongelar aplicaciones", "Pausa apps secundarias y reactiva cualquier app pausada", RiskLevel.NORMAL, AtlasRoute(AtlasTab.AUDITORIA)),
-    SearchableFeatureItem("Limpiar espacio, cachés y papelera", "Escaneo real seguro en Android con ruta completa y papelera reversible", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
-    SearchableFeatureItem("Liberar memoria RAM", "Recorta cachés y procesos secundarios cuidando bancos y mensajería", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
-    SearchableFeatureItem("Restos de apps desinstaladas", "Detecta residuos tras desinstalar aplicaciones", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 2)),
-    SearchableFeatureItem("Catálogo único de módulos", "Todos los módulos integrados por categoría y estado real", RiskLevel.SEGURO, AtlasRoute(AtlasTab.MODULOS)),
-    SearchableFeatureItem("Opciones de desarrollador (9 áreas)", "Animaciones, depuración, red, renderizado, entrada, audio, energía y diagnóstico", RiskLevel.AVANZADO, AtlasRoute(AtlasTab.DESARROLLADOR)),
-    SearchableFeatureItem("Ancho mínimo (sw dp) y renderizado GPU", "Resolución, DPI, sw dp, Servicios en ejecución y motor HWUI", RiskLevel.NORMAL, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
-    SearchableFeatureItem("Permisos, Shizuku y Dhizuku", "Batería sin restricciones, enlaces oficiales y estado en tiempo real", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA)),
-    SearchableFeatureItem("Juegos y modo partida", "Configura fluidez y perfil por cada juego instalado", RiskLevel.NORMAL, AtlasRoute(AtlasTab.JUEGOS)),
-    SearchableFeatureItem("Modo Banco seguro", "Pausa ventanas flotantes mientras usas apps bancarias", RiskLevel.SEGURO, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
-    SearchableFeatureItem("Escalas de animación y reglas", "Ajusta rapidez visual con restauración automática", RiskLevel.SEGURO, AtlasRoute(AtlasTab.OPTIMIZAR)),
-    SearchableFeatureItem("Diario y deshacer cambios", "Historial completo para revertir cualquier cambio", RiskLevel.SEGURO, AtlasRoute(AtlasTab.DIARIO)),
-    SearchableFeatureItem("Temas, alto contraste y densidad", "Apariencia clara/oscura, Material You, OLED, alto contraste y respaldos", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA))
+private data class BreadcrumbSegment(
+    val label: String,
+    val route: AtlasRoute
 )
 
-private fun breadcrumbForRoute(route: AtlasRoute): String {
+private val GLOBAL_SEARCH_CATALOG = listOf(
+    SearchableFeatureItem("Comprobar todo el teléfono (12 puntos)", "Revisa memoria, batería, espacio, permisos, red y pantalla", "Inicio", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
+    SearchableFeatureItem("Test de rendimiento e historial", "Mide rapidez actual y compárala contra tus pruebas anteriores", "Rendimiento", RiskLevel.SEGURO, AtlasRoute(AtlasTab.INICIO)),
+    SearchableFeatureItem("Congelar y descongelar aplicaciones", "Pausa apps secundarias y reactiva cualquier app pausada", "Permisos", RiskLevel.NORMAL, AtlasRoute(AtlasTab.AUDITORIA)),
+    SearchableFeatureItem("Limpiar espacio, cachés y papelera", "Escaneo real seguro en Android con ruta completa y papelera reversible", "Limpieza", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
+    SearchableFeatureItem("Liberar memoria RAM", "Recorta cachés y procesos secundarios cuidando bancos y mensajería", "Limpieza", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
+    SearchableFeatureItem("Restos de apps desinstaladas", "Detecta residuos tras desinstalar aplicaciones", "Limpieza", RiskLevel.SEGURO, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 2)),
+    SearchableFeatureItem("Catálogo único de módulos", "Todos los módulos integrados por categoría y estado real", "Catálogo", RiskLevel.SEGURO, AtlasRoute(AtlasTab.MODULOS)),
+    SearchableFeatureItem("Opciones de desarrollador (9 áreas)", "Animaciones, depuración, red, renderizado, entrada, audio, energía y diagnóstico", "Desarrollador", RiskLevel.AVANZADO, AtlasRoute(AtlasTab.DESARROLLADOR)),
+    SearchableFeatureItem("Ancho mínimo (sw dp) y renderizado GPU", "Resolución, DPI, sw dp, Servicios en ejecución y motor HWUI", "Pantalla", RiskLevel.NORMAL, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+    SearchableFeatureItem("Permisos, Shizuku y Dhizuku", "Batería sin restricciones, enlaces oficiales y estado en tiempo real", "Ajustes", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA)),
+    SearchableFeatureItem("Juegos y modo partida", "Configura fluidez y perfil por cada juego instalado", "Juegos", RiskLevel.NORMAL, AtlasRoute(AtlasTab.JUEGOS)),
+    SearchableFeatureItem("Modo Banco seguro", "Pausa ventanas flotantes mientras usas apps bancarias", "Privacidad", RiskLevel.SEGURO, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
+    SearchableFeatureItem("Escalas de animación y reglas", "Ajusta rapidez visual con restauración automática", "Rendimiento", RiskLevel.SEGURO, AtlasRoute(AtlasTab.OPTIMIZAR)),
+    SearchableFeatureItem("Diario y deshacer cambios", "Historial completo para revertir cualquier cambio", "Privacidad", RiskLevel.SEGURO, AtlasRoute(AtlasTab.DIARIO)),
+    SearchableFeatureItem("Acciones permitidas y lista negra", "Reglas seguras, protección de paquetes y permisos", "Privacidad", RiskLevel.NORMAL, AtlasRoute(AtlasTab.LISTAS)),
+    SearchableFeatureItem("Apariencia, temas, icono y escala", "Material You, Clásico plano, Monocromático, Adaptativo, AMOLED y variantes de icono", "Apariencia", RiskLevel.SEGURO, AtlasRoute(AtlasTab.SISTEMA))
+)
+
+private fun breadcrumbSegmentsForRoute(route: AtlasRoute): List<BreadcrumbSegment> {
+    val home = BreadcrumbSegment("Panel", AtlasRoute(AtlasTab.INICIO))
     return when (route.tab) {
-        AtlasTab.INICIO -> "Panel"
-        AtlasTab.JUEGOS -> "Juegos"
-        AtlasTab.LIMPIAR -> when (route.limpiarTab) {
-            0 -> "Limpiar › Memoria RAM"
-            1 -> "Limpiar › Archivos y cachés"
-            else -> "Limpiar › Restos de apps"
+        AtlasTab.INICIO -> listOf(home)
+        AtlasTab.JUEGOS -> listOf(home, BreadcrumbSegment("Juegos", AtlasRoute(AtlasTab.JUEGOS)))
+        AtlasTab.LIMPIAR -> listOf(
+            home,
+            BreadcrumbSegment("Limpiar", AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
+            BreadcrumbSegment(
+                when (route.limpiarTab) {
+                    0 -> "Memoria RAM"
+                    1 -> "Archivos y cachés"
+                    else -> "Restos de apps"
+                },
+                route
+            )
+        )
+        AtlasTab.DESARROLLADOR -> buildList {
+            add(home)
+            add(BreadcrumbSegment("Catálogo", AtlasRoute(AtlasTab.MODULOS)))
+            add(BreadcrumbSegment("Desarrollador", AtlasRoute(AtlasTab.DESARROLLADOR)))
+            if (!route.devCategory.isNullOrBlank()) {
+                val catLabel = DevOptionCategory.entries.firstOrNull { it.name == route.devCategory }?.label ?: route.devCategory
+                add(BreadcrumbSegment(catLabel, route))
+            }
         }
-        AtlasTab.DESARROLLADOR -> "Catálogo › Opciones de desarrollador"
-        AtlasTab.MODULOS -> "Catálogo único"
-        AtlasTab.SISTEMA -> "Ajustes › Mi teléfono"
-        AtlasTab.DIARIO -> "Ajustes › Diario"
-        AtlasTab.AUDITORIA -> "Panel › Permisos por app"
-        AtlasTab.LISTAS -> "Ajustes › Acciones permitidas"
-        AtlasTab.HERRAMIENTAS -> "Panel › ${route.category.label}"
-        AtlasTab.OPTIMIZAR -> "Panel › Fluidez y reglas"
+        AtlasTab.MODULOS -> listOf(home, BreadcrumbSegment("Catálogo único", route))
+        AtlasTab.SISTEMA -> listOf(home, BreadcrumbSegment("Ajustes", route))
+        AtlasTab.DIARIO -> listOf(home, BreadcrumbSegment("Ajustes", AtlasRoute(AtlasTab.SISTEMA)), BreadcrumbSegment("Diario", route))
+        AtlasTab.AUDITORIA -> listOf(home, BreadcrumbSegment("Permisos por app", route))
+        AtlasTab.LISTAS -> listOf(home, BreadcrumbSegment("Ajustes", AtlasRoute(AtlasTab.SISTEMA)), BreadcrumbSegment("Acciones permitidas", route))
+        AtlasTab.HERRAMIENTAS -> listOf(
+            home,
+            BreadcrumbSegment("Categorías", AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+            BreadcrumbSegment(route.category.label, route)
+        )
+        AtlasTab.OPTIMIZAR -> listOf(home, BreadcrumbSegment("Fluidez y reglas", route))
     }
 }
+
+private fun breadcrumbForRoute(route: AtlasRoute): String =
+    breadcrumbSegmentsForRoute(route).joinToString(" › ") { it.label }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,8 +347,18 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
         if (navIndex < navHistory.lastIndex) navIndex += 1
     }
 
-    BackHandler(enabled = canGoBack || !isPrimaryRoot) {
-        goBack()
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+
+    PredictiveBackHandler(enabled = canGoBack || !isPrimaryRoot) { progress ->
+        try {
+            progress.collect { backEvent ->
+                predictiveBackProgress = backEvent.progress.coerceIn(0f, 1f)
+            }
+            predictiveBackProgress = 0f
+            goBack()
+        } catch (_: CancellationException) {
+            predictiveBackProgress = 0f
+        }
     }
 
     var showSearch by remember { mutableStateOf(false) }
@@ -318,7 +389,13 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(end = 4.dp)
                         ) {
-                            AtlasMark(sizeDp = 28.dp)
+                            val activeIcon = LauncherIconManager.resolveVariant(persisted.launcherIconId)
+                            AtlasMark(
+                                sizeDp = 28.dp,
+                                bgColor = ThemeEngine.parseHexColor(activeIcon.bgHex),
+                                fgColor = ThemeEngine.parseHexColor(activeIcon.fgHex),
+                                ringColor = ThemeEngine.parseHexColor(activeIcon.accentHex)
+                            )
                             Column(Modifier.weight(1f, fill = false)) {
                                 Text(
                                     text = "Atlas Core",
@@ -432,43 +509,35 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     border = BorderStroke(1.dp, ac.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (canGoBack || !isPrimaryRoot) {
-                                Surface(
-                                    onClick = { goBack() },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = ac.surface,
-                                    border = BorderStroke(1.dp, ac.borderStrong)
+                        if (canGoBack || !isPrimaryRoot) {
+                            Surface(
+                                onClick = { goBack() },
+                                shape = RoundedCornerShape(10.dp),
+                                color = ac.surface,
+                                border = BorderStroke(1.dp, ac.borderStrong)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver", tint = ac.accent, modifier = Modifier.size(14.dp))
-                                        Text("Volver", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
-                                    }
+                                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver", tint = ac.accent, modifier = Modifier.size(14.dp))
+                                    Text("Volver", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
                                 }
                             }
-                            Text(
-                                text = breadcrumbForRoute(currentRoute),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ac.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
+                        } else {
+                            Spacer(Modifier.width(1.dp))
                         }
                         if (canGoForward) {
                             Surface(
@@ -486,6 +555,92 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                                     Icon(Icons.Rounded.ArrowForward, contentDescription = "Adelante", tint = ac.accent, modifier = Modifier.size(14.dp))
                                 }
                             }
+                        }
+                    }
+                    val segments = breadcrumbSegmentsForRoute(currentRoute)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        segments.forEachIndexed { idx, seg ->
+                            if (idx > 0) {
+                                Text("›", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                            }
+                            val isCurrent = idx == segments.lastIndex
+                            Text(
+                                text = seg.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isCurrent) ac.accent else ac.ink.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !isCurrent) { navigateTo(seg.route) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    }
+                }
+            }
+
+            if (persisted.dailyPhrasesEnabled) {
+                var phraseSeed by remember { mutableIntStateOf((System.currentTimeMillis() / 1000L).toInt()) }
+                val todaySeed = remember {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.get(java.util.Calendar.YEAR) * 10000 +
+                        (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+                        cal.get(java.util.Calendar.DAY_OF_MONTH)
+                }
+                val routeKey = currentRoute.toString()
+                var activePhrase by remember(routeKey) {
+                    mutableStateOf(com.atlascore.android.core.content.DailyPhrases.pickForContext(todaySeed, routeKey))
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ac.surface,
+                    border = BorderStroke(1.dp, ac.border)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "${activePhrase.kind.label}: ${activePhrase.text}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.ink,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                phraseSeed += 17
+                                activePhrase = com.atlascore.android.core.content.DailyPhrases.pickNextRandom(activePhrase.id, phraseSeed)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.border)
+                        ) {
+                            Text(
+                                "Otra",
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.accent,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -542,7 +697,21 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 }
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = predictiveBackProgress
+                        if (p > 0f) {
+                            val scale = 1f - (p * 0.045f)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = p * 28f
+                            alpha = 1f - (p * 0.14f)
+                        }
+                    }
+            ) {
                 when (currentTab) {
                     AtlasTab.INICIO -> InicioScreen(
                         vm = viewModel,
@@ -574,6 +743,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     )
                     AtlasTab.MODULOS -> ModulosCatalogScreen(
                         vm = viewModel,
+                        initialQuery = currentRoute.searchQuery,
                         onNavigateCatalogAction = { routeKey ->
                             when (routeKey) {
                                 "ROUTE_PANTALLA" -> navigateTo(AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA))
@@ -588,7 +758,11 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                             }
                         }
                     )
-                    AtlasTab.DESARROLLADOR -> DesarrolladorScreen(viewModel)
+                    AtlasTab.DESARROLLADOR -> DesarrolladorScreen(
+                        vm = viewModel,
+                        initialCategoryName = currentRoute.devCategory,
+                        initialQuery = currentRoute.searchQuery
+                    )
                     AtlasTab.LISTAS -> ModulosListasScreen(viewModel)
                     AtlasTab.AUDITORIA -> AuditoriaScreen(viewModel)
                     AtlasTab.DIARIO -> DiarioScreen(
@@ -606,6 +780,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
 
     if (showSearch) {
         GlobalSearchDialog(
+            vm = viewModel,
             isBeginner = isBeginner,
             onDismiss = { showSearch = false },
             onSelectRoute = { route ->
@@ -666,18 +841,136 @@ private fun AtlasBottomNavItem(
 
 @Composable
 private fun GlobalSearchDialog(
+    vm: AtlasViewModel,
     isBeginner: Boolean,
     onDismiss: () -> Unit,
     onSelectRoute: (AtlasRoute) -> Unit
 ) {
     val ac = LocalAtlasColors.current
+    val persisted by vm.persistedState.collectAsState()
     var query by remember { mutableStateOf("") }
-    val filtered = remember(query) {
-        GLOBAL_SEARCH_CATALOG.filter { item ->
-            query.isBlank() ||
-                item.title.contains(query, ignoreCase = true) ||
-                item.description.contains(query, ignoreCase = true) ||
-                item.targetRoute.tab.label.contains(query, ignoreCase = true)
+    var selectedCategory by remember { mutableStateOf("Todas") }
+
+    val fullCatalog = remember(persisted.games) {
+        buildList {
+            addAll(GLOBAL_SEARCH_CATALOG)
+            // Profiles
+            AtlasDefaults.builtInProfiles.forEach { p ->
+                add(
+                    SearchableFeatureItem(
+                        title = "Perfil: ${p.name}",
+                        description = p.description,
+                        categoryLabel = "Perfiles",
+                        risk = RiskLevel.SEGURO,
+                        targetRoute = AtlasRoute(AtlasTab.OPTIMIZAR)
+                    )
+                )
+            }
+            // Unified themes
+            UnifiedThemeCatalog.allThemes.forEach { t ->
+                add(
+                    SearchableFeatureItem(
+                        title = "Tema: ${t.name}",
+                        description = "${t.category.label} · ${t.subtitle}",
+                        categoryLabel = "Apariencia",
+                        risk = RiskLevel.SEGURO,
+                        targetRoute = AtlasRoute(AtlasTab.SISTEMA)
+                    )
+                )
+            }
+            // Launcher icon variants
+            LauncherIconManager.variants.forEach { v ->
+                add(
+                    SearchableFeatureItem(
+                        title = "Icono: ${v.label}",
+                        description = v.subtitle,
+                        categoryLabel = "Apariencia",
+                        risk = RiskLevel.SEGURO,
+                        targetRoute = AtlasRoute(AtlasTab.SISTEMA)
+                    )
+                )
+            }
+            // Curated catalog modules (48)
+            DefaultModuleCatalog.curatedModules.forEach { m ->
+                add(
+                    SearchableFeatureItem(
+                        title = m.title,
+                        description = "${m.category} · ${m.description}",
+                        categoryLabel = "Catálogo",
+                        risk = when (m.riskLevel.lowercase()) {
+                            "seguro" -> RiskLevel.SEGURO
+                            "normal" -> RiskLevel.NORMAL
+                            "riesgo" -> RiskLevel.RIESGO
+                            else -> RiskLevel.AVANZADO
+                        },
+                        targetRoute = AtlasRoute(AtlasTab.MODULOS, searchQuery = m.title)
+                    )
+                )
+            }
+            // Declarative core modules (10)
+            AtlasDefaults.declarativeModules.forEach { m ->
+                add(
+                    SearchableFeatureItem(
+                        title = m.title,
+                        description = "${m.category.label} · ${m.note.ifBlank { m.rollbackStrategy }}",
+                        categoryLabel = "Catálogo",
+                        risk = if (m.experimental) RiskLevel.AVANZADO else RiskLevel.SEGURO,
+                        targetRoute = AtlasRoute(AtlasTab.MODULOS, searchQuery = m.title)
+                    )
+                )
+            }
+            // Developer options categories & individual options
+            DevOptionCategory.entries.forEach { cat ->
+                add(
+                    SearchableFeatureItem(
+                        title = "Área desarrollador: ${cat.label}",
+                        description = "Ver todas las opciones de ${cat.label}",
+                        categoryLabel = "Desarrollador",
+                        risk = RiskLevel.AVANZADO,
+                        targetRoute = AtlasRoute(AtlasTab.DESARROLLADOR, devCategory = cat.name)
+                    )
+                )
+            }
+            DeveloperOptionsRegistry.allOptions.forEach { opt ->
+                add(
+                    SearchableFeatureItem(
+                        title = opt.title,
+                        description = "${opt.category.label} · ${opt.plainDescription}",
+                        categoryLabel = "Desarrollador",
+                        risk = opt.risk,
+                        targetRoute = AtlasRoute(AtlasTab.DESARROLLADOR, devCategory = opt.category.name, searchQuery = opt.title)
+                    )
+                )
+            }
+            // Games
+            persisted.games.forEach { g ->
+                add(
+                    SearchableFeatureItem(
+                        title = "Juego: ${g.name}",
+                        description = "${g.region} · ${g.targetHzLabel} · ${g.gameMode.label}",
+                        categoryLabel = "Juegos",
+                        risk = RiskLevel.NORMAL,
+                        targetRoute = AtlasRoute(AtlasTab.JUEGOS)
+                    )
+                )
+            }
+        }
+    }
+
+    val categories = remember(fullCatalog) {
+        listOf("Todas") + fullCatalog.map { it.categoryLabel }.distinct()
+    }
+
+    val filtered = remember(fullCatalog, query, selectedCategory) {
+        val q = query.trim()
+        fullCatalog.filter { item ->
+            val catOk = selectedCategory == "Todas" || item.categoryLabel == selectedCategory
+            val qOk = q.isEmpty() ||
+                item.title.contains(q, ignoreCase = true) ||
+                item.description.contains(q, ignoreCase = true) ||
+                item.categoryLabel.contains(q, ignoreCase = true) ||
+                item.targetRoute.tab.label.contains(q, ignoreCase = true)
+            catOk && qOk
         }
     }
 
@@ -686,25 +979,49 @@ private fun GlobalSearchDialog(
         titleContentColor = ac.ink,
         textContentColor = ac.inkMuted,
         onDismissRequest = onDismiss,
-        title = { Text("Buscar funciones") },
+        title = {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Buscar en Atlas Core")
+                AtlasPillLabel("${filtered.size}/${fullCatalog.size}", color = ac.accent, bgColor = ac.accentSoft)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Ej. congelar, limpiar, clave, pantalla, juegos…") },
+                    label = { Text("Busca funciones, módulos, temas, ajustes…") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat, fontSize = 11.sp, maxLines = 1) },
+                            colors = atlasChipColors()
+                        )
+                    }
+                }
                 if (filtered.isEmpty()) {
                     Text(
-                        "No hay funciones que coincidan con «$query».",
+                        "No hay resultados para «$query».",
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.height(260.dp),
+                        modifier = Modifier.height(300.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(filtered) { item ->
@@ -720,16 +1037,29 @@ private fun GlobalSearchDialog(
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            AntiJargon.humanizeForBeginners(item.title, isBeginner),
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = ac.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        AtlasPillLabel(item.categoryLabel, color = ac.accent, bgColor = ac.accentSoft)
+                                    }
                                     Text(
-                                        AntiJargon.humanizeForBeginners(item.title, isBeginner),
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ac.ink
-                                    )
-                                    Text(
-                                        "${item.targetRoute.tab.label} · ${AntiJargon.humanizeForBeginners(item.description, isBeginner)}",
+                                        AntiJargon.humanizeForBeginners(item.description, isBeginner),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = ac.inkMuted
+                                        color = ac.inkMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1751,7 +2081,7 @@ private fun InicioScreen(
             }
         }
 
-        // 7. Temas Claro / Oscuro con mini vista previa y UN SOLO Activo
+        // 7. Directorio organizado por categoría (temas centralizados en Ajustes)
         item {
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1760,69 +2090,52 @@ private fun InicioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Temas Claro y Oscuro",
+                        "Funciones por categoría",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ac.ink
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { vm.restoreThemeFactory() }) {
-                            Text("Fábrica", color = ac.inkMuted, fontSize = 11.sp)
-                        }
-                        TextButton(onClick = { onNavigate(AtlasTab.SISTEMA) }) {
-                            Text("Ver más", color = ac.accent, fontSize = 12.sp)
-                        }
-                    }
+                    AtlasPillLabel(
+                        text = "${FUNCTION_DIRECTORY_CATEGORIES.size} áreas",
+                        color = ac.accent,
+                        bgColor = ac.accentSoft
+                    )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        Triple("Oscuro", true, state.darkModeOverride == true),
-                        Triple("Claro", false, state.darkModeOverride == false),
-                        Triple("Auto", null, state.darkModeOverride == null)
-                    ).forEach { (label, value, selected) ->
-                        FilterChip(
-                            selected = selected,
-                            onClick = { vm.setDarkModeOverride(value) },
-                            label = { Text(label, maxLines = 1) },
-                            colors = atlasChipColors(),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    V4ThemePalette.entries.take(2).forEach { pal ->
-                        val active = activeV4Palette == pal
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { vm.setV4Palette(pal) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) ac.accentSoft else ac.surface2,
-                            border = BorderStroke(1.dp, if (active) ac.accent else ac.border)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FUNCTION_DIRECTORY_CATEGORIES.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(
+                            pair.forEach { cat ->
+                                Surface(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(28.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(if (state.darkModeOverride == false) 0xFFF3F7F9 else 0xFF0A1018))
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .weight(1f)
+                                        .clickable { onNavigateRoute(cat.route) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ac.surface2,
+                                    border = BorderStroke(1.dp, ac.border)
                                 ) {
-                                    Text(pal.displayName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
-                                    if (active) AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.accentSoft)
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            cat.title,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ac.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            cat.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ac.inkMuted,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -2083,17 +2396,23 @@ private fun LimpiarScreen(
     val scanError by vm.cleanerScanError.collectAsState()
     val lastCleanupOutcome by vm.lastCleanupOutcome.collectAsState()
     val ramSummary by vm.ramCleanSummary.collectAsState()
+    val ramBoostReport by vm.ramBoostReport.collectAsState()
+    val ramBoosting by vm.ramBoosting.collectAsState()
+    val androidDataAccess by vm.androidDataAccess.collectAsState()
 
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
-    val canWrite = snap.privilegeMode != PrivilegeMode.READ_ONLY_NO_SHIZUKU
 
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var selectedRamLevel by remember { mutableStateOf(RamCleanLevel.SUAVE) }
     var confirmMaximaDialog by remember { mutableStateOf(false) }
     var confirmMaximaCheck by remember { mutableStateOf(false) }
+    var includeGamesInMaxima by remember { mutableStateOf(false) }
+    var showClosedAppsList by remember { mutableStateOf(false) }
+    var showNonClosableAppsList by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var safetyFilter by remember { mutableStateOf<StorageSafetyClass?>(null) }
+    var moduleFilter by remember { mutableStateOf<CleanerModule?>(null) }
     var sortMode by remember { mutableIntStateOf(0) } // 0=Tamaño, 1=Nombre, 2=Fecha
     var showFullPaths by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -2102,6 +2421,9 @@ private fun LimpiarScreen(
     var confirmTrashMoveCheck by remember { mutableStateOf(false) }
     var confirmEmptyTrashDialog by remember { mutableStateOf(false) }
     var confirmEmptyTrashCheck by remember { mutableStateOf(false) }
+    var pendingPermDeleteBatch by remember { mutableStateOf<String?>(null) }
+    var pendingPermDeleteItem by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var confirmPermDeleteCheck by remember { mutableStateOf(false) }
     var pendingLeftoverPaths by remember { mutableStateOf<List<String>?>(null) }
 
     val safTreeLauncher = rememberLauncherForActivityResult(
@@ -2109,20 +2431,27 @@ private fun LimpiarScreen(
     ) { uri ->
         uri?.let { vm.registerSafTreeUri(it) }
     }
+    val safSubdirLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        res.data?.data?.let { vm.registerSafTreeUri(it) }
+    }
 
     val safeCleanItems = remember(cleanerItems) { cleanerItems.filter { it.safetyClass == StorageSafetyClass.SAFE_CLEAN } }
     val selectedCleanerItems = remember(cleanerItems, selectedIds) {
         cleanerItems.filter { it.id in selectedIds && it.safetyClass != StorageSafetyClass.PERSONAL_PROTECTED }
     }
-    val filteredCleanerItems = remember(cleanerItems, searchQuery, safetyFilter, sortMode) {
+    val filteredCleanerItems = remember(cleanerItems, searchQuery, safetyFilter, moduleFilter, sortMode) {
         val q = searchQuery.trim()
         val list = cleanerItems.filter { item ->
             val safetyOk = safetyFilter == null || item.safetyClass == safetyFilter
+            val moduleOk = moduleFilter == null || AtlasStorageCleaner.moduleForItem(item) == moduleFilter
             val textOk = q.isEmpty() ||
                 item.name.contains(q, ignoreCase = true) ||
                 item.sourceLabel.contains(q, ignoreCase = true) ||
+                (item.packageOwner?.contains(q, ignoreCase = true) == true) ||
                 (!isBeginner && item.redactedPath.contains(q, ignoreCase = true))
-            safetyOk && textOk
+            safetyOk && moduleOk && textOk
         }
         when (sortMode) {
             1 -> list.sortedBy { it.name.lowercase(Locale.ROOT) }
@@ -2172,6 +2501,7 @@ private fun LimpiarScreen(
                 val ramPct = if (snap.ramTotalMb > 0) ((snap.ramUsedMb * 100) / snap.ramTotalMb).toInt() else 0
                 val thermalOk = snap.tempCelsius < 42f
                 val batteryOk = snap.charging || snap.batteryPct > 15
+                val hasShizuku = snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000
 
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -2179,7 +2509,12 @@ private fun LimpiarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Liberar memoria RAM", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text(
+                            if (isBeginner) "Boost de memoria" else "Boost agresivo de RAM y cachés",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.ink
+                        )
                         AtlasPillLabel("$ramPct% en uso", color = ac.accent, bgColor = ac.accentSoft)
                     }
                     Text(
@@ -2187,14 +2522,19 @@ private fun LimpiarScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = ac.inkMuted
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         AtlasPillLabel(
-                            text = if (thermalOk) "Temperatura segura" else "Caliente (≥42 °C)",
+                            text = if (hasShizuku) "Shizuku activo (cierre real)" else "API estándar (sin Shizuku)",
+                            color = if (hasShizuku) ac.ok else ac.warn,
+                            bgColor = if (hasShizuku) ac.okSoft else ac.warnSoft
+                        )
+                        AtlasPillLabel(
+                            text = if (thermalOk) "Temp. segura" else "Caliente (≥42 °C)",
                             color = if (thermalOk) ac.ok else ac.danger,
                             bgColor = if (thermalOk) ac.okSoft else ac.dangerSoft
                         )
                         AtlasPillLabel(
-                            text = if (batteryOk) "Batería segura" else "Batería baja",
+                            text = if (batteryOk) "Batería OK" else "Batería baja",
                             color = if (batteryOk) ac.ok else ac.warn,
                             bgColor = if (batteryOk) ac.okSoft else ac.warnSoft
                         )
@@ -2206,10 +2546,10 @@ private fun LimpiarScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Apps protegidas siempre: bancos, WhatsApp, Telegram, teléfono, sistema y Atlas Core nunca se cierran. Liberar memoria cierra procesos en espera (no multiplica tu RAM física ni borra cachés de otras apps sin permiso).",
+                            "Honestidad real: Atlas Core nunca inyecta código en juegos. La RAM antes/después se mide con ActivityManager y se reporta qué apps cerró el sistema y cuáles impidió cerrar con el motivo exacto.",
                             modifier = Modifier.padding(10.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = ac.ok
+                            color = ac.inkMuted
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2228,31 +2568,123 @@ private fun LimpiarScreen(
                             )
                         }
                     }
-                    if (selectedRamLevel == RamCleanLevel.MAXIMA) {
-                        Text(
-                            "Aviso: «Máxima» cierra apps en espera para liberar más RAM. No se puede deshacer y pide doble confirmación.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ac.warn
-                        )
-                    }
+                    Text(
+                        when (selectedRamLevel) {
+                            RamCleanLevel.SUAVE -> "Suave: cierra tareas inactivas respetando banca, mensajería, juegos y sistema."
+                            RamCleanLevel.FUERTE -> "Fuerte: detiene todas las apps de usuario no esenciales (force-stop vía Shizuku o API estándar) y recorta cachés."
+                            RamCleanLevel.MAXIMA -> "Máxima (!): intenta cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Doble confirmación obligatoria."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selectedRamLevel == RamCleanLevel.MAXIMA) ac.danger else ac.inkMuted
+                    )
                     Button(
-                        enabled = canWrite && thermalOk && batteryOk,
+                        enabled = !ramBoosting && (selectedRamLevel == RamCleanLevel.MAXIMA || (thermalOk && batteryOk)),
                         onClick = {
                             if (selectedRamLevel == RamCleanLevel.MAXIMA) {
                                 confirmMaximaCheck = false
+                                includeGamesInMaxima = false
                                 confirmMaximaDialog = true
                             } else {
                                 vm.cleanRamWithGuards(selectedRamLevel, doubleConfirmed = true)
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedRamLevel == RamCleanLevel.MAXIMA) ac.danger else ac.accent,
+                            contentColor = if (selectedRamLevel == RamCleanLevel.MAXIMA) Color.White else ac.accentInk
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Liberar RAM (${selectedRamLevel.label})", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (ramBoosting) "Ejecutando boost real…" else "Ejecutar Boost (${selectedRamLevel.label})",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (ramBoosting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.surface2)
                     }
                     ramSummary?.let { summary ->
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = ac.accent)
+                    }
+                }
+            }
+
+            ramBoostReport?.let { rep ->
+                item {
+                    val beforeMb = rep.beforeAvailBytes / (1024L * 1024L)
+                    val afterMb = rep.afterAvailBytes / (1024L * 1024L)
+                    AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("Informe medido de RAM y procesos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                        Text(
+                            "Nivel: ${rep.level.label} · Mecanismo: ${rep.bridgeUsed.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(Modifier.weight(1f), shape = RoundedCornerShape(10.dp), color = ac.surface2) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text("RAM libre antes", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                    Text("$beforeMb MB", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ac.ink)
+                                }
+                            }
+                            Surface(Modifier.weight(1f), shape = RoundedCornerShape(10.dp), color = ac.surface2) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text("RAM libre después", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                    Text("$afterMb MB", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (rep.reclaimedBytes > 0L) ac.ok else ac.warn)
+                                }
+                            }
+                        }
+                        Text(
+                            "Diferencia real: ${AtlasRamBooster.formatRamDelta(rep.reclaimedBytes)} · ${rep.cacheTrimResult}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.ink
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { showClosedAppsList = !showClosedAppsList }
+                            ) { Text("Cerradas (${rep.closedApps.size})", fontSize = 11.sp, color = ac.ok) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { showNonClosableAppsList = !showNonClosableAppsList }
+                            ) { Text("No cerrables (${rep.nonClosableApps.size})", fontSize = 11.sp, color = ac.warn) }
+                        }
+                        if (showClosedAppsList) {
+                            HorizontalDivider(color = ac.border)
+                            if (rep.closedApps.isEmpty()) {
+                                Text("Ninguna app pudo cerrarse en este intento.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                            } else {
+                                rep.closedApps.take(40).forEach { app ->
+                                    Text(
+                                        "• ${app.label}${if (app.isSystem) " [Sistema]" else ""} — ${app.reason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.ok
+                                    )
+                                }
+                                if (rep.closedApps.size > 40) {
+                                    Text("… y ${rep.closedApps.size - 40} más (ver resumen en Diario).", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                }
+                            }
+                        }
+                        if (showNonClosableAppsList) {
+                            HorizontalDivider(color = ac.border)
+                            if (rep.nonClosableApps.isEmpty()) {
+                                Text("No quedaron apps bloqueadas en este intento.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                            } else {
+                                rep.nonClosableApps.take(40).forEach { app ->
+                                    Text(
+                                        "• ${app.label}${if (app.isSystem) " [Sistema]" else ""} — ${app.reason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.inkMuted
+                                    )
+                                }
+                                if (rep.nonClosableApps.size > 40) {
+                                    Text("… y ${rep.nonClosableApps.size - 40} más.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2266,7 +2698,7 @@ private fun LimpiarScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (isBeginner) "Espacio real del teléfono" else "Storage real Honor / Scoped Storage",
+                            if (isBeginner) "Espacio real y permisos" else "Storage real Honor / Scoped Storage",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = ac.ink,
@@ -2292,13 +2724,40 @@ private fun LimpiarScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = ac.ink
                         )
-                        it.androidDataBlockedReason?.let { reason ->
-                            Text(
-                                AntiJargon.humanizeForBeginners(reason, isBeginner),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ac.inkMuted
-                            )
+                    }
+                    androidDataAccess.forEach { acc ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(acc.subdir, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                                    val c = when (acc.status) {
+                                        AndroidDataAccessStatus.DIRECT_OK, AndroidDataAccessStatus.SAF_GRANTED -> ac.ok
+                                        AndroidDataAccessStatus.SHIZUKU_READY -> ac.accent
+                                        else -> ac.warn
+                                    }
+                                    AtlasPillLabel(acc.status.beginnerLabel, color = c, bgColor = ac.surface)
+                                }
+                                Text(AntiJargon.humanizeForBeginners(acc.explanation, isBeginner), style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                Text(acc.howToFix, style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                            }
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { safSubdirLauncher.launch(AtlasStorageCleaner.buildAndroidDataSafIntent("Android/data")) }
+                        ) { Text("Elegir Android/data", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            onClick = { safSubdirLauncher.launch(AtlasStorageCleaner.buildAndroidDataSafIntent("Android/obb")) }
+                        ) { Text("Elegir Android/obb", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
@@ -2308,7 +2767,7 @@ private fun LimpiarScreen(
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp), tint = ac.accent)
                             Spacer(Modifier.width(4.dp))
-                            Text("Elegir carpeta", fontSize = 11.sp, color = ac.accent, maxLines = 1)
+                            Text("Otra carpeta", fontSize = 11.sp, color = ac.accent, maxLines = 1)
                         }
                         OutlinedButton(
                             shape = RoundedCornerShape(10.dp),
@@ -2433,13 +2892,27 @@ private fun LimpiarScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Mostrar ruta completa", style = MaterialTheme.typography.labelMedium, color = ac.inkMuted)
-                            Switch(checked = showFullPaths, colors = atlasSwitchColors(), onCheckedChange = { showFullPaths = it })
+                            AtlasSwitch(checked = showFullPaths, onCheckedChange = { showFullPaths = it })
                         }
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(selected = safetyFilter == null, onClick = { safetyFilter = null }, label = { Text("Todos") }, colors = atlasChipColors())
+                            FilterChip(selected = moduleFilter == null, onClick = { moduleFilter = null }, label = { Text("Todos módulos") }, colors = atlasChipColors())
+                            CleanerModule.entries.forEach { mod ->
+                                FilterChip(
+                                    selected = moduleFilter == mod,
+                                    onClick = { moduleFilter = if (moduleFilter == mod) null else mod },
+                                    label = { Text(mod.shortLabel) },
+                                    colors = atlasChipColors()
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(selected = safetyFilter == null, onClick = { safetyFilter = null }, label = { Text("Toda seguridad") }, colors = atlasChipColors())
                             StorageSafetyClass.entries.forEach { cls ->
                                 FilterChip(
                                     selected = safetyFilter == cls,
@@ -2566,6 +3039,13 @@ private fun LimpiarScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
+                                    AtlasStorageCleaner.itemDescription(item),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
                                     AtlasStorageCleaner.safetyReason(item),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isProtected) ac.danger else ac.inkMuted,
@@ -2628,10 +3108,20 @@ private fun LimpiarScreen(
                                     )
                                     Text(batch.createdAtIso.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                                 }
-                                OutlinedButton(
-                                    shape = RoundedCornerShape(10.dp),
-                                    onClick = { vm.restoreTrashBatch(batch.batchId) }
-                                ) { Text("Restaurar lote", color = ac.ok, fontSize = 11.sp) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(
+                                        shape = RoundedCornerShape(10.dp),
+                                        onClick = { vm.restoreTrashBatch(batch.batchId) }
+                                    ) { Text("Restaurar", color = ac.ok, fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, ac.danger.copy(alpha = 0.5f)),
+                                        onClick = {
+                                            confirmPermDeleteCheck = false
+                                            pendingPermDeleteBatch = batch.batchId
+                                        }
+                                    ) { Text("Borrar", color = ac.danger, fontSize = 11.sp) }
+                                }
                             }
                             batch.entries.take(4).forEach { entry ->
                                 Row(
@@ -2647,8 +3137,16 @@ private fun LimpiarScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    TextButton(onClick = { vm.restoreSingleTrashItem(batch.batchId, entry.id) }) {
-                                        Text("Restaurar", fontSize = 11.sp, color = ac.accent)
+                                    Row {
+                                        TextButton(onClick = { vm.restoreSingleTrashItem(batch.batchId, entry.id) }) {
+                                            Text("Restaurar", fontSize = 11.sp, color = ac.accent)
+                                        }
+                                        TextButton(onClick = {
+                                            confirmPermDeleteCheck = false
+                                            pendingPermDeleteItem = Triple(batch.batchId, entry.id, entry.fileName)
+                                        }) {
+                                            Text("Borrar", fontSize = 11.sp, color = ac.danger)
+                                        }
                                     }
                                 }
                             }
@@ -2729,16 +3227,24 @@ private fun LimpiarScreen(
         AlertDialog(
             containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
             onDismissRequest = { confirmMaximaDialog = false },
-            title = { Text("Liberación máxima (No se puede deshacer)") },
+            title = { Text("Boost Máximo — Doble confirmación (irreversible)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Cerrará apps secundarias en espera (protegiendo bancos, mensajería, sistema y Atlas Core) y recortará cachés internas. Las apps cerradas no se reabren solas.",
+                        "Intentará cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Puede cerrar notificaciones, banca, mensajería o trabajo sin guardar. Atlas Core nunca inyecta en juegos y reportará honestamente cualquier app que Android impida cerrar.",
                         color = ac.ink
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Incluir juegos abiertos (sin inyección)", color = ac.ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        AtlasSwitch(checked = includeGamesInMaxima, onCheckedChange = { includeGamesInMaxima = it })
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmMaximaCheck, onCheckedChange = { confirmMaximaCheck = it })
-                        Text("Entiendo que no se puede deshacer y deseo continuar.", color = ac.ink)
+                        Text("Entiendo el riesgo, que no se puede deshacer y deseo continuar.", color = ac.ink, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -2748,9 +3254,13 @@ private fun LimpiarScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
                     onClick = {
                         confirmMaximaDialog = false
-                        vm.cleanRamWithGuards(RamCleanLevel.MAXIMA, doubleConfirmed = true)
+                        vm.cleanRamWithGuards(
+                            RamCleanLevel.MAXIMA,
+                            doubleConfirmed = true,
+                            includeGamesInMaxima = includeGamesInMaxima
+                        )
                     }
-                ) { Text("Confirmar liberación") }
+                ) { Text("Ejecutar Máxima") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmMaximaDialog = false }) { Text("Cancelar", color = ac.inkMuted) }
@@ -2840,6 +3350,66 @@ private fun LimpiarScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmEmptyTrashDialog = false }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    pendingPermDeleteBatch?.let { batchId ->
+        AlertDialog(
+            containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingPermDeleteBatch = null },
+            title = { Text("Borrar lote permanentemente") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Este lote se borrará definitivamente de la papelera y no podrá restaurarse.", color = ac.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmPermDeleteCheck, onCheckedChange = { confirmPermDeleteCheck = it })
+                        Text("Entiendo que NO se puede deshacer.", color = ac.ink)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = confirmPermDeleteCheck,
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
+                    onClick = {
+                        vm.permanentlyDeleteTrashBatch(batchId, doubleConfirmed = true)
+                        pendingPermDeleteBatch = null
+                    }
+                ) { Text("Borrar definitivo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPermDeleteBatch = null }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    pendingPermDeleteItem?.let { (batchId, entryId, fileName) ->
+        AlertDialog(
+            containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
+            onDismissRequest = { pendingPermDeleteItem = null },
+            title = { Text("Borrar definitivamente") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("«$fileName» se eliminará permanentemente de la papelera y no podrá restaurarse.", color = ac.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmPermDeleteCheck, onCheckedChange = { confirmPermDeleteCheck = it })
+                        Text("Entiendo que NO se puede deshacer.", color = ac.ink)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = confirmPermDeleteCheck,
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
+                    onClick = {
+                        vm.permanentlyDeleteTrashItem(batchId, entryId, doubleConfirmed = true)
+                        pendingPermDeleteItem = null
+                    }
+                ) { Text("Borrar definitivo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPermDeleteItem = null }) { Text("Cancelar", color = ac.inkMuted) }
             }
         )
     }
@@ -4249,14 +4819,22 @@ private fun HerramientasScreen(
 }
 
 @Composable
-private fun DesarrolladorScreen(vm: AtlasViewModel) {
+private fun DesarrolladorScreen(
+    vm: AtlasViewModel,
+    initialCategoryName: String? = null,
+    initialQuery: String = ""
+) {
     val ac = LocalAtlasColors.current
     val snap by vm.snapshot.collectAsState()
     val values by vm.devOptionValues.collectAsState()
     val verifications by vm.devOptionVerifications.collectAsState()
     val gpuInfo by vm.gpuInfo.collectAsState()
-    var selectedCategory by remember { mutableStateOf<DevOptionCategory?>(null) }
-    var query by remember { mutableStateOf("") }
+    var selectedCategory by remember(initialCategoryName) {
+        mutableStateOf(
+            initialCategoryName?.let { name -> DevOptionCategory.entries.firstOrNull { it.name == name } }
+        )
+    }
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var pendingOption by remember { mutableStateOf<Pair<DeveloperOptionSpec, String>?>(null) }
     var doubleConfirmChecked by remember { mutableStateOf(false) }
 
@@ -5135,13 +5713,25 @@ private fun DiarioScreen(
                     }
                 }
                 val isOk = entry.status.name.contains("OK") && entry.probeStatus != StorageProbeStatus.APPLIED_NO_PROBE
+                val guidance = com.atlascore.android.core.content.JournalHonestyAdvisor.evaluate(
+                    action = entry.action,
+                    command = entry.command,
+                    diagnosticDetail = entry.diagnosticDetail,
+                    probeStatus = entry.probeStatus,
+                    isFailed = !isOk && entry.status.name != "ROLLED_BACK"
+                )
+                val finalBadgeLabel = if (isBeginner && guidance.honestStatusLabel.isNotBlank()) {
+                    guidance.honestStatusLabel
+                } else if (entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE && !isBeginner) {
+                    "No verificado"
+                } else badgeLabel
                 val badgeColor = when {
-                    entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE -> ac.warn
+                    guidance.isUnverified || entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE -> ac.warn
                     isOk -> ac.ok
                     else -> ac.danger
                 }
                 val badgeBg = when {
-                    entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE -> ac.warnSoft
+                    guidance.isUnverified || entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE -> ac.warnSoft
                     isOk -> ac.okSoft
                     else -> ac.dangerSoft
                 }
@@ -5153,15 +5743,55 @@ private fun DiarioScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("#${entry.seq} · ${entry.risk.label}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
-                        AtlasPillLabel(badgeLabel, color = badgeColor, bgColor = badgeBg)
+                        Text(
+                            if (isBeginner) "#${entry.seq}" else "#${entry.seq} · ${entry.risk.label}",
+                            fontFamily = if (isBeginner) FontFamily.Default else FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                        AtlasPillLabel(finalBadgeLabel, color = badgeColor, bgColor = badgeBg)
                     }
-                    Text(AntiJargon.humanizeForBeginners(entry.action, isBeginner), fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    val summaryText = trimInfo?.summary ?: AntiJargon.humanizeForBeginners(entry.diagnosticDetail, isBeginner)
+                    val displayTitle = AntiJargon.humanizeForBeginners(entry.action, isBeginner).let {
+                        if (isBeginner) com.atlascore.android.core.content.JournalHonestyAdvisor.stripTechnicalNoise(it) else it
+                    }
+                    Text(displayTitle, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                    val summaryText = guidance.plainExplanation
+                        ?: trimInfo?.summary
+                        ?: AntiJargon.humanizeForBeginners(entry.diagnosticDetail, isBeginner).let {
+                            if (isBeginner) com.atlascore.android.core.content.JournalHonestyAdvisor.stripTechnicalNoise(it) else it
+                        }
                     if (summaryText.isNotBlank()) {
-                        Text(summaryText, style = MaterialTheme.typography.bodySmall, color = if (entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE) ac.warn else ac.inkMuted)
+                        Text(
+                            summaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (guidance.isUnverified || entry.probeStatus == StorageProbeStatus.APPLIED_NO_PROBE) ac.warn else ac.inkMuted
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (guidance.recommendedAction == com.atlascore.android.core.content.JournalGuidanceAction.COLLAPSE_SHADE_SAFE) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.6f)),
+                                onClick = { vm.collapseStatusBarShade() }
+                            ) {
+                                Text(guidance.actionLabel ?: "Contraer cortina", color = ac.accent, fontSize = 11.sp)
+                            }
+                        } else if (guidance.recommendedAction == com.atlascore.android.core.content.JournalGuidanceAction.OPEN_DISPLAY_SETTINGS) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.6f)),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(guidance.actionLabel ?: "Abrir pantalla", color = ac.accent, fontSize = 11.sp)
+                            }
+                        }
                         if (entry.reversible && !entry.rolledBack) {
                             TextButton(onClick = { vm.rollbackEntry(entry) }) { Text("Deshacer", color = ac.warn) }
                         }
@@ -5360,23 +5990,12 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            ThemeSelectorCard(
-                selectedPalette = if (state.useV4ExpressiveTheme && state.activeCustomThemeId == null) state.v4Palette else null,
-                oledBlack = state.oledBlackEnabled,
-                adaptiveAccent = state.adaptiveAccentEnabled,
-                highContrastEnabled = state.highContrastEnabled,
-                uiDensity = state.uiDensity,
-                isMaterialYouActive = !state.useV4ExpressiveTheme && state.activeCustomThemeId == null && state.themePreset == ThemePreset.MATERIAL_YOU,
-                onSelectPalette = { palette -> vm.setV4Palette(palette) },
-                onToggleOled = { enabled -> vm.setOledBlack(enabled) },
-                onToggleAdaptive = { enabled -> vm.setAdaptiveAccent(enabled) },
-                onToggleHighContrast = { enabled -> vm.setHighContrast(enabled) },
-                onSelectDensity = { density -> vm.setUiDensity(density) },
-                onSelectMaterialYou = { vm.setTheme(ThemePreset.MATERIAL_YOU) }
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Temas y apariencia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Ajustes y apariencia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = { vm.restoreThemeFactory() }, shape = RoundedCornerShape(10.dp)) {
                     Text("Tema de fábrica", fontSize = 11.sp, color = ac.accent, maxLines = 1)
                 }
@@ -5387,25 +6006,33 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                 FilterChip(selected = state.languageCode == "es", onClick = { vm.setLanguage("es") }, label = { Text("ES") }, colors = atlasChipColors())
                 FilterChip(selected = state.languageCode == "en", onClick = { vm.setLanguage("en") }, label = { Text("EN") }, colors = atlasChipColors())
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = state.darkModeOverride == null, onClick = { vm.setDarkModeOverride(null) }, label = { Text("Auto tema") }, colors = atlasChipColors())
-                FilterChip(selected = state.darkModeOverride == false, onClick = { vm.setDarkModeOverride(false) }, label = { Text("Claro") }, colors = atlasChipColors())
-                FilterChip(selected = state.darkModeOverride == true, onClick = { vm.setDarkModeOverride(true) }, label = { Text("Oscuro") }, colors = atlasChipColors())
-            }
-            Text("Bordes redondeados: ${state.cornerRadiusDp} dp", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-            Slider(
-                value = state.cornerRadiusDp.toFloat(),
-                onValueChange = { vm.setCornerRadius(it.toInt()) },
-                valueRange = 6f..28f,
-                colors = SliderDefaults.colors(thumbColor = ac.accent, activeTrackColor = ac.accent)
+            Spacer(Modifier.height(6.dp))
+            ThemeSelectorCard(
+                selectedPalette = if (state.useV4ExpressiveTheme && state.activeCustomThemeId == null) state.v4Palette else null,
+                useV4ExpressiveTheme = state.useV4ExpressiveTheme,
+                themePreset = state.themePreset,
+                activeCustomThemeId = state.activeCustomThemeId,
+                darkModeOverride = state.darkModeOverride,
+                oledBlack = state.oledBlackEnabled,
+                adaptiveAccent = state.adaptiveAccentEnabled,
+                highContrastEnabled = state.highContrastEnabled,
+                uiDensity = state.uiDensity,
+                uiScale = state.uiScale,
+                launcherIconId = state.launcherIconId,
+                isMaterialYouActive = !state.useV4ExpressiveTheme && state.activeCustomThemeId == null && state.themePreset == ThemePreset.MATERIAL_YOU,
+                onSelectPalette = { palette -> vm.setV4Palette(palette) },
+                onSelectPreset = { preset -> vm.setTheme(preset) },
+                onSetDarkModeOverride = { override -> vm.setDarkModeOverride(override) },
+                onToggleOled = { enabled -> vm.setOledBlack(enabled) },
+                onToggleAdaptive = { enabled -> vm.setAdaptiveAccent(enabled) },
+                onToggleHighContrast = { enabled -> vm.setHighContrast(enabled) },
+                onSelectDensity = { density -> vm.setUiDensity(density) },
+                onChangeUiScale = { scale -> vm.setUiScale(scale) },
+                onSelectLauncherIcon = { variantId -> vm.setLauncherIcon(variantId) },
+                onRevertLauncherIcon = { vm.revertLauncherIcon() },
+                onSelectMaterialYou = { vm.setTheme(ThemePreset.MATERIAL_YOU) }
             )
-            Text("Tamaño de texto en la app: ${String.format(Locale.US, "%.2f", state.fontScale)}x", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
-            Slider(
-                value = state.fontScale,
-                onValueChange = { vm.setFontScale(it) },
-                valueRange = 0.85f..1.3f,
-                colors = SliderDefaults.colors(thumbColor = ac.accent, activeTrackColor = ac.accent)
-            )
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = themeName, onValueChange = { themeName = it }, label = { Text("Guardar tema propio") }, modifier = Modifier.weight(1f), singleLine = true)
                 Button(
@@ -5414,20 +6041,29 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                     onClick = { vm.saveCustomTheme(themeName); themeName = "" }
                 ) { Text("Guardar") }
             }
-        }
-        items(ThemePreset.entries) { preset ->
-            val selected = !state.useV4ExpressiveTheme && state.activeCustomThemeId == null && state.themePreset == preset
-            AtlasCard(
-                modifier = Modifier.fillMaxWidth(),
-                highlighted = selected,
-                onClick = { vm.setTheme(preset) }
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(preset.displayName, fontWeight = FontWeight.Medium, color = ac.ink)
-                    AtlasPillLabel(
-                        text = if (selected) "Activo" else if (preset.isDark) "Oscuro" else "Claro",
-                        color = if (selected) ac.accent else ac.inkMuted,
-                        bgColor = if (selected) ac.accentSoft else ac.surface2
+            Spacer(Modifier.height(6.dp))
+            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "Frases diarias, consejos y datos curiosos",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.ink
+                        )
+                        Text(
+                            "Banco local en español simple al abrir o cambiar de pestaña.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ac.inkMuted
+                        )
+                    }
+                    com.atlascore.android.ui.components.AtlasSwitch(
+                        checked = state.dailyPhrasesEnabled,
+                        onCheckedChange = { enabled -> vm.setDailyPhrasesEnabled(enabled) }
                     )
                 }
             }
@@ -5467,7 +6103,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Modo seguro (desactiva complementos experimentales)", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
-                Switch(checked = state.safeModeEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setSafeMode(it) })
+                AtlasSwitch(checked = state.safeModeEnabled, onCheckedChange = { vm.setSafeMode(it) })
             }
             var backupPwd by remember { mutableStateOf("") }
             var importRaw by remember { mutableStateOf("") }
@@ -5483,7 +6119,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Copia de seguridad automática", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted, modifier = Modifier.weight(1f))
-                Switch(checked = state.autoBackupEnabled, colors = atlasSwitchColors(), onCheckedChange = { vm.setAutoBackup(it) })
+                AtlasSwitch(checked = state.autoBackupEnabled, onCheckedChange = { vm.setAutoBackup(it) })
             }
             OutlinedTextField(
                 value = backupPwd,

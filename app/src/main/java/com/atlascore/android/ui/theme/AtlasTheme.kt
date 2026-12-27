@@ -246,7 +246,52 @@ fun AtlasTheme(
         } else raw
     }
 
-    val palette = if (highContrastEnabled) {
+    val dynamicColorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        when {
+            highContrastEnabled && useDark -> base.copy(
+                background = Color(0xFF000000),
+                surface = Color(0xFF0A0D10),
+                surfaceVariant = Color(0xFF151B21),
+                onBackground = Color.White,
+                onSurface = Color.White
+            )
+            highContrastEnabled && !useDark -> base.copy(
+                background = Color.White,
+                surface = Color(0xFFFAFAFA),
+                surfaceVariant = Color(0xFFE6ECE9),
+                onBackground = Color.Black,
+                onSurface = Color.Black
+            )
+            useDark && oledBlack -> base.copy(
+                background = Color(0xFF000000),
+                surface = Color(0xFF0A0C0F),
+                surfaceVariant = Color(0xFF14171C)
+            )
+            else -> base
+        }
+    } else null
+
+    val palette = if (dynamicColorScheme != null) {
+        AtlasColors(
+            bg = dynamicColorScheme.background,
+            surface = dynamicColorScheme.surface,
+            surface2 = dynamicColorScheme.surfaceVariant,
+            border = dynamicColorScheme.outline.copy(alpha = if (highContrastEnabled) 0.72f else 0.28f),
+            borderStrong = dynamicColorScheme.outlineVariant.copy(alpha = if (highContrastEnabled) 0.92f else 0.55f),
+            ink = dynamicColorScheme.onBackground,
+            inkMuted = dynamicColorScheme.onSurfaceVariant,
+            accent = dynamicColorScheme.primary,
+            accentSoft = dynamicColorScheme.primary.copy(alpha = if (useDark) 0.20f else 0.14f),
+            accentInk = dynamicColorScheme.onPrimary,
+            ok = if (useDark) Color(0xFF4ADE80) else Color(0xFF15803D),
+            okSoft = if (useDark) Color(0x1F4ADE80) else Color(0x1A15803D),
+            warn = if (useDark) Color(0xFFFBBF24) else Color(0xFFB45309),
+            warnSoft = if (useDark) Color(0x1FFBBF24) else Color(0x1CB45309),
+            danger = dynamicColorScheme.error,
+            dangerSoft = dynamicColorScheme.error.copy(alpha = 0.16f)
+        )
+    } else if (highContrastEnabled) {
         if (useDark) {
             basePalette.copy(
                 bg = Color(0xFF000000),
@@ -268,27 +313,29 @@ fun AtlasTheme(
                 inkMuted = Color(0xFF1F2B26)
             )
         }
+    } else if (useDark && oledBlack) {
+        basePalette.copy(
+            bg = Color(0xFF000000),
+            surface = Color(0xFF0A0C0F),
+            surface2 = Color(0xFF14171C)
+        )
     } else {
         basePalette
     }
 
-    val colorScheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        when {
-            highContrastEnabled && useDark -> base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0D10), onBackground = Color.White, onSurface = Color.White)
-            highContrastEnabled && !useDark -> base.copy(background = Color.White, surface = Color(0xFFFAFAFA), onBackground = Color.Black, onSurface = Color.Black)
-            useDark && oledBlack -> base.copy(background = Color(0xFF000000), surface = Color(0xFF0A0C0F))
-            else -> base
-        }
-    } else {
-        toM3Scheme(palette, useDark)
-    }
+    val colorScheme = dynamicColorScheme ?: toM3Scheme(palette, useDark)
 
-    val radius = cornerRadiusDp.coerceIn(6, 28)
+    val isFlatClassic = !useV4ExpressiveTheme && preset in setOf(
+        ThemePreset.SINFONIA,
+        ThemePreset.CLARO,
+        ThemePreset.LAB,
+        ThemePreset.CANDY
+    )
+    val effectiveRadius = if (cornerRadiusDp in 6..28) cornerRadiusDp else ThemeEngine.resolveRadiusForUiScale(fontScale, isFlatClassic)
     val shapes = Shapes(
-        small = RoundedCornerShape((radius - 6).coerceAtLeast(6).dp),
-        medium = RoundedCornerShape(radius.dp),
-        large = RoundedCornerShape((radius + 6).coerceAtMost(32).dp)
+        small = RoundedCornerShape((effectiveRadius - 6).coerceAtLeast(6).dp),
+        medium = RoundedCornerShape(effectiveRadius.dp),
+        large = RoundedCornerShape((effectiveRadius + 6).coerceAtMost(32).dp)
     )
 
     val scale = fontScale.coerceIn(0.85f, 1.3f)

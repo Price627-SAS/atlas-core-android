@@ -13,21 +13,28 @@ import {
 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import {
+  CLEANER_MODULES,
   classifyFileCategory,
   classifyFileSafety,
+  CleanerModuleId,
   CleanerTrashBatch,
+  describeFileItem,
   detectRemovedAppLeftovers,
   emptyTrashForever,
   executeConfirmedCleanup,
   findLargeFiles,
   formatBytesHuman,
   groupDuplicateFiles,
+  moduleForFileItem,
+  permanentlyDeleteTrashBatch,
+  permanentlyDeleteTrashItem,
   redactCleanerPath,
   restoreSingleTrashItem,
   restoreTrashBatch,
   ScannedFileItem,
 } from '../core/storageCleaner';
 import { StorageSafetyClass } from '../types/atlas';
+import { AtlasSwitch } from './AtlasSwitch';
 import { ConfirmModal } from './ConfirmModal';
 
 type CleanerSubTab = 'limpiar' | 'restos' | 'grandes' | 'repetidos' | 'via';
@@ -68,10 +75,13 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
   const [files, setFiles] = useState<ScannedFileItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [moduleFilter, setModuleFilter] = useState<CleanerModuleId | 'all'>('all');
   const [sortMode, setSortMode] = useState<SortMode>('size_desc');
   const [showFullPaths, setShowFullPaths] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const [pendingPermDeleteBatch, setPendingPermDeleteBatch] = useState<string | null>(null);
+  const [pendingPermDeleteItem, setPendingPermDeleteItem] = useState<{ batchId: string; itemId: string; name: string } | null>(null);
   const [trashBatches, setTrashBatches] = useState<CleanerTrashBatch[]>([]);
   const [lastProbeNote, setLastProbeNote] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -320,20 +330,23 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
 
   const visibleFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? files.filter(
-          (f) =>
-            f.name.toLowerCase().includes(q) ||
-            redactCleanerPath(f.path, isBeginner).toLowerCase().includes(q) ||
-            f.category.toLowerCase().includes(q),
-        )
-      : files;
+    const filtered = files.filter((f) => {
+      const modOk = moduleFilter === 'all' || moduleForFileItem(f) === moduleFilter;
+      if (!modOk) return false;
+      if (!q) return true;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        redactCleanerPath(f.path, isBeginner).toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        describeFileItem(f).toLowerCase().includes(q)
+      );
+    });
     return [...filtered].sort((a, b) => {
       if (sortMode === 'name_asc') return a.name.localeCompare(b.name);
       if (sortMode === 'date_desc') return b.lastModifiedMs - a.lastModifiedMs;
       return b.sizeBytes - a.sizeBytes;
     });
-  }, [files, searchQuery, sortMode, isBeginner]);
+  }, [files, searchQuery, moduleFilter, sortMode, isBeginner]);
 
   const selectedBytes = useMemo(
     () => files.filter((f) => selectedIds.includes(f.id)).reduce((acc, f) => acc + f.sizeBytes, 0),
@@ -429,6 +442,50 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     });
   };
 
+  const handlePermanentDeleteBatch = async (batchId: string) => {
+    const res = permanentlyDeleteTrashBatch(trashBatches, batchId, true, true);
+    setPendingPermDeleteBatch(null);
+    if (res.blockedReason) {
+      pushToast(res.blockedReason, 'warn');
+      return;
+    }
+    setTrashBatches(res.remainingBatches);
+    pushToast(`Lote borrado definitivamente (${res.purgedItems} elemento(s)).`, 'ok');
+    await executePsevj({
+      action: `Borrar lote permanente de papelera (${res.purgedItems} elemento(s))`,
+      moduleId: 'atlas.storage_cleaner',
+      command: `atlas cleaner purge-batch --id ${batchId}`,
+      risk: 'Riesgo',
+      requiresUid2000: false,
+      riskOverrideConfirmed: true,
+      reversible: false,
+      probeStatus: 'APPLIED_NO_PROBE',
+      apply: (s) => s,
+    });
+  };
+
+  const handlePermanentDeleteItem = async (batchId: string, itemId: string, name: string) => {
+    const res = permanentlyDeleteTrashItem(trashBatches, batchId, itemId, true, true);
+    setPendingPermDeleteItem(null);
+    if (res.blockedReason) {
+      pushToast(res.blockedReason, 'warn');
+      return;
+    }
+    setTrashBatches(res.remainingBatches);
+    pushToast(`«${name}» borrado definitivamente.`, 'ok');
+    await executePsevj({
+      action: `Borrar archivo permanente: ${name}`,
+      moduleId: 'atlas.storage_cleaner',
+      command: `atlas cleaner purge-item --batch ${batchId} --id ${itemId}`,
+      risk: 'Riesgo',
+      requiresUid2000: false,
+      riskOverrideConfirmed: true,
+      reversible: false,
+      probeStatus: 'APPLIED_NO_PROBE',
+      apply: (s) => s,
+    });
+  };
+
   return (
     <div className="ac-card-expressive p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -500,9 +557,27 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         </span>
         {!isBeginner && (
           <span className="text-[var(--ac-ink-muted)]">
-            Android: App-specific sin permiso · Android/data y obb según SAF/UID 2000
+            Android: App-specific sin permiso · Android/data y obb según SAF/Shizuku
           </span>
         )}
+      </div>
+
+      {/* Honest Android/data & Android/obb explanation card */}
+      <div className="p-3.5 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold text-[var(--ac-ink)] flex items-center gap-1.5">
+            <Shield className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
+            Acceso a Android/data y Android/obb (Android 11+ y Honor/MagicOS)
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] font-semibold text-[10px]">
+            Restringido por el sistema
+          </span>
+        </div>
+        <p className="text-[var(--ac-ink-muted)] leading-relaxed">
+          {isBeginner
+            ? 'Por privacidad, Android y MagicOS bloquean la lectura directa de carpetas de otras apps (incluso con acceso a todos los archivos). En el teléfono tienes botones directos para elegir Android/data o Android/obb con el selector del sistema, usar lectura asistida por Shizuku o abrir Almacenamiento del sistema.'
+            : 'Scoped Storage + MagicOS devuelven null en File.listFiles() sobre Android/data y Android/obb. El APK ofrece Intent ACTION_OPEN_DOCUMENT_TREE con EXTRA_INITIAL_URI (primary:Android%2Fdata y obb), listado solo lectura vía Shizuku (ls -1) y enlace a Almacenamiento del sistema.'}
+        </p>
       </div>
 
       {/* Real scan progress + Cancel */}
@@ -659,15 +734,42 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
               <option value="date_desc">Más recientes</option>
               <option value="name_asc">Nombre (A–Z)</option>
             </select>
-            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ac-ink-muted)] cursor-pointer select-none px-1">
-              <input
-                type="checkbox"
+            <div className="px-1">
+              <AtlasSwitch
                 checked={showFullPaths}
-                onChange={(e) => setShowFullPaths(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[var(--ac-accent)]"
+                onChange={setShowFullPaths}
+                label="Ruta completa"
               />
-              <span>Ruta completa</span>
-            </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setModuleFilter('all')}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-full border ac-focus ${
+                moduleFilter === 'all'
+                  ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] border-transparent'
+                  : 'border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink-muted)]'
+              }`}
+            >
+              Todos módulos
+            </button>
+            {CLEANER_MODULES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setModuleFilter(moduleFilter === m.id ? 'all' : m.id)}
+                title={m.description}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-full border ac-focus ${
+                  moduleFilter === m.id
+                    ? 'bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] border-transparent'
+                    : 'border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink-muted)]'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
           </div>
 
           <div className="space-y-3 max-h-96 overflow-y-auto pr-0.5">
@@ -741,6 +843,9 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                               </div>
                               <p className={`text-[10px] text-[var(--ac-ink-muted)] ${showFullPaths ? 'break-all' : 'truncate'}`}>
                                 {shownPath} · {getAgeLabel(f.lastModifiedMs)}
+                              </p>
+                              <p className="text-[10px] text-[var(--ac-ink)] leading-snug">
+                                Qué es: {describeFileItem(f)}
                               </p>
                               <p className={`text-[10px] leading-snug ${isProtected ? 'text-[var(--ac-danger)]' : 'text-[var(--ac-ink-muted)]'}`}>
                                 {getSafetyReason(f, safety)}
@@ -889,26 +994,44 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                 <span className="font-semibold">
                   Lote · {b.items.length} elemento(s) · {formatBytesHuman(b.totalBytes)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleRestoreBatch(b.id)}
-                  className="text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1 hover:underline"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Restaurar lote
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreBatch(b.id)}
+                    className="text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1 hover:underline"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Restaurar lote
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingPermDeleteBatch(b.id)}
+                    className="text-[var(--ac-danger)] font-semibold hover:underline"
+                  >
+                    Borrar lote
+                  </button>
+                </div>
               </div>
               <ul className="space-y-1 pl-1">
                 {b.items.slice(0, 6).map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2 text-[11px] text-[var(--ac-ink-muted)]">
                     <span className="truncate">{item.name} ({formatBytesHuman(item.sizeBytes)})</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRestoreItem(b.id, item.id)}
-                      className="text-[var(--ac-accent)] hover:underline shrink-0"
-                    >
-                      Restaurar uno
-                    </button>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreItem(b.id, item.id)}
+                        className="text-[var(--ac-accent)] hover:underline"
+                      >
+                        Restaurar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingPermDeleteItem({ batchId: b.id, itemId: item.id, name: item.name })}
+                        className="text-[var(--ac-danger)] hover:underline"
+                      >
+                        Borrar
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -940,6 +1063,40 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
         confirmLabel="Vaciar definitivamente"
         onClose={() => setConfirmEmptyTrash(false)}
         onConfirm={handleEmptyTrashForever}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingPermDeleteBatch)}
+        title="Borrar lote definitivamente — No se puede deshacer"
+        description="Este lote se eliminará de forma permanente de la papelera y no podrá restaurarse."
+        warning="No se puede deshacer."
+        requireSecondCheck
+        danger
+        secondCheckLabel="Entiendo que NO se puede deshacer y deseo borrar el lote definitivamente."
+        confirmLabel="Borrar definitivamente"
+        onClose={() => setPendingPermDeleteBatch(null)}
+        onConfirm={() => {
+          if (pendingPermDeleteBatch) {
+            handlePermanentDeleteBatch(pendingPermDeleteBatch);
+          }
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingPermDeleteItem)}
+        title="Borrar elemento definitivamente — No se puede deshacer"
+        description={`«${pendingPermDeleteItem?.name ?? ''}» se eliminará de forma permanente de la papelera y no podrá restaurarse.`}
+        warning="No se puede deshacer."
+        requireSecondCheck
+        danger
+        secondCheckLabel="Entiendo que NO se puede deshacer y deseo borrarlo definitivamente."
+        confirmLabel="Borrar definitivamente"
+        onClose={() => setPendingPermDeleteItem(null)}
+        onConfirm={() => {
+          if (pendingPermDeleteItem) {
+            handlePermanentDeleteItem(pendingPermDeleteItem.batchId, pendingPermDeleteItem.itemId, pendingPermDeleteItem.name);
+          }
+        }}
       />
     </div>
   );

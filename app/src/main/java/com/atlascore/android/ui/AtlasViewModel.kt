@@ -32,6 +32,7 @@ import com.atlascore.android.core.ai.LocalAiEngine
 import com.atlascore.android.core.ai.PendingLilithToolCall
 import com.atlascore.android.core.ai.ToolValidationResult
 import com.atlascore.android.core.automation.ApexSessionCoordinator
+import com.atlascore.android.core.automation.BootPersistenceReapplicator
 import com.atlascore.android.core.automation.NotificationPolicyController
 import com.atlascore.android.core.data.AtlasRepository
 import com.atlascore.android.core.data.DefaultModuleCatalog
@@ -88,7 +89,9 @@ import com.atlascore.android.core.security.EncryptedJournalStore
 import com.atlascore.android.core.security.Sha256ChainVerifier
 import com.atlascore.android.core.model.ProtocolConfig
 import com.atlascore.android.core.model.UxMode
+import com.atlascore.android.core.system.AndroidDataAccessReport
 import com.atlascore.android.core.system.AnimationController
+import com.atlascore.android.core.system.AtlasRamBooster
 import com.atlascore.android.core.system.AtlasRamCleanerGuard
 import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.StorageScanStatus
@@ -107,6 +110,7 @@ import com.atlascore.android.core.system.DuplicateFileGroup
 import com.atlascore.android.core.system.GpuHardwareInfo
 import com.atlascore.android.core.system.GpuInspector
 import com.atlascore.android.core.system.HwuiRendererMode
+import com.atlascore.android.core.system.RamBoostReport
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.StorageOverviewReport
 import com.atlascore.android.core.system.TrashVaultBatch
@@ -315,6 +319,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _ramCleanSummary = MutableStateFlow<String?>(null)
     val ramCleanSummary: StateFlow<String?> = _ramCleanSummary.asStateFlow()
+
+    private val _ramBoostReport = MutableStateFlow<RamBoostReport?>(null)
+    val ramBoostReport: StateFlow<RamBoostReport?> = _ramBoostReport.asStateFlow()
+
+    private val _ramBoosting = MutableStateFlow(false)
+    val ramBoosting: StateFlow<Boolean> = _ramBoosting.asStateFlow()
+
+    private val _androidDataAccess = MutableStateFlow<List<AndroidDataAccessReport>>(emptyList())
+    val androidDataAccess: StateFlow<List<AndroidDataAccessReport>> = _androidDataAccess.asStateFlow()
 
     private val _lastReversibleAction = MutableStateFlow<JournalEntry?>(null)
     val lastReversibleAction: StateFlow<JournalEntry?> = _lastReversibleAction.asStateFlow()
@@ -534,6 +547,23 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
                 _dhizukuStatus.value = DhizukuBridge.queryStatus(getApplication())
 
+                // Hydrate persisted display overrides (strictly independent res / DPI / sw dp)
+                val persisted = persistedState.value
+                _displayState.value = IndependentDisplayState(
+                    resolutionOverride = persisted.resolutionOverride,
+                    previousResolution = persisted.previousResolutionOverride,
+                    dpiOverride = persisted.dpiOverride,
+                    previousDpi = persisted.previousDpiOverride,
+                    smallestWidthDp = persisted.smallestWidthOverrideDp,
+                    previousSmallestWidthDp = persisted.previousSmallestWidthOverrideDp
+                )
+                if (szStatus.binderAlive && szStatus.permissionGranted &&
+                    (persisted.resolutionOverride != null || persisted.dpiOverride != null || persisted.smallestWidthOverrideDp != null)
+                ) {
+                    val report = BootPersistenceReapplicator.reapplyAll(getApplication())
+                    _statusMessage.value = report.summary
+                }
+
                 val inspection = inspector.captureSnapshotSafe(szStatus)
                 _snapshot.value = inspection.snapshot
                 warnings += inspection.warnings
@@ -740,7 +770,45 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setFontScale(scale: Float) {
-        viewModelScope.launch { repository.update { it.copy(fontScale = scale.coerceIn(0.85f, 1.3f)) } }
+        setUiScale(scale)
+    }
+
+    fun setUiScale(scale: Float) {
+        val safe = scale.coerceIn(0.85f, 1.25f)
+        viewModelScope.launch {
+            repository.update { cur ->
+                val isFlatClassic = !cur.useV4ExpressiveTheme && cur.themePreset in setOf(
+                    ThemePreset.SINFONIA,
+                    ThemePreset.CLARO,
+                    ThemePreset.LAB,
+                    ThemePreset.CANDY
+                )
+                val nextRadius = com.atlascore.android.ui.theme.ThemeEngine.resolveRadiusForUiScale(safe, isFlatClassic)
+                val nextDensity = when {
+                    safe <= 0.92f -> "compact"
+                    safe >= 1.12f -> "spacious"
+                    else -> "comfortable"
+                }
+                cur.copy(
+                    uiScale = safe,
+                    fontScale = safe,
+                    cornerRadiusDp = nextRadius,
+                    uiDensity = nextDensity
+                )
+            }
+        }
+    }
+
+    fun setLauncherIcon(variantId: String) {
+        viewModelScope.launch {
+            val result = com.atlascore.android.core.system.LauncherIconManager.applyVariant(getApplication(), variantId)
+            repository.update { it.copy(launcherIconId = result.activeVariantId) }
+            _statusMessage.value = result.message
+        }
+    }
+
+    fun revertLauncherIcon() {
+        setLauncherIcon(com.atlascore.android.core.system.LauncherIconManager.DEFAULT_ICON_ID)
     }
 
     fun saveCustomTheme(name: String) {
@@ -2577,11 +2645,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
                 else -> StorageProbeStatus.PROBE_FAILED
             }
-            _displayState.value = BankModeAndDisplayManager.applyResolutionOnly(
+            val nextDisplay = BankModeAndDisplayManager.applyResolutionOnly(
                 _displayState.value,
                 check.normalized,
                 probe
             )
+            _displayState.value = nextDisplay
+            repository.update {
+                it.copy(
+                    resolutionOverride = nextDisplay.resolutionOverride,
+                    previousResolutionOverride = nextDisplay.previousResolution
+                )
+            }
             _statusMessage.value = when (probe) {
                 StorageProbeStatus.VERIFIED_WITH_PROBE -> "Resolución verificada ($summary). El DPI no se modificó."
                 StorageProbeStatus.APPLIED_NO_PROBE -> "Resolución aplicada, sin comprobación posterior; no verificado. El DPI no se modificó."
@@ -2626,11 +2701,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
                 else -> StorageProbeStatus.PROBE_FAILED
             }
-            _displayState.value = BankModeAndDisplayManager.applyDpiOnly(
+            val nextDisplay = BankModeAndDisplayManager.applyDpiOnly(
                 _displayState.value,
                 check.normalized,
                 probe
             )
+            _displayState.value = nextDisplay
+            repository.update {
+                it.copy(
+                    dpiOverride = nextDisplay.dpiOverride,
+                    previousDpiOverride = nextDisplay.previousDpi
+                )
+            }
             _statusMessage.value = when (probe) {
                 StorageProbeStatus.VERIFIED_WITH_PROBE -> "DPI verificado (${check.normalized ?: "nativo"}). La resolución no se modificó."
                 StorageProbeStatus.APPLIED_NO_PROBE -> "DPI aplicado, sin comprobación posterior; no verificado. La resolución no se modificó."
@@ -2679,13 +2761,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 verified -> StorageProbeStatus.VERIFIED_WITH_PROBE
                 else -> StorageProbeStatus.PROBE_FAILED
             }
-            _displayState.value = BankModeAndDisplayManager.applySmallestWidthOnly(
+            val nextDisplay = BankModeAndDisplayManager.applySmallestWidthOnly(
                 _displayState.value,
                 targetSw,
                 if (targetSw == null) null else resolvedDpi ?: dpiCmdValue.toIntOrNull(),
                 probe
             )
-            repository.update { it.copy(smallestWidthOverrideDp = targetSw) }
+            _displayState.value = nextDisplay
+            repository.update {
+                it.copy(
+                    smallestWidthOverrideDp = nextDisplay.smallestWidthDp,
+                    previousSmallestWidthOverrideDp = nextDisplay.previousSmallestWidthDp,
+                    dpiOverride = nextDisplay.dpiOverride,
+                    previousDpiOverride = nextDisplay.previousDpi
+                )
+            }
             _statusMessage.value = when (probe) {
                 StorageProbeStatus.VERIFIED_WITH_PROBE ->
                     if (targetSw == null) "Ancho mínimo restaurado a fábrica. Algunas apps pueden requerir reabrirse."
@@ -2701,16 +2791,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         applySmallestWidthIndependent(prev)
     }
 
-    fun openRunningServicesScreen() {
-        if (!OemPermissionGuides.openRunningServices(getApplication())) {
-            _statusMessage.value = "No se encontró Servicios en ejecución en este dispositivo."
+    fun reapplyPersistedSettingsNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val report = BootPersistenceReapplicator.reapplyAll(getApplication())
+            _statusMessage.value = report.summary
         }
     }
 
+    fun openRunningServicesScreen() {
+        val result = OemPermissionGuides.openRunningServicesWithDetail(getApplication())
+        _statusMessage.value = result.explanation
+    }
+
     fun openDeveloperSettingsScreen() {
-        if (!OemPermissionGuides.openDeveloperSettings(getApplication())) {
-            _statusMessage.value = "Abre Ajustes > Sistema > Opciones de desarrollador."
-        }
+        val result = OemPermissionGuides.openDeveloperSettingsWithDetail(getApplication())
+        _statusMessage.value = result.explanation
     }
 
     fun applyHwuiRenderer(mode: HwuiRendererMode) {
@@ -2921,6 +3016,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDailyPhrasesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(dailyPhrasesEnabled = enabled) }
+            _statusMessage.value = if (enabled) "Frases diarias activadas." else "Frases diarias ocultadas."
+        }
+    }
+
     fun setUiDensity(density: String) {
         val safe = if (density in setOf("compact", "comfortable", "spacious")) density else "comfortable"
         viewModelScope.launch {
@@ -2939,10 +3041,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     darkModeOverride = true,
                     oledBlackEnabled = false,
                     highContrastEnabled = false,
-                    uiDensity = "comfortable"
+                    uiDensity = "comfortable",
+                    uiScale = 1.0f,
+                    fontScale = 1.0f,
+                    cornerRadiusDp = 18
                 )
             }
-            _statusMessage.value = "Tema restaurado a valores de fábrica (Carbono oscuro)."
+            _statusMessage.value = "Tema restaurado a valores de fábrica (Apex Cyber oscuro · escala 1.00x)."
         }
     }
 
@@ -2959,12 +3064,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openOemPermission(id: CriticalPermissionId) {
-        val opened = OemPermissionGuides.openPermissionSettings(getApplication(), id)
-        val item = _oemPermissions.value.firstOrNull { it.id == id }
-        _statusMessage.value = if (opened) {
-            "Se abrió el ajuste de «${item?.titleBeginner ?: "permiso"}». Al volver pulsa Actualizar."
+        val result = OemPermissionGuides.openPermissionSettingsWithDetail(getApplication(), id)
+        _statusMessage.value = if (result.opened) {
+            "${result.explanation} Al volver pulsa Actualizar."
         } else {
-            item?.manualFallback ?: "Este fabricante bloquea el acceso directo. Abre Ajustes manualmente."
+            val item = _oemPermissions.value.firstOrNull { it.id == id }
+            item?.manualFallback ?: result.explanation
         }
     }
 
@@ -4884,8 +4989,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setV4Palette(palette: V4ThemePalette) {
         viewModelScope.launch {
-            repository.update { it.copy(v4Palette = palette, useV4ExpressiveTheme = true, activeCustomThemeId = null) }
-            _statusMessage.value = "Paleta aplicada: ${palette.displayName}."
+            repository.update { cur ->
+                cur.copy(
+                    v4Palette = palette,
+                    useV4ExpressiveTheme = true,
+                    activeCustomThemeId = null,
+                    cornerRadiusDp = com.atlascore.android.ui.theme.ThemeEngine.resolveRadiusForUiScale(cur.uiScale, isFlatClassic = false)
+                )
+            }
+            _statusMessage.value = "Tema aplicado: ${palette.displayName}."
         }
     }
 
@@ -5170,7 +5282,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshStorageOverview() {
         viewModelScope.launch(Dispatchers.IO) {
+            val sz = shizukuBridge.queryStatus()
+            val szOk = sz.binderAlive && sz.permissionGranted
             _storageOverview.value = AtlasStorageCleaner.inspectStorageOverview(getApplication())
+            _androidDataAccess.value = AtlasStorageCleaner.inspectAndroidDataAccess(
+                context = getApplication(),
+                safTreeUris = persistedState.value.cleanerSafTreeUris,
+                shizukuAvailable = szOk
+            )
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
         }
@@ -5191,6 +5310,25 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         _cleanerScanStatus.value = StorageScanStatus.RUNNING
         _cleanerScanProgress.value = "Iniciando análisis de almacenamiento…"
         try {
+            val sz = shizukuBridge.queryStatus()
+            val szOk = sz.binderAlive && sz.permissionGranted
+            _androidDataAccess.value = AtlasStorageCleaner.inspectAndroidDataAccess(
+                context = getApplication(),
+                safTreeUris = persistedState.value.cleanerSafTreeUris,
+                shizukuAvailable = szOk
+            )
+            val shizukuLister: ((String) -> String?)? = if (szOk) {
+                { dirPath ->
+                    if (dirPath.endsWith("/Android/data") || dirPath.endsWith("/Android/obb")) {
+                        runCatching {
+                            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                                val res = shizukuBridge.executeValidatedCommand(listOf("ls", "-1", dirPath), 6L)
+                                if (res.exitCode == 0) res.stdout else null
+                            }
+                        }.getOrNull()
+                    } else null
+                }
+            } else null
             val report = withTimeoutOrNull(AtlasStorageCleaner.SCAN_TIMEOUT_MS + 2_500L) {
                 AtlasStorageCleaner.scanHonorStorage(
                     context = getApplication(),
@@ -5203,7 +5341,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         if (detail.partialItems.isNotEmpty()) {
                             _cleanerItems.value = detail.partialItems
                         }
-                    }
+                    },
+                    shizukuDirListing = shizukuLister
                 )
             }
             if (report == null) {
@@ -5395,6 +5534,70 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun permanentlyDeleteTrashItem(batchId: String, entryId: String, doubleConfirmed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = AtlasStorageCleaner.permanentlyDeleteTrashEntry(getApplication(), batchId, entryId, doubleConfirmed)
+            _lastCleanupOutcome.value = outcome
+            _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            if (doubleConfirmed && outcome.movedToTrashCount > 0) {
+                val entry = JournalEntry(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                    timestampIso = Instant.now().toString(),
+                    action = "Borrado permanente desde papelera (irreversible)",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    command = "trash:delete:$batchId:$entryId",
+                    risk = RiskLevel.RIESGO,
+                    status = JournalStatus.OK,
+                    probeStatus = outcome.probeStatus,
+                    reversible = false,
+                    keyPath = "storage.trash.delete_item",
+                    beforeValue = "en papelera",
+                    afterValue = "eliminado",
+                    diagnosticDetail = outcome.message,
+                    steps = emptyList(),
+                    prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                    hash = ""
+                )
+                _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            }
+            _statusMessage.value = outcome.message
+        }
+    }
+
+    fun permanentlyDeleteTrashBatch(batchId: String, doubleConfirmed: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = AtlasStorageCleaner.permanentlyDeleteTrashBatch(getApplication(), batchId, doubleConfirmed)
+            _lastCleanupOutcome.value = outcome
+            _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
+            _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
+            if (doubleConfirmed && outcome.movedToTrashCount > 0) {
+                val entry = JournalEntry(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                    timestampIso = Instant.now().toString(),
+                    action = "Lote eliminado permanentemente (irreversible)",
+                    moduleId = "atlas.telemetry_touch_storage_suite",
+                    command = "trash:delete_batch:$batchId",
+                    risk = RiskLevel.RIESGO,
+                    status = JournalStatus.OK,
+                    probeStatus = outcome.probeStatus,
+                    reversible = false,
+                    keyPath = "storage.trash.delete_batch",
+                    beforeValue = "${outcome.movedToTrashCount} elemento(s)",
+                    afterValue = "eliminados",
+                    diagnosticDetail = outcome.message,
+                    steps = emptyList(),
+                    prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                    hash = ""
+                )
+                _journal.value = journalStore.sealAndPersist(_journal.value, entry)
+            }
+            _statusMessage.value = outcome.message
+        }
+    }
+
     fun openAllFilesAccess() {
         if (!AtlasStorageCleaner.openAllFilesAccessSettings(getApplication())) {
             _statusMessage.value = "Abre Ajustes > Aplicaciones > Atlas Core > Permisos para conceder acceso a archivos."
@@ -5407,44 +5610,67 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun cleanRamWithGuards(level: RamCleanLevel, doubleConfirmed: Boolean) {
+    fun cleanRamWithGuards(
+        level: RamCleanLevel,
+        doubleConfirmed: Boolean,
+        includeGamesInMaxima: Boolean = false
+    ) {
+        if (!_ramBoosting.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
-            val sz = shizukuBridge.queryStatus()
-            val before = inspector.captureSnapshotSafe(sz).snapshot
-            _snapshot.value = before
-            val guard = AtlasRamCleanerGuard.evaluatePlan(
-                level = level,
-                tempCelsius = before.tempCelsius,
-                batteryPct = before.batteryPct,
-                charging = before.charging,
-                doubleConfirmed = doubleConfirmed
-            )
-            if (!guard.allowed) {
-                _ramCleanSummary.value = guard.blockedReason
-                _statusMessage.value = guard.blockedReason
-                return@launch
-            }
-            if (before.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) {
-                val msg = "No disponible sin permiso del sistema: no se modificó la memoria."
-                _ramCleanSummary.value = msg
-                _statusMessage.value = msg
-                return@launch
-            }
-            when (level) {
-                RamCleanLevel.SUAVE -> shizukuBridge.executeValidatedCommand(listOf("pm", "trim-caches", "128M", "internal"))
-                RamCleanLevel.FUERTE -> shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
-                RamCleanLevel.MAXIMA -> {
-                    shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
-                    shizukuBridge.executeValidatedCommand(listOf("pm", "trim-caches", "256M", "internal"))
+            try {
+                val sz = shizukuBridge.queryStatus()
+                val szOk = sz.binderAlive && sz.permissionGranted
+                val beforeSnap = inspector.captureSnapshotSafe(sz).snapshot
+                _snapshot.value = beforeSnap
+
+                val report = AtlasRamBooster.executeRealBoost(
+                    context = getApplication(),
+                    level = level,
+                    doubleConfirmed = doubleConfirmed,
+                    tempCelsius = beforeSnap.tempCelsius,
+                    batteryPct = beforeSnap.batteryPct,
+                    charging = beforeSnap.charging,
+                    shizukuAvailable = szOk,
+                    includeGamesInMaxima = includeGamesInMaxima,
+                    execShizuku = { argv ->
+                        val res = shizukuBridge.executeValidatedCommand(argv, 8L)
+                        res.exitCode == 0
+                    }
+                )
+                _ramBoostReport.value = report
+                _ramCleanSummary.value = report.summaryLine
+                _statusMessage.value = report.summaryLine
+
+                val afterSnap = inspector.captureSnapshotSafe(sz).snapshot
+                _snapshot.value = afterSnap
+
+                if (report.blockedByGuardReason == null) {
+                    val beforeMb = report.beforeAvailBytes / (1024L * 1024L)
+                    val afterMb = report.afterAvailBytes / (1024L * 1024L)
+                    val entry = JournalEntry(
+                        id = "tx_${UUID.randomUUID().toString().take(8)}",
+                        seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
+                        timestampIso = Instant.now().toString(),
+                        action = "Boost RAM (${level.label}) · ${report.closedApps.size} cerrada(s), ${report.nonClosableApps.size} no cerrable(s)",
+                        moduleId = "atlas.ram_booster",
+                        command = "boost:${level.name.lowercase()} bridge=${report.bridgeUsed.name}",
+                        risk = if (level == RamCleanLevel.MAXIMA) RiskLevel.RIESGO else RiskLevel.NORMAL,
+                        status = JournalStatus.OK,
+                        probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
+                        reversible = false,
+                        keyPath = "ram.boost.${level.name.lowercase()}",
+                        beforeValue = "$beforeMb MB libres",
+                        afterValue = "$afterMb MB libres (${AtlasRamBooster.formatRamDelta(report.reclaimedBytes)})",
+                        diagnosticDetail = "${report.cacheTrimResult} | No cerrables: ${report.nonClosableApps.size}",
+                        steps = emptyList(),
+                        prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
+                        hash = ""
+                    )
+                    _journal.value = journalStore.sealAndPersist(_journal.value, entry)
                 }
+            } finally {
+                _ramBoosting.value = false
             }
-            kotlinx.coroutines.delay(450L)
-            val after = inspector.captureSnapshotSafe(sz).snapshot
-            _snapshot.value = after
-            val freedMb = (before.ramUsedMb - after.ramUsedMb).coerceAtLeast(0L)
-            val summary = "Nivel ${level.label}: Antes ${before.ramUsedMb} MB · Después ${after.ramUsedMb} MB (diferencia ${freedMb} MB; protegiendo banca, mensajería y Atlas Core)."
-            _ramCleanSummary.value = summary
-            _statusMessage.value = summary
         }
     }
 

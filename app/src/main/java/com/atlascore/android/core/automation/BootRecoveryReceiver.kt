@@ -8,8 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Restores factory display/game/sync parameters on device reboot if an Apex Engine session
- * was interrupted before rollback.
+ * Reapplies persistent Atlas Core user settings (resolution, DPI, smallestWidth,
+ * theme, launcher icon, UI scale, active profile and active modules) after device
+ * reboot or app update without resetting user preferences.
  */
 class BootRecoveryReceiver : BroadcastReceiver() {
 
@@ -22,7 +23,7 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                ApexSessionCoordinator(appContext).recoverAfterBootOrCrash()
+                BootPersistenceReapplicator.reapplyAll(appContext)
             } finally {
                 pendingResult.finish()
             }
