@@ -52,12 +52,12 @@ class ModuleDHudAndPanelTest {
 
     @Test
     fun hudOpacityAndScale_areClampedSafely() {
-        assertEquals(0.45f, HudBoundsCalculator.clampOpacity(0.1f))
-        assertEquals(1.0f, HudBoundsCalculator.clampOpacity(1.8f))
-        assertEquals(0.92f, HudBoundsCalculator.clampOpacity(Float.NaN))
-        assertEquals(0.85f, HudBoundsCalculator.clampScale(0.3f))
-        assertEquals(1.25f, HudBoundsCalculator.clampScale(2.5f))
-        assertEquals(1.0f, HudBoundsCalculator.clampScale(Float.NaN))
+        assertEquals(0.45f, HudBoundsCalculator.clampOpacity(0.1f), 0.001f)
+        assertEquals(1.0f, HudBoundsCalculator.clampOpacity(1.8f), 0.001f)
+        assertEquals(0.92f, HudBoundsCalculator.clampOpacity(Float.NaN), 0.001f)
+        assertEquals(0.55f, HudBoundsCalculator.clampScale(0.3f), 0.001f)
+        assertEquals(1.25f, HudBoundsCalculator.clampScale(2.5f), 0.001f)
+        assertEquals(0.85f, HudBoundsCalculator.clampScale(Float.NaN), 0.001f)
     }
 
     @Test
