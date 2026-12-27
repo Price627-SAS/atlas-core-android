@@ -79,6 +79,22 @@ object AtlasRamBooster {
     fun isSafePackageName(pkg: String): Boolean =
         pkg.length in 3..150 && "." in pkg && packageNameRegex.matches(pkg)
 
+    fun hasKillBackgroundPermission(context: Context): Boolean =
+        context.checkSelfPermission(android.Manifest.permission.KILL_BACKGROUND_PROCESSES) == PackageManager.PERMISSION_GRANTED
+
+    fun tryKillBackgroundProcess(context: Context, am: ActivityManager?, pkg: String): Boolean {
+        if (am == null) return false
+        if (!hasKillBackgroundPermission(context)) return false
+        return try {
+            am.killBackgroundProcesses(pkg)
+            true
+        } catch (e: SecurityException) {
+            false
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     /**
      * Pure target classification testable on JVM without Android framework.
      */
@@ -250,7 +266,8 @@ object AtlasRamBooster {
                     closed += BoostAppEntry(pkg, label, isSystem, closed = true, reason = note)
                 } else {
                     // Fallback to standard Android API
-                    val bgOk = runCatching { am?.killBackgroundProcesses(pkg); true }.getOrDefault(false)
+                    val hasPerm = hasKillBackgroundPermission(context)
+                    val bgOk = tryKillBackgroundProcess(context, am, pkg)
                     nonClosable += BoostAppEntry(
                         pkg,
                         label,
@@ -258,13 +275,16 @@ object AtlasRamBooster {
                         closed = false,
                         reason = if (bgOk) {
                             "force-stop rechazado por Android/OEM (solo se envió cierre de segundo plano)"
+                        } else if (!hasPerm) {
+                            "Sin permiso KILL_BACKGROUND_PROCESSES en el sistema"
                         } else {
-                            "Bloqueado por Android/OEM (sin permiso para detener)"
+                            "Bloqueado por Android/OEM (SecurityException o restricción para detener)"
                         }
                     )
                 }
             } else {
-                val bgOk = runCatching { am?.killBackgroundProcesses(pkg); true }.getOrDefault(false)
+                val hasPerm = hasKillBackgroundPermission(context)
+                val bgOk = tryKillBackgroundProcess(context, am, pkg)
                 if (bgOk && !isSystem) {
                     closed += BoostAppEntry(
                         pkg,
@@ -279,7 +299,13 @@ object AtlasRamBooster {
                         label,
                         isSystem,
                         closed = false,
-                        reason = if (isSystem) "Sin Shizuku: Android impide cerrar apps de sistema" else "Android no permitió cerrar esta app"
+                        reason = if (isSystem) {
+                            "Sin Shizuku: Android impide cerrar apps de sistema"
+                        } else if (!hasPerm) {
+                            "Sin permiso KILL_BACKGROUND_PROCESSES en el sistema"
+                        } else {
+                            "Android/OEM no permitió cerrar esta app (SecurityException o restricción del sistema)"
+                        }
                     )
                 }
             }

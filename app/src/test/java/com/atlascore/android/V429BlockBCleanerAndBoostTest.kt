@@ -177,4 +177,18 @@ class V429BlockBCleanerAndBoostTest {
         assertTrue(AtlasRamBooster.formatRamDelta(negative).startsWith("-"))
         assertTrue(AtlasRamBooster.formatRamDelta(negative).contains("recargó"))
     }
+
+    @Test
+    fun killBackgroundPermissionDeclaredAndSafe() {
+        val manifestFile = listOf(
+            java.io.File("src/main/AndroidManifest.xml"),
+            java.io.File("app/src/main/AndroidManifest.xml")
+        ).firstOrNull { it.exists() }
+        if (manifestFile != null) {
+            val xml = manifestFile.readText()
+            assertTrue(xml.contains("android.permission.KILL_BACKGROUND_PROCESSES"))
+        }
+        assertTrue(AtlasRamBooster.isSafePackageName("com.example.app"))
+        assertFalse(AtlasRamBooster.isSafePackageName("invalid;rm -rf"))
+    }
 }

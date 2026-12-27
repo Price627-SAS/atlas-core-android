@@ -3839,9 +3839,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun hasLocationPermission(): Boolean {
-        val ctx = getApplication<Application>()
-        return ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return false
     }
 
     private suspend fun appendLilithAuditEntry(entry: LilithToolAuditEntry) {

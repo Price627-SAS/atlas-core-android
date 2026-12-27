@@ -28,6 +28,8 @@
 
     <!-- Normal install-time permission required by ConnectivityManager.getLinkProperties -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Normal install-time permission required by ActivityManager.killBackgroundProcesses for RAM boost -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <!-- Required for real Shizuku authorization and UID 2000 binding -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
