@@ -26,11 +26,17 @@ android {
     val releaseStorePassword = System.getenv("ATLAS_RELEASE_STORE_PASSWORD")
     val releaseKeyAlias = System.getenv("ATLAS_RELEASE_KEY_ALIAS")
     val releaseKeyPassword = System.getenv("ATLAS_RELEASE_KEY_PASSWORD")
-    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
-        file(releaseKeystorePath).exists() &&
-        !releaseStorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
+    val missingReleaseVars = buildList {
+        if (releaseKeystorePath.isNullOrBlank() || !file(releaseKeystorePath).exists()) add("ATLAS_RELEASE_KEYSTORE")
+        if (releaseStorePassword.isNullOrBlank()) add("ATLAS_RELEASE_STORE_PASSWORD")
+        if (releaseKeyAlias.isNullOrBlank()) add("ATLAS_RELEASE_KEY_ALIAS")
+        if (releaseKeyPassword.isNullOrBlank()) add("ATLAS_RELEASE_KEY_PASSWORD")
+    }
+    val hasReleaseSigning = missingReleaseVars.isEmpty()
+    val isReleaseTaskRequested = gradle.startParameter.taskNames.any { task ->
+        val t = task.lowercase()
+        t.contains("release") && !t.contains("test") && !t.contains("lint")
+    }
 
     signingConfigs {
         if (hasReleaseSigning) {
@@ -51,7 +57,12 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             } else {
                 signingConfig = null
-                logger.warn("Atlas Core: ATLAS_RELEASE_* signing secrets not configured. Building unsigned release APK (never signed with debug keystore).")
+                if (isReleaseTaskRequested) {
+                    throw org.gradle.api.GradleException(
+                        "Atlas Core: faltan variables de firma release (${missingReleaseVars.joinToString(", ")}). " +
+                            "No se generará un APK release sin firmar."
+                    )
+                }
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

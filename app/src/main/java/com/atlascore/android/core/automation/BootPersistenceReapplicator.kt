@@ -84,7 +84,7 @@ object BootPersistenceReapplicator {
         val repository = AtlasRepository(appContext)
         val state = repository.stateFlow.first()
         val plan = buildPlan(state)
-        val shizukuBridge = ShizukuBridge(appContext)
+        val shizukuBridge = ShizukuBridge()
         val sz = shizukuBridge.queryStatus()
         val canUseShizuku = sz.binderAlive && sz.permissionGranted
 
