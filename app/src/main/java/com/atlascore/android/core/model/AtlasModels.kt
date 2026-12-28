@@ -798,7 +798,7 @@ data class AtlasPersistedState(
     val cleanerSafTreeUris: List<String> = emptyList(),
     val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
     val lastCatalogSyncIso: String = "",
-    val lastCatalogVersion: String = "4.2.9",
+    val lastCatalogVersion: String = "4.3.0",
     val uiScale: Float = 1.0f,
     val launcherIconId: String = "default",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),
@@ -1260,7 +1260,7 @@ object AtlasDefaults {
         ParityRow("v3.0.0 Apex Engine", "Shizuku UserService AIDL (IAtlasShellService + AtlasShellUserService UID 2000) con validación AllowlistExecutor", "Sistema / Seguridad", "Espejo honesto", "Real (Binder AIDL + ProGuard)", "Pendiente validar"),
         ParityRow("v3.0.0 Apex Engine", "Escalado proporcional wm size + wm density (100% / 85% / 75%) con rollback exacto", "Juegos / Pantalla", "1:1 Exacto", "Real (Allowlist + Coordinator)", "Pendiente validar"),
         ParityRow("v3.0.0 Apex Engine", "HUD flotante en vivo Jetpack Compose (AtlasOverlayService specialUse + píldora/panel) + Mira Táctica FLAG_NOT_TOUCHABLE", "Herramientas / HUD", "1:1 Exacto (Preview interactivo)", "Real (WindowManager Compose)", "Pendiente validar"),
-        ParityRow("v3.0.0 Apex Engine", "Firewall VPN local sin root (GameFirewallVpnService 10.0.0.2/32) + Lista de Hibernación Segura (am force-stop)", "Herramientas / Red", "1:1 Exacto", "Real (VpnService + Allowlist)", "Pendiente validar"),
+        ParityRow("v3.0.0 Apex Engine", "Firewall VPN local dual-stack sin root (GameFirewallVpnService 10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0) + Lista de Hibernación Segura (am force-stop)", "Herramientas / Red", "1:1 Exacto", "Real (VpnService + Allowlist)", "Pendiente validar"),
         ParityRow("v3.0.0 Apex Engine", "ThermalGuard reactivo (>41 °C degradar a Equilibrado, >44 °C rollback preventivo automático)", "Seguridad / HUD", "1:1 Exacto", "Real (ThermalGuard + JUnit)", "Pendiente validar")
     )
 

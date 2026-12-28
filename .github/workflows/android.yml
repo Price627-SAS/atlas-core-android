@@ -1,4 +1,4 @@
-name: Android CI (Atlas Core v4.2.9)
+name: Android CI (Atlas Core v4.3.0)
 
 on:
   push:
@@ -20,9 +20,9 @@ permissions:
 
 env:
   ATLAS_PACKAGE: com.atlascore.android
-  ATLAS_VERSION: "4.2.9"
-  ATLAS_VERSION_CODE: "4209"
-  RELEASE_ARTIFACT_NAME: atlas-core-v4.2.9-release-apk
+  ATLAS_VERSION: "4.3.0"
+  ATLAS_VERSION_CODE: "4300"
+  RELEASE_ARTIFACT_NAME: atlas-core-v4.3.0-release-apk
 
 jobs:
   ci:
@@ -91,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.2.9-lint-report
+          name: atlas-core-v4.3.0-lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 14
@@ -363,10 +363,10 @@ jobs:
       - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.2.9-release-apk
+          name: atlas-core-v4.3.0-release-apk
           path: |
-            dist/atlas-core-v4.2.9.apk
-            dist/atlas-core-v4.2.9.apk.sha256
+            dist/atlas-core-v4.3.0.apk
+            dist/atlas-core-v4.3.0.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -383,25 +383,36 @@ jobs:
       - name: Download signed release APK and SHA-256
         uses: actions/download-artifact@v4
         with:
-          name: atlas-core-v4.2.9-release-apk
+          name: atlas-core-v4.3.0-release-apk
           path: dist
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: "true"
           files: |
-            dist/atlas-core-v4.2.9.apk
-            dist/atlas-core-v4.2.9.apk.sha256
+            dist/atlas-core-v4.3.0.apk
+            dist/atlas-core-v4.3.0.apk.sha256
           body: |
-            ## Atlas Core v4.2.9 (versionCode 4209)
+            ## Atlas Core v4.3.0 (versionCode 4300)
 
             APK firmada verificada con `apksigner` (`com.atlascore.android`).
 
             **Verificación de integridad (SHA-256):**
             ```
-            ${{ needs.signed-release.outputs.apk_sha256 }}  atlas-core-v4.2.9.apk
+            ${{ needs.signed-release.outputs.apk_sha256 }}  atlas-core-v4.3.0.apk
             ```
 
-            También se adjunta `atlas-core-v4.2.9.apk.sha256` como artefacto.
+            También se adjunta `atlas-core-v4.3.0.apk.sha256` como artefacto.
+
+            ### Resumen v4.3.0
+            - **Fase 0:** Gradle Wrapper 8.10.2 completo y CI desacoplado de secretos `RELEASE_*` (`contents: read` por defecto; `write` solo en publicación de tag `v*`).
+            - **Fase 1 P0 — SEC-01:** Verificación criptográfica ECDSA P-256 + SHA-256 en tiempo constante, anti-rollback, lista de revocación y guardas anti path traversal.
+            - **Fase 1 P0 — CLN-01:** Limpieza SAF verificada por tamaño/hash antes de borrar original, restauración a ruta real, anti-sobrescritura y `freedBytes = 0` hasta vaciar papelera.
+            - **Fase 1 P0 — NET-01:** Cortafuegos VPN local dual-stack (`10.0.0.2/32` + `fd00:4154::2/128`, rutas `0.0.0.0/0` y `::/0`), `START_STICKY` seguro e idempotente y notificación con icono y botón Detener.
+            - **Fase 1 P0 — PRV-01:** Retiro de IA externa muerta, `PRIVACY.md` 1:1 con el manifiesto y reaplicación de pantalla tras reinicio solo con Safe-Guard (20 s).
+            - **P1:** `ShizukuBridge` sin fallback silencioso ni bucles tras `DENIED`, confirmación explícita en todos los niveles de Boost, Safe-Guard expuesto en UI, timeout anti-ANR en `BootRecoveryReceiver`, cancelación de corrutinas en `onCleared()` y paridad dual-stack en Juegos/Herramientas/Sistema.
+            - **Fix CI #75:** `V423UpgradeComprehensiveTest` actualizado a `DiagnosticSanitizer.sanitize(...)`.
+
             Nota: las capturas finales de la app se actualizarán tras la validación en dispositivo Honor (MagicOS).
           generate_release_notes: true

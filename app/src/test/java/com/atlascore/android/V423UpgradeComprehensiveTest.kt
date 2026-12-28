@@ -229,10 +229,10 @@ class V423UpgradeComprehensiveTest {
         assertTrue(report.recommendations.any { it.routeKey == "TAB_LIMPIAR_RAM" })
     }
 
-    // 6. Lilith Key Masking, Dhizuku Active-No-Permission, AntiJargon Paths
+    // 6. Local diagnostic redaction, Dhizuku Active-No-Permission, AntiJargon Paths
     @Test
     fun apiKeyVaultMasksSecretsDhizukuSeparatesActiveNoPermAndAntiJargonRedactsPaths() {
-        val redacted = DiagnosticSanitizer.sanitizeText("key=AIzaSyTestSecretKey9876")
+        val redacted = DiagnosticSanitizer.sanitize("key=AIzaSyTestSecretKey9876")
         assertTrue(redacted.contains("[API_KEY_REDACTADA]"))
         assertFalse(redacted.contains("AIzaSyTest"))
 

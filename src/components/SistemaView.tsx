@@ -1019,7 +1019,7 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
                 ) : (
                   <>
                     <li><strong>Accesibilidad Zero-Touch:</strong> `canRetrieveWindowContent="false"`; solo lee el nombre del paquete al abrir/cerrar apps.</li>
-                    <li><strong>VPN Firewall local (10.0.0.2/32):</strong> sumidero offline en el propio equipo; no envía tráfico a servidores externos.</li>
+                    <li><strong>VPN Firewall local dual-stack (10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0):</strong> sumidero offline en el propio equipo; no envía tráfico a servidores externos.</li>
                     <li><strong>Shizuku / UID 2000:</strong> únicamente ejecuta comandos validados en la Allowlist con snapshot previo y rollback.</li>
                     <li><strong>DNS e informes:</strong> tu hostname DNS y posibles claves se enmascaran y redactan en exportaciones de diagnóstico.</li>
                   </>

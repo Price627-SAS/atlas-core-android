@@ -79,7 +79,7 @@ data class FirewallCommandDecision(
 )
 
 /**
- * 100% offline local dual-stack VpnService sinkhole (IPv4 10.0.0.2/32 + IPv6 fd00:0:0:1::2/128).
+ * 100% offline local dual-stack VpnService sinkhole (IPv4 10.0.0.2/32 + IPv6 fd00:4154::2/128).
  * Uses `Builder.addAllowedApplication(pkg)` strictly on user-selected background apps so
  * the active game and critical system services stay outside the tunnel with zero latency impact.
  * Never injects into games and never routes traffic to external servers.
@@ -105,11 +105,11 @@ class GameFirewallVpnService : VpnService() {
         const val IPV4_ROUTE_PREFIX = 0
         const val IPV4_DNS = "10.0.0.1"
 
-        const val IPV6_ADDRESS = "fd00:0:0:1::2"
+        const val IPV6_ADDRESS = "fd00:4154::2"
         const val IPV6_PREFIX = 128
         const val IPV6_ROUTE = "::"
         const val IPV6_ROUTE_PREFIX = 0
-        const val IPV6_DNS = "fd00:0:0:1::1"
+        const val IPV6_DNS = "fd00:4154::1"
 
         private val packageRegex = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""")
 

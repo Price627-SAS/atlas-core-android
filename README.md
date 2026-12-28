@@ -3,7 +3,7 @@
 > **Herramientas de mantenimiento, diagnóstico y ajuste Android sin root, con perfiles situacionales, Shizuku, Dhizuku, modos de juego y cambios reversibles.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
-[![Versión](https://img.shields.io/badge/version-4.2.9-blue.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/version-4.3.0-blue.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
 
@@ -13,8 +13,8 @@
 
 | Parámetro | Valor |
 |---|---|
-| **Versión actual** | `4.2.9` |
-| **Código de versión (`versionCode`)** | `4209` |
+| **Versión actual** | `4.3.0` |
+| **Código de versión (`versionCode`)** | `4300` |
 | **Versión del esquema de datos (`schemaVersion`)** | `29` (retrocompatible con versiones 4.0.x y 3.x) |
 | **Identificador de paquete Android** | `com.atlascore.android` |
 | **Compatibilidad Android** | Android 10 o superior (`minSdk = 29`, `targetSdk = 35`, `compileSdk = 35`) |
@@ -81,27 +81,27 @@ Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada d
 
 ### Paso 1: Descargar el paquete oficial
 Descarga el APK de release firmado y su archivo de suma de verificación desde la sección de [Releases de GitHub](https://github.com/Price627-SAS/atlas-core-android/releases):
-- `atlas-core-v4.2.9.apk`
-- `atlas-core-v4.2.9.apk.sha256`
+- `atlas-core-v4.3.0.apk`
+- `atlas-core-v4.3.0.apk.sha256`
 
 ### Paso 2: Verificar la integridad SHA-256
 En tu terminal o entorno local, comprueba que el instalador no fue alterado:
 
 ```bash
-sha256sum -c atlas-core-v4.2.9.apk.sha256
+sha256sum -c atlas-core-v4.3.0.apk.sha256
 ```
-*El resultado debe indicar `atlas-core-v4.2.9.apk: OK`.*
+*El resultado debe indicar `atlas-core-v4.3.0.apk: OK`.*
 
 ### Paso 3: Verificar la firma criptográfica (opcional pero recomendado)
 Si tienes las herramientas del Android SDK (`build-tools`):
 
 ```bash
-apksigner verify --verbose --print-certs atlas-core-v4.2.9.apk
+apksigner verify --verbose --print-certs atlas-core-v4.3.0.apk
 ```
 *Verifica que `Verifies: true` y que no reporta firma de depuración.*
 
 ### Paso 4: Instalar en el dispositivo
-1. Transfiere o abre el archivo `atlas-core-v4.2.9.apk` en tu dispositivo Android.
+1. Transfiere o abre el archivo `atlas-core-v4.3.0.apk` en tu dispositivo Android.
 2. Si el sistema lo solicita, autoriza temporalmente la instalación desde fuentes desconocidas para tu gestor de archivos o navegador.
 3. Completa la instalación y abre **Atlas Core**.
 
@@ -161,7 +161,7 @@ El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android
 ./gradlew :app:assembleRelease
 ```
 
-El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wrapper versionado (`./gradlew` 8.10.2) y permisos mínimos (`contents: read` por defecto; `contents: write` solo al publicar release en tags `v*`). El job `ci` (PR y push a `main`) ejecuta pruebas unitarias JVM, `:app:lintDebug` y `:app:assembleDebug` **sin secretos `RELEASE_*`**; los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` se exigen únicamente en el job `signed-release` (tags `v*` o ejecución manual con `build_release: true`), que valida firma con `apksigner`, metadatos `versionCode = 4209` / `versionName = 4.2.9` y publica el hash **SHA-256** del APK como artefacto y en las notas del release. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
+El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wrapper versionado (`./gradlew` 8.10.2) y permisos mínimos (`contents: read` por defecto; `contents: write` solo al publicar release en tags `v*`). El job `ci` (PR y push a `main`) ejecuta pruebas unitarias JVM, `:app:lintDebug` y `:app:assembleDebug` **sin secretos `RELEASE_*`**; los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` se exigen únicamente en el job `signed-release` (tags `v*` o ejecución manual con `build_release: true`), que valida firma con `apksigner`, metadatos `versionCode = 4300` / `versionName = 4.3.0` y publica la release como **Latest** con su **SHA-256** como artefacto y en las notas. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
 
@@ -169,28 +169,23 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wr
 
 Consulta el historial completo de versiones en [`CHANGELOG.md`](CHANGELOG.md).
 
-### Novedades de la versión 4.2.9 (versionCode 4209)
-- **Apariencia unificada (Fase 1):** 13 temas en una sola categoría (Material You dinámico, Clásico plano, Monocromático, Adaptativo y AMOLED), 6 variantes de icono de lanzador (`activity-alias`), escala global de interfaz y switches estilo Material You.
-- **Organización y navegación (Fase 2):** Directorio de 8 categorías, migas de pan legibles en fila dedicada desplazable en todos los temas (sin truncado ni pérdida de contraste), botones *Volver / Adelante* y búsqueda global.
-- **Limpiador tipo SD Maid (Fase 3):** Detección de cadáveres, sistema, aplicaciones, duplicados, archivos grandes y restos; guía SAF/Shizuku para `Android/data` y `Android/obb`; papelera reversible con doble confirmación para borrado permanente.
-- **Boost agresivo de memoria (Fase 4):** Niveles *Suave / Fuerte / Máxima* (con doble confirmación en *Máxima*), lectura real de RAM antes/después sin inyección en juegos.
-- **Persistencia real tras reinicio (Fase 5):** Reaplicación verificada vía `BootRecoveryReceiver` de resolución, DPI, ancho mínimo, tema, icono, escala, perfil (incluido *Ajuste automático*) y módulos.
-- **HUD rediseñado (Fase 6):** Escala real (`0.55`–`1.25`), modo píldora mínima, movimiento libre con imán en bordes y posición persistente acorde al tema activo.
-- **Redirecciones y catálogo limpio (Fase 7):** Rutas corregidas a *Servicios en ejecución* (incl. MagicOS), batería sin restricciones, permisos y opciones de desarrollador; eliminadas funciones obsoletas sin efecto real.
-- **Frases diarias dinámicas (Fase 8):** Banco local en español con frase, consejo o dato curioso al abrir o cambiar de sección, botón para rotar y ajuste para desactivarlas.
-- **Diario honesto y rollbacks respetuosos (Fase 9):** Explicación clara cuando el refresco 90/120 Hz cae a 60 Hz (OEM/LTPO) con acceso a Pantalla, aviso de bloqueo OEM en SystemUI dejando solo la alternativa segura *Contraer cortina*, etiqueta honesta *No verificado* cuando no hay sonda, rollbacks que respetan los overrides persistentes y vista Principiante sin comandos ni SHA crudos.
-- **CI y cierre v4.2.9 (Fase 10):** Workflow con pruebas unitarias, `lintDebug`, APK firmada, SHA-256 en artefacto y notas del release.
+### Novedades de la versión 4.3.0 (versionCode 4300)
+- **Fase 0 — Wrapper y CI desacoplado:** Gradle Wrapper `8.10.2` versionado; pruebas, `lintDebug` y APK debug corren sin secretos `RELEASE_*`; firma y publicación (`make_latest: "true"`) solo en tags `v*`.
+- **Fase 1 P0 — SEC-01:** Firma ECDSA P-256 verificada en tiempo constante, coincidencia exacta de `id`/`version`/`sha256`, anti-rollback, revocaciones y guardas anti path traversal.
+- **Fase 1 P0 — CLN-01:** Copia SAF verificada por tamaño/hash antes de borrar el original, restauración a ruta real, anti-sobrescritura y `freedBytes = 0` hasta vaciar papelera.
+- **Fase 1 P0 — NET-01:** Cortafuegos VPN local dual-stack (`10.0.0.2/32 + fd00:4154::2/128`, rutas `0.0.0.0/0` y `::/0`), `START_STICKY` seguro e idempotente y notificación con botón *Detener*.
+- **Fase 1 P0 — PRV-01:** Eliminado código muerto de IA externa; `PRIVACY.md` coherente 1:1 con `AndroidManifest.xml`; reaplicación de pantalla al reiniciar protegida por Safe-Guard (20 s).
+- **P1 — Estabilidad y control real:** `ShizukuBridge` sin fallback silencioso ni bucles tras `DENIED`; confirmación explícita en todos los niveles de Boost; Safe-Guard conectado a la UI; timeout anti-ANR en arranque; cancelación de corrutinas en `onCleared()`; paridad dual-stack en Juegos, Herramientas y Sistema.
+- **Fix CI #75:** `V423UpgradeComprehensiveTest` actualizado a `DiagnosticSanitizer.sanitize(...)`.
 
 ### Checklist de prueba en teléfono real Honor (MagicOS)
 - [ ] **Apariencia y temas:** Cambio visible entre los 13 temas, negro AMOLED real, cambio de icono de lanzador y escala persistentes tras reiniciar.
-- [ ] **Migas de pan y frases diarias:** Rutas completas legibles en temas oscuros y claros; frases rotan al cambiar de pestaña y pueden desactivarse en Sistema.
-- [ ] **Limpiador y `Android/data` · `Android/obb`:** Explicación clara de permisos MagicOS, flujo SAF/Shizuku, papelera con restauración y borrado permanente con doble confirmación.
-- [ ] **Boost *Suave / Fuerte / Máxima*:** Doble confirmación en *Máxima* y lectura real de RAM antes/después.
-- [ ] **Persistencia tras reinicio:** Resolución, DPI, ancho mínimo, tema, icono, escala y perfil *Ajuste automático* se reaplican sin cambiarse solos.
-- [ ] **HUD flotante:** Píldora mínima legible, escala real, movimiento libre con imán en bordes y sin tapar Buscar ni la barra inferior.
-- [ ] **Redirecciones:** *Servicios en ejecución*, batería sin restricciones, opciones de desarrollador y pantalla de sistema abren la ventana correcta en MagicOS.
-- [ ] **Diario honesto:** Refresco 90/120 Hz vs 60 Hz LTPO muestra ruta a Pantalla; `pkill SystemUI` bloqueado por OEM ofrece solo *Contraer cortina*; acciones sin sonda aparecen como *No verificado*.
-- [ ] **Firma y SHA-256:** Verificación de `atlas-core-v4.2.9.apk.sha256` y `apksigner verify` tras descargar desde GitHub Releases.
+- [ ] **Shizuku tras `DENIED`:** Confirmar que no hace fallback silencioso ni reintentos en bucle, y permite reintentar manualmente.
+- [ ] **Limpiador, SAF y papelera:** `freedBytes = 0` al mover a papelera; borrado definitivo con doble confirmación y restauración a ubicación original.
+- [ ] **Boost *Suave / Fuerte / Máxima*:** Confirmación explícita en todos los niveles (doble en *Máxima*) y lectura real de RAM antes/después.
+- [ ] **Cortafuegos VPN dual-stack:** Bloqueo local IPv4+IPv6 sin inyectar en juegos y aviso honesto si IPv6 no puede capturarse.
+- [ ] **Safe-Guard tras reinicio:** Ventana de confirmación/reversión automática de resolución y DPI tras reiniciar.
+- [ ] **Firma y SHA-256:** Verificación de `atlas-core-v4.3.0.apk.sha256` y `apksigner verify` tras descargar desde GitHub Releases (Latest).
 
 *Nota honesta sobre capturas: las capturas finales del repositorio se actualizarán después de completar estas pruebas directamente en un teléfono físico Honor con MagicOS.*
 

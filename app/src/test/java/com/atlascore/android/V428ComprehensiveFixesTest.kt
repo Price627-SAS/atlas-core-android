@@ -31,12 +31,12 @@ class V428ComprehensiveFixesTest {
     @Test
     fun versionAndSchemaMatchV428Invariant() {
         val base = BuildConfig.VERSION_NAME.removeSuffix("-debug")
-        assertEquals("4.2.9", base)
-        assertEquals(4209, BuildConfig.VERSION_CODE)
+        assertEquals("4.3.0", base)
+        assertEquals(4300, BuildConfig.VERSION_CODE)
 
         val state = AtlasPersistedState()
         assertEquals(29, state.schemaVersion)
-        assertEquals("4.2.9", state.lastCatalogVersion)
+        assertEquals("4.3.0", state.lastCatalogVersion)
     }
 
     @Test

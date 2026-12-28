@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 import kotlin.math.abs
 
@@ -96,6 +98,22 @@ object AtlasRamBooster {
     }
 
     /**
+     * Pure JVM-testable confirmation gate: NO Boost level closes any process without
+     * explicit user confirmation (and MAXIMA additionally requires double confirmation).
+     */
+    fun evaluateBoostConfirmationGate(
+        level: RamCleanLevel,
+        userConfirmed: Boolean,
+        doubleConfirmed: Boolean
+    ): String? = when {
+        level == RamCleanLevel.MAXIMA && (!userConfirmed || !doubleConfirmed) ->
+            "El nivel Máxima intenta cerrar todas las apps de usuario y sistema cerrables: requiere doble confirmación explícita."
+        !userConfirmed ->
+            "Confirmación explícita requerida: no se cerró ningún proceso."
+        else -> null
+    }
+
+    /**
      * Pure target classification testable on JVM without Android framework.
      */
     fun classifyBoostTarget(
@@ -160,12 +178,14 @@ object AtlasRamBooster {
         charging: Boolean,
         shizukuAvailable: Boolean,
         includeGamesInMaxima: Boolean = false,
+        userConfirmed: Boolean = doubleConfirmed,
         execShizuku: suspend (List<String>) -> Boolean
     ): RamBoostReport {
         val (beforeAvail, totalMem, _) = readMemoryInfo(context)
         val nowIso = Instant.now().toString()
 
-        if (level == RamCleanLevel.MAXIMA && !doubleConfirmed) {
+        val confirmationBlock = evaluateBoostConfirmationGate(level, userConfirmed, doubleConfirmed)
+        if (confirmationBlock != null) {
             return RamBoostReport(
                 level = level,
                 beforeAvailBytes = beforeAvail,
@@ -177,8 +197,8 @@ object AtlasRamBooster {
                 cacheTrimResult = "No ejecutado",
                 bridgeUsed = if (shizukuAvailable) BoostBridgeUsed.SHIZUKU_UID2000 else BoostBridgeUsed.ACTIVITY_MANAGER_ONLY,
                 timestampIso = nowIso,
-                blockedByGuardReason = "El nivel Máxima intenta cerrar todas las apps de usuario y sistema cerrables: requiere doble confirmación explícita.",
-                doubleConfirmed = false
+                blockedByGuardReason = confirmationBlock,
+                doubleConfirmed = doubleConfirmed
             )
         }
 
@@ -232,6 +252,7 @@ object AtlasRamBooster {
             .take(350)
 
         for (app in orderedApps) {
+            currentCoroutineContext().ensureActive()
             val pkg = app.packageName
             val label = runCatching { pm.getApplicationLabel(app).toString() }.getOrDefault(pkg)
             val isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
@@ -265,21 +286,12 @@ object AtlasRamBooster {
                     }
                     closed += BoostAppEntry(pkg, label, isSystem, closed = true, reason = note)
                 } else {
-                    // Fallback to standard Android API
-                    val hasPerm = hasKillBackgroundPermission(context)
-                    val bgOk = tryKillBackgroundProcess(context, am, pkg)
                     nonClosable += BoostAppEntry(
                         pkg,
                         label,
                         isSystem,
                         closed = false,
-                        reason = if (bgOk) {
-                            "force-stop rechazado por Android/OEM (solo se envió cierre de segundo plano)"
-                        } else if (!hasPerm) {
-                            "Sin permiso KILL_BACKGROUND_PROCESSES en el sistema"
-                        } else {
-                            "Bloqueado por Android/OEM (SecurityException o restricción para detener)"
-                        }
+                        reason = "force-stop rechazado o sin permiso en Shizuku (no se aplicó otro método silencioso)"
                     )
                 }
             } else {

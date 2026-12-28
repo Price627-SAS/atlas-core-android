@@ -30,11 +30,11 @@ class Net01FirewallVpnTest {
         assertEquals("0.0.0.0", dual.ipv4Route)
         assertEquals(0, dual.ipv4RoutePrefix)
         assertEquals("10.0.0.1", dual.ipv4Dns)
-        assertEquals("fd00:0:0:1::2", dual.ipv6Address)
+        assertEquals("fd00:4154::2", dual.ipv6Address)
         assertEquals(128, dual.ipv6Prefix)
         assertEquals("::", dual.ipv6Route)
         assertEquals(0, dual.ipv6RoutePrefix)
-        assertEquals("fd00:0:0:1::1", dual.ipv6Dns)
+        assertEquals("fd00:4154::1", dual.ipv6Dns)
 
         val v4Only = GameFirewallVpnService.buildRoutePlan(includeIpv6 = false)
         assertFalse(v4Only.dualStack)

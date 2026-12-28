@@ -388,7 +388,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     setTrashBatches((prev) => [res.trashBatch!, ...prev]);
     const note = isBeginner
       ? `Se apartaron ${res.deleted.length} elemento(s) (${formatBytesHuman(res.trashBatch.totalBytes)}) en la papelera reversible (0 B liberados todavía; el espacio se libera al vaciarla). Sin sonda en navegador.`
-      : `Apartados en papelera (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}, freedBytes=0 B hasta borrado permanente). En Android verifica copia y borrado real.`;
+      : `Apartados en papelera (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}, 0 B liberados hasta vaciar la papelera). En Android verifica copia y borrado real.`;
     setLastProbeNote(note);
 
     await executePsevj({

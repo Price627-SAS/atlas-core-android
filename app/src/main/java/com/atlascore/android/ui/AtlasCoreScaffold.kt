@@ -365,12 +365,41 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
     var showDiagnosticDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMsg by viewModel.statusMessage.collectAsState()
+    val bootSafeGuardPending by viewModel.bootSafeGuardPending.collectAsState()
 
     LaunchedEffect(statusMsg) {
         statusMsg?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessage()
         }
+    }
+
+    if (bootSafeGuardPending) {
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { /* Keep explicit choice to avoid accidental confirm */ },
+            title = { Text("¿Mantener el ajuste de pantalla?") },
+            text = {
+                Text(
+                    "Se reaplicó tu resolución o tamaño de pantalla tras reiniciar. " +
+                        "Si no confirmas en 20 segundos, se restaurará la pantalla original automáticamente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmBootDisplaySafeGuard() }) {
+                    Text("Mantener ajuste")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.revertBootDisplaySafeGuard() }) {
+                    Text("Restaurar original", color = ac.danger)
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -2405,6 +2434,7 @@ private fun LimpiarScreen(
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var selectedRamLevel by remember { mutableStateOf(RamCleanLevel.SUAVE) }
     var confirmMaximaDialog by remember { mutableStateOf(false) }
+    var confirmStandardBoostDialog by remember { mutableStateOf(false) }
     var confirmMaximaCheck by remember { mutableStateOf(false) }
     var includeGamesInMaxima by remember { mutableStateOf(false) }
     var showClosedAppsList by remember { mutableStateOf(false) }
@@ -2585,7 +2615,7 @@ private fun LimpiarScreen(
                                 includeGamesInMaxima = false
                                 confirmMaximaDialog = true
                             } else {
-                                vm.cleanRamWithGuards(selectedRamLevel, doubleConfirmed = true)
+                                confirmStandardBoostDialog = true
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -3264,6 +3294,44 @@ private fun LimpiarScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmMaximaDialog = false }) { Text("Cancelar", color = ac.inkMuted) }
+            }
+        )
+    }
+
+    if (confirmStandardBoostDialog) {
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.ink,
+            textContentColor = ac.inkMuted,
+            onDismissRequest = { confirmStandardBoostDialog = false },
+            title = { Text("Confirmar Boost (${selectedRamLevel.label})") },
+            text = {
+                Text(
+                    if (selectedRamLevel == RamCleanLevel.FUERTE) {
+                        "Se intentará cerrar apps de usuario no esenciales y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso."
+                    } else {
+                        "Se intentará cerrar apps inactivas en segundo plano respetando apps esenciales y juegos. Sin tu confirmación no se cierra ningún proceso."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ac.inkMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmStandardBoostDialog = false
+                        vm.cleanRamWithGuards(
+                            selectedRamLevel,
+                            doubleConfirmed = false,
+                            userConfirmed = true
+                        )
+                    }
+                ) { Text("Confirmar y ejecutar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStandardBoostDialog = false }) {
+                    Text("Cancelar", color = ac.inkMuted)
+                }
             }
         )
     }
@@ -6572,7 +6640,7 @@ private fun SistemaScreen(vm: AtlasViewModel) {
                     if (isBeginner)
                         "Sin anuncios ni seguimiento. Todo se guarda protegido dentro de tu teléfono. La detección de juegos nunca lee tus mensajes y el bloqueo de red funciona sin servidores externos."
                     else
-                        "Política de privacidad (PRIVACY.md): cero telemetría, cero analítica y cero publicidad. Datos cifrados localmente con AndroidKeyStore (AES-256-GCM). Accesibilidad usa canRetrieveWindowContent=false y el Firewall VPN (10.0.0.2/32) opera localmente sin servidores externos.",
+                        "Política de privacidad (PRIVACY.md): cero telemetría, cero analítica y cero publicidad. Datos cifrados localmente con AndroidKeyStore (AES-256-GCM). Accesibilidad usa canRetrieveWindowContent=false y el Firewall VPN dual-stack (10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0) opera localmente sin servidores externos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
                 )

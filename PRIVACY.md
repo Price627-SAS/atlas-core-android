@@ -1,6 +1,6 @@
 # Política de Privacidad — Atlas Core
 
-Última actualización: 2026-12-28 (v4.2.9)  
+Última actualización: 2026-12-28 (v4.3.0)  
 Responsable: **Price627-SAS** (`com.atlascore.android`)  
 Repositorio oficial: `https://github.com/Price627-SAS/atlas-core-android`
 
@@ -53,7 +53,7 @@ Atlas Core **no envía telemetría, uso, diagnóstico ni datos personales**. Las
 
 ## 5. Cortafuegos VPN local (`GameFirewallVpnService`)
 
-- Crea una interfaz VPN **estrictamente local en el dispositivo**: dual-stack IPv4 (`10.0.0.2/32`, ruta `0.0.0.0/0`, DNS local `10.0.0.1`) e IPv6 (`fd00:0:0:1::2/128`, ruta `::/0`, DNS local `fd00:0:0:1::1`).
+- Crea una interfaz VPN **estrictamente local en el dispositivo**: dual-stack IPv4 (`10.0.0.2/32`, ruta `0.0.0.0/0`, DNS local `10.0.0.1`) e IPv6 (`fd00:4154::2/128`, ruta `::/0`, DNS local `fd00:4154::1`).
 - Solo incluye las apps secundarias elegidas por el usuario; nunca enruta tráfico hacia servidores externos y nunca modifica juegos.
 - Si el dispositivo o red no permite capturar IPv6, la app lo informa de manera honesta como bloqueo parcial con posible fuga IPv6.
 

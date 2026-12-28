@@ -510,22 +510,25 @@ export function permanentlyDeleteTrashBatch(
   batchId: string,
   confirmed: boolean,
   irreversibleAck: boolean,
-): { remainingBatches: CleanerTrashBatch[]; purgedItems: number; purgedBytes: number; blockedReason: string | null } {
+): { remainingBatches: CleanerTrashBatch[]; purgedItems: number; purgedBytes: number; freedBytes: number; blockedReason: string | null } {
   if (!confirmed || !irreversibleAck) {
     return {
       remainingBatches: batches,
       purgedItems: 0,
       purgedBytes: 0,
+      freedBytes: 0,
       blockedReason: 'Se requiere doble confirmación explícita para borrar este lote definitivamente.',
     };
   }
   const target = batches.find((b) => b.id === batchId);
   const purgedItems = target?.items.length ?? 0;
   const purgedBytes = target?.totalBytes ?? 0;
+  const freedBytes = computePermanentFreedBytes(purgedBytes, Boolean(target));
   return {
     remainingBatches: batches.filter((b) => b.id !== batchId),
     purgedItems,
     purgedBytes,
+    freedBytes,
     blockedReason: null,
   };
 }
@@ -536,11 +539,12 @@ export function permanentlyDeleteTrashItem(
   itemId: string,
   confirmed: boolean,
   irreversibleAck: boolean,
-): { remainingBatches: CleanerTrashBatch[]; purgedBytes: number; blockedReason: string | null } {
+): { remainingBatches: CleanerTrashBatch[]; purgedBytes: number; freedBytes: number; blockedReason: string | null } {
   if (!confirmed || !irreversibleAck) {
     return {
       remainingBatches: batches,
       purgedBytes: 0,
+      freedBytes: 0,
       blockedReason: 'Se requiere doble confirmación explícita para borrar este archivo definitivamente.',
     };
   }
@@ -559,6 +563,7 @@ export function permanentlyDeleteTrashItem(
       };
     })
     .filter((b) => b.items.length > 0 || b.restored);
-  return { remainingBatches: next, purgedBytes, blockedReason: null };
+  const freedBytes = computePermanentFreedBytes(purgedBytes, purgedBytes > 0);
+  return { remainingBatches: next, purgedBytes, freedBytes, blockedReason: null };
 }
 

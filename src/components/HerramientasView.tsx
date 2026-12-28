@@ -49,7 +49,7 @@ const CATEGORY_TITLES: Record<HerramientasCategory, { title: string; subtitleBeg
   apps: {
     title: 'Apps y permisos',
     subtitleBeginner: 'Modo Banco temporal, pausa/bloqueo de apps, filtro de internet seguro y permisos del fabricante.',
-    subtitleAdv: 'Modo Banco sin tocar resolución/DPI, Firewall VPN 10.0.0.2/32, hibernación, DNS protegido, OEM y Shizuku/Dhizuku.',
+    subtitleAdv: 'Modo Banco sin tocar resolución/DPI, Firewall VPN dual-stack (10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0), hibernación, DNS protegido, OEM y Shizuku/Dhizuku.',
   },
   avanzado: {
     title: 'Avanzado',
@@ -1234,7 +1234,7 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
                     <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
                       {isBeginner
                         ? 'Elige apps secundarias para cortar su internet mientras juegas o ponerlas en pausa. En Android cubre IPv4 e IPv6 y nunca toca tus juegos.'
-                        : 'En Android usa túnel local dual-stack (10.0.0.2/32 + fd00:0:0:1::2/128, rutas 0.0.0.0/0 y ::/0 con DNS local). En esta vista previa web no existe túnel real.'}
+                        : 'En Android usa túnel local dual-stack (10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0 con DNS local). En esta vista previa web no existe túnel real.'}
                     </p>
                   </div>
                   {onNavigate && (

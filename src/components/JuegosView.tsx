@@ -657,7 +657,9 @@ export function JuegosView() {
                           onChange={(e) => updateGameApexProfile(selected, { autoFirewall: e.target.checked })}
                           className="h-4 w-4 accent-[var(--ac-accent)]"
                         />
-                        Auto-activar Firewall VPN (10.0.0.2/32)
+                        {isBeginner
+                          ? 'Auto-activar cortafuegos local (IPv4 + IPv6)'
+                          : 'Auto-activar Firewall VPN dual-stack (10.0.0.2/32 + fd00:4154::2/128, rutas 0.0.0.0/0 y ::/0)'}
                       </label>
                       <label className="inline-flex items-center gap-2 cursor-pointer">
                         <input

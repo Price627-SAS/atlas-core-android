@@ -139,6 +139,7 @@ import com.atlascore.android.core.system.RealBenchmarkResult
 import com.atlascore.android.core.system.RealDeviceBenchmark
 import com.atlascore.android.core.system.RealPermissionState
 import com.atlascore.android.core.system.ShizukuBridge
+import com.atlascore.android.core.system.ShizukuPermissionState
 import com.atlascore.android.core.system.ShizukuStatus
 import com.atlascore.android.core.system.SystemLowLevelReport
 import com.atlascore.android.core.system.SystemProbeLab
@@ -241,6 +242,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _bootSafeGuardPending = MutableStateFlow(false)
+    val bootSafeGuardPending: StateFlow<Boolean> = _bootSafeGuardPending.asStateFlow()
 
     private val _startupError = MutableStateFlow<String?>(null)
     val startupError: StateFlow<String?> = _startupError.asStateFlow()
@@ -429,6 +433,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        storageScanCancelFlag.set(true)
+        storageScanJob?.cancel()
+        storageScanJob = null
+        aiStreamJob?.cancel()
+        aiStreamJob = null
         voiceController.release()
         shizukuBridge.unregisterListeners()
         super.onCleared()
@@ -439,6 +448,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val sz = shizukuBridge.queryStatus()
             _shizukuStatus.value = sz
             _dhizukuStatus.value = DhizukuBridge.queryStatus(getApplication())
+            _bootSafeGuardPending.value = BootPersistenceReapplicator.hasPendingBootSafeGuard(getApplication())
             _oemPermissions.value = OemPermissionGuides.probeCriticalPermissions(getApplication())
             _storageOverview.value = AtlasStorageCleaner.inspectStorageOverview(getApplication())
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
@@ -548,10 +558,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     smallestWidthDp = persisted.smallestWidthOverrideDp,
                     previousSmallestWidthDp = persisted.previousSmallestWidthOverrideDp
                 )
+                _bootSafeGuardPending.value = BootPersistenceReapplicator.hasPendingBootSafeGuard(getApplication())
                 if (szStatus.binderAlive && szStatus.permissionGranted &&
                     (persisted.resolutionOverride != null || persisted.dpiOverride != null || persisted.smallestWidthOverrideDp != null)
                 ) {
                     val report = BootPersistenceReapplicator.reapplyAll(getApplication())
+                    _bootSafeGuardPending.value = BootPersistenceReapplicator.hasPendingBootSafeGuard(getApplication())
                     _statusMessage.value = report.summary
                 }
 
@@ -685,13 +697,21 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _statusMessage.value = "Inicia el servicio Shizuku primero (ADB inalámbrico o root)."
             return
         }
+        if (sz.permissionState == ShizukuPermissionState.PRE_V11_UNSUPPORTED) {
+            _statusMessage.value = sz.permissionState.beginnerLabel
+            return
+        }
         if (sz.permissionGranted) {
             refreshDevice()
             _statusMessage.value = "Shizuku ya está autorizado (UID ${sz.uid})."
             return
         }
-        if (!shizukuBridge.requestAuthorization()) {
-            _statusMessage.value = "No se pudo abrir el diálogo de Shizuku."
+        if (!shizukuBridge.requestAuthorization(manualUserAction = true)) {
+            _statusMessage.value = if (sz.permissionState == ShizukuPermissionState.DENIED) {
+                ShizukuPermissionState.DENIED.beginnerLabel
+            } else {
+                "No se pudo abrir el diálogo de Shizuku."
+            }
         }
     }
 
@@ -2785,7 +2805,30 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun reapplyPersistedSettingsNow() {
         viewModelScope.launch(Dispatchers.IO) {
             val report = BootPersistenceReapplicator.reapplyAll(getApplication())
+            _bootSafeGuardPending.value = BootPersistenceReapplicator.hasPendingBootSafeGuard(getApplication())
             _statusMessage.value = report.summary
+        }
+    }
+
+    fun confirmBootDisplaySafeGuard() {
+        BootPersistenceReapplicator.confirmBootDisplaySafeGuard(getApplication())
+        _bootSafeGuardPending.value = false
+        _statusMessage.value = "Ajuste de pantalla confirmado y guardado."
+    }
+
+    fun revertBootDisplaySafeGuard() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = BootPersistenceReapplicator.rollbackDisplayToSafeDefaults(
+                context = getApplication(),
+                resetResolution = true,
+                resetDpi = true
+            )
+            _bootSafeGuardPending.value = BootPersistenceReapplicator.hasPendingBootSafeGuard(getApplication())
+            _statusMessage.value = if (ok) {
+                "Se restauró la resolución y el tamaño de pantalla originales."
+            } else {
+                "No se pudo revertir automáticamente (sin Shizuku). Puedes deshacerlo al reactivar Shizuku."
+            }
         }
     }
 
@@ -5343,7 +5386,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun cleanRamWithGuards(
         level: RamCleanLevel,
         doubleConfirmed: Boolean,
-        includeGamesInMaxima: Boolean = false
+        includeGamesInMaxima: Boolean = false,
+        userConfirmed: Boolean = doubleConfirmed
     ) {
         if (!_ramBoosting.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -5362,6 +5406,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     charging = beforeSnap.charging,
                     shizukuAvailable = szOk,
                     includeGamesInMaxima = includeGamesInMaxima,
+                    userConfirmed = userConfirmed,
                     execShizuku = { argv ->
                         val res = shizukuBridge.executeValidatedCommand(argv, 8L)
                         res.exitCode == 0

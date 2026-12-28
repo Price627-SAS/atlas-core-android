@@ -6,6 +6,7 @@ import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Reapplies persistent Atlas Core user settings (resolution, DPI, smallestWidth,
@@ -23,7 +24,9 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                BootPersistenceReapplicator.reapplyAll(appContext)
+                withTimeoutOrNull(8_500L) {
+                    BootPersistenceReapplicator.reapplyAll(appContext)
+                }
             } finally {
                 pendingResult.finish()
             }

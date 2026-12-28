@@ -52,11 +52,11 @@ export const IPV4_ROUTE = '0.0.0.0';
 export const IPV4_ROUTE_PREFIX = 0;
 export const IPV4_DNS = '10.0.0.1';
 
-export const IPV6_ADDRESS = 'fd00:0:0:1::2';
+export const IPV6_ADDRESS = 'fd00:4154::2';
 export const IPV6_PREFIX = 128;
 export const IPV6_ROUTE = '::';
 export const IPV6_ROUTE_PREFIX = 0;
-export const IPV6_DNS = 'fd00:0:0:1::1';
+export const IPV6_DNS = 'fd00:4154::1';
 
 export const PROTECTED_FIREWALL_EXCLUSIONS = new Set([
   'com.atlascore.android',

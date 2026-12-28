@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.2.9: herramientas de mantenimiento Android, temas unificados, iconos elegibles, navegación completa, catálogo de módulos y cambios reversibles.",
+  "description": "Atlas Core v4.3.0: herramientas de mantenimiento Android, verificación firmada, limpieza SAF segura, cortafuegos VPN local dual-stack, privacidad offline y cambios reversibles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

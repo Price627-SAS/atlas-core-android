@@ -11,6 +11,7 @@ export function RamCleanerPanel() {
 
   const [level, setLevel] = useState<RamCleanerLevel>('suave');
   const [confirmMaxima, setConfirmMaxima] = useState(false);
+  const [confirmStandard, setConfirmStandard] = useState(false);
   const [includeGamesInMaxima, setIncludeGamesInMaxima] = useState(false);
   const [lastResult, setLastResult] = useState<RamCleanResult | null>(null);
   const [guardMessage, setGuardMessage] = useState<string | null>(null);
@@ -37,8 +38,12 @@ export function RamCleanerPanel() {
       return;
     }
 
-    if (targetLevel === 'maxima' && !confirmed) {
-      setConfirmMaxima(true);
+    if (!confirmed) {
+      if (targetLevel === 'maxima') {
+        setConfirmMaxima(true);
+      } else {
+        setConfirmStandard(true);
+      }
       return;
     }
 
@@ -195,7 +200,7 @@ export function RamCleanerPanel() {
 
         <button
           type="button"
-          onClick={() => runCleanup(level, level !== 'maxima', includeGamesInMaxima)}
+          onClick={() => runCleanup(level, false, includeGamesInMaxima)}
           className={`px-5 py-2.5 rounded-[var(--ac-radius-sm)] text-xs font-bold min-h-[42px] inline-flex items-center gap-2 ac-focus ${
             level === 'maxima'
               ? 'bg-[var(--ac-danger)] text-white hover:opacity-95'
@@ -232,6 +237,23 @@ export function RamCleanerPanel() {
           />
         </div>
       </ConfirmModal>
+
+      <ConfirmModal
+        open={confirmStandard}
+        title={`Confirmar Boost ${level === 'fuerte' ? 'Fuerte' : 'Suave'} (vista previa)`}
+        description={
+          level === 'fuerte'
+            ? 'En el APK Android intentará cerrar apps de usuario no esenciales y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso.'
+            : 'En el APK Android intentará cerrar apps inactivas en segundo plano respetando apps esenciales y juegos. Sin tu confirmación no se cierra ningún proceso.'
+        }
+        warning="En el navegador solo se muestra la vista previa del informe, sin cerrar procesos reales ni inventar MB liberados."
+        confirmLabel={`Confirmar ${level === 'fuerte' ? 'Fuerte' : 'Suave'}`}
+        onClose={() => setConfirmStandard(false)}
+        onConfirm={() => {
+          setConfirmStandard(false);
+          runCleanup(level, true, false);
+        }}
+      />
     </div>
   );
 }

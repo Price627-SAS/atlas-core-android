@@ -106,8 +106,8 @@ class V429BlockDPhrasesJournalAndCiTest {
         val gradle = File(root, "app/build.gradle.kts")
         if (gradle.exists()) {
             val txt = gradle.readText()
-            assertTrue(txt.contains("versionCode = 4209"))
-            assertTrue(txt.contains("versionName = \"4.2.9\""))
+            assertTrue(txt.contains("versionCode = 4300"))
+            assertTrue(txt.contains("versionName = \"4.3.0\""))
         }
 
         val workflow = File(root, ".github/workflows/android.yml")
@@ -117,6 +117,7 @@ class V429BlockDPhrasesJournalAndCiTest {
             assertTrue(txt.contains("lintDebug"))
             assertTrue(txt.contains("sha256"))
             assertTrue(txt.contains("ATLAS_APK_SHA256"))
+            assertTrue(txt.contains("make_latest: \"true\""))
         }
     }
 }

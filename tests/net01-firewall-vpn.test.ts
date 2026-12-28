@@ -16,10 +16,10 @@ test('NET-01 web: buildFirewallRoutePlan produces coherent dual-stack IPv4+IPv6 
   assert.equal(dual.ipv4Route, '0.0.0.0');
   assert.equal(dual.ipv4RoutePrefix, 0);
   assert.equal(dual.ipv4Dns, '10.0.0.1');
-  assert.equal(dual.ipv6Address, 'fd00:0:0:1::2');
+  assert.equal(dual.ipv6Address, 'fd00:4154::2');
   assert.equal(dual.ipv6Route, '::');
   assert.equal(dual.ipv6RoutePrefix, 0);
-  assert.equal(dual.ipv6Dns, 'fd00:0:0:1::1');
+  assert.equal(dual.ipv6Dns, 'fd00:4154::1');
 
   const v4Only = buildFirewallRoutePlan(false);
   assert.equal(v4Only.dualStack, false);

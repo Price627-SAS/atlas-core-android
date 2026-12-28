@@ -351,7 +351,7 @@ fun ApexFirewallAndHibernationCard(
                 if (isBeginner) {
                     "Corta el internet solo a las apps secundarias que elijas y pausa otras para ahorrar recursos. Nunca modifica tus juegos."
                 } else {
-                    "Sumidero local 10.0.0.2/32 + fd00:0:0:1::2/128 (0.0.0.0/0 y ::/0) solo para las apps elegidas, con DNS local coherente y sin servidores externos."
+                    "Sumidero local 10.0.0.2/32 + fd00:4154::2/128 (0.0.0.0/0 y ::/0) solo para las apps elegidas, con DNS local coherente y sin servidores externos."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted

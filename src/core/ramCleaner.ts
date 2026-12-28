@@ -85,7 +85,7 @@ export function executeRamCleanup(
     };
   }
 
-  if (level === 'maxima' && !confirmedRisk) {
+  if (!confirmedRisk) {
     return {
       level,
       freedGb: 0,
@@ -96,7 +96,10 @@ export function executeRamCleanup(
       isWebPreviewOnly: true,
       closedPreview: [],
       nonClosablePreview: [],
-      message: 'El nivel Máxima intenta cerrar todas las apps de usuario y sistema cerrables: requiere doble confirmación explícita.',
+      message:
+        level === 'maxima'
+          ? 'El nivel Máxima intenta cerrar todas las apps de usuario y sistema cerrables: requiere doble confirmación explícita.'
+          : 'Confirmación explícita requerida: no se cerró ninguna app.',
     };
   }
 

@@ -2,6 +2,21 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.3.0] — 2026-12-28 (versionCode 4300)
+Cierre de seguridad, estabilidad, red dual-stack y publicación (`schemaVersion = 29` conservado, catálogo ECDSA P-256 `4.2.3` intacto):
+- **Fase 0 · Gradle Wrapper y CI desacoplado**: Wrapper `8.10.2` completo y versionado (`gradlew`, `gradlew.bat`, `gradle-wrapper.properties`, `gradle-wrapper.jar`); job `ci` (PR y push a `main`) desacoplado de secretos `RELEASE_*` (`contents: read`); secretos de firma y `contents: write` restringidos a tags `v*` / `publish-release` con `make_latest: "true"`.
+- **Fase 1 P0 · SEC-01 (`SignedModuleVerifier` / `signedCatalog.ts`)**: verificación ECDSA P-256 del manifiesto y coincidencia exacta de `module.id`, `version` y `sha256` en tiempo constante (`MessageDigest.isEqual`), anti-rollback por versión de módulo y catálogo, respeto a listas de revocación firmadas y guardas anti path traversal.
+- **Fase 1 P0 · CLN-01 (`AtlasStorageCleaner` / `storageCleaner.ts`)**: en SAF nunca se borra el original sin comprobar tamaño (y hash cuando aplica) de la copia; restauración a la ruta original real registrada; guardas anti path traversal y anti-sobrescritura; `freedBytes = 0` al mover a papelera o restaurar (solo cuenta al borrar definitivamente); doble confirmación obligatoria.
+- **Fase 1 P0 · NET-01 (`GameFirewallVpnService` / `firewallVpn.ts`)**: túnel local **dual-stack** (`10.0.0.2/32` + `fd00:4154::2/128`, rutas `0.0.0.0/0` y `::/0`, DNS local `10.0.0.1` / `fd00:4154::1`), estado honesto si IPv6 falla (posible fuga), `START_STICKY` con manejo seguro de `intent == null`, acciones start/stop idempotentes y notificación foreground con icono `ic_notif_firewall` y botón *Detener*.
+- **Fase 1 P0 · PRV-01 (`PRIVACY.md` / `BootPersistenceReapplicator`)**: eliminados `GeminiAgentClient.kt`, `AiApiKeyStore.kt` y `src/core/aiProviders.ts` (100% local offline sin huella de IA externa); `PRIVACY.md` alineada 1:1 con `AndroidManifest.xml`; reaplicación de resolución/DPI al arrancar únicamente bajo **Safe-Guard** (ventana de confirmación de 20 s y reversión automática).
+- **P1 · Shizuku, Boost, Safe-Guard, estabilidad y paridad**:
+  - `ShizukuBridge`: estado explícito `ShizukuPermissionState`; tras `DENIED` no hace fallback silencioso ni reintentos en bucle (solo reintento manual).
+  - `AtlasRamBooster` y `ramCleaner.ts`: confirmación explícita obligatoria en **todos** los niveles (`Suave`, `Fuerte` y doble en `Máxima`); eliminado fallback silencioso tras fallo de `am force-stop`; cancelación cooperativa.
+  - `BootPersistenceReapplicator` / `AtlasViewModel` / `AtlasCoreScaffold`: diálogo Safe-Guard conectado a la UI (*Mantener ajuste* / *Restaurar original*) y timeout de `8.5 s` en `BootRecoveryReceiver` para evitar ANR.
+  - Estabilidad: `onCleared()` cancela `storageScanJob`, marca `storageScanCancelFlag` y cancela `aiStreamJob`.
+  - Paridad web/Android: texto de cortafuegos en `Juegos`, `Herramientas`, `Sistema`, `ApexToolsSection`, `AtlasCoreScaffold`, `AtlasModels`, `defaults.ts` y `PRIVACY.md` actualizado a `10.0.0.2/32 + fd00:4154::2/128` (`0.0.0.0/0` y `::/0`) sin jerga en Principiante.
+- **Corrección Actions #75**: `V423UpgradeComprehensiveTest.kt:235` corregido para invocar `DiagnosticSanitizer.sanitize(...)` (método local real) en lugar del obsoleto `sanitizeText(...)`.
+
 ## [4.2.9] — 2026-12-26 (versionCode 4209)
 Bloques A, B, C y D — **Cierre completo v4.2.9 (Fases 1–10)** (`schemaVersion = 29` conservado, catálogo ECDSA P-256 intacto):
 - **Fase 1 · Un solo catálogo de temas coherente**: reunidos todos los temas en una sola tarjeta con filtros por categoría (*Material You dinámico, Material Clásico plano, Monocromático, Adaptativo y AMOLED*), variedad claro/oscuro y Auto día/noche (19:00–06:59), con exactamente un tema **Activo** a la vez y persistente tras reiniciar.
