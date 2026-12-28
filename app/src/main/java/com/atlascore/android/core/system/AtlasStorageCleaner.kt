@@ -90,7 +90,8 @@ data class TrashVaultEntry(
     val vaultFileName: String,
     val sizeBytes: Long,
     val category: String,
-    val safUriString: String? = null
+    val safUriString: String? = null,
+    val sha256: String? = null
 )
 
 @Serializable
@@ -1036,6 +1037,154 @@ object AtlasStorageCleaner {
         installedPackages: Set<String>
     ): List<CleanerFileItem> = scanHonorStorage(context, installedPackages).leftovers
 
+    // ---- CLN-01 Pure Safety Helpers (JVM testable) ----
+
+    data class CopyVerificationResult(
+        val ok: Boolean,
+        val reason: String
+    )
+
+    private val clnWinDriveRegex = Regex("""^[a-zA-Z]:""")
+
+    /**
+     * Verifies copied file size (and SHA-256 when provided) before deleting any original.
+     */
+    fun verifyCopiedStreamIntegrity(
+        expectedSizeBytes: Long,
+        copiedSizeBytes: Long,
+        expectedSha256: String? = null,
+        copiedSha256: String? = null
+    ): CopyVerificationResult {
+        if (expectedSizeBytes < 0L || copiedSizeBytes < 0L) {
+            return CopyVerificationResult(false, "Tamaño de archivo no válido; no se borró el original.")
+        }
+        if (copiedSizeBytes != expectedSizeBytes) {
+            return CopyVerificationResult(
+                false,
+                "La copia quedó incompleta ($copiedSizeBytes B de $expectedSizeBytes B). Se conservó el archivo original."
+            )
+        }
+        val expHash = expectedSha256?.trim().orEmpty()
+        if (expHash.isNotEmpty()) {
+            val actHash = copiedSha256?.trim().orEmpty()
+            val hexRegex = Regex("^[0-9a-fA-F]{64}$")
+            if (!hexRegex.matches(expHash) || !hexRegex.matches(actHash)) {
+                return CopyVerificationResult(
+                    false,
+                    "No se pudo comprobar la huella del archivo copiado. Se conservó el original."
+                )
+            }
+            val equal = MessageDigest.isEqual(
+                expHash.lowercase().toByteArray(Charsets.US_ASCII),
+                actHash.lowercase().toByteArray(Charsets.US_ASCII)
+            )
+            if (!equal) {
+                return CopyVerificationResult(
+                    false,
+                    "La huella de la copia no coincide con la del original. Se conservó el archivo original."
+                )
+            }
+        }
+        return CopyVerificationResult(true, "Copia verificada íntegramente.")
+    }
+
+    /**
+     * Checks that a single vault file/batch name contains no path traversal or separators.
+     */
+    fun isSafeVaultSegment(segment: String): Boolean {
+        if (segment.isBlank()) return false
+        if ('\u0000' in segment || '/' in segment || '\\' in segment) return false
+        if (segment == "." || segment == "..") return false
+        if (clnWinDriveRegex.containsMatchIn(segment)) return false
+        val lower = segment.lowercase()
+        if ("%2e" in lower || "%2f" in lower || "%5c" in lower) return false
+        return true
+    }
+
+    fun sanitizeVaultFileName(rawName: String): String {
+        val base = rawName.replace('\\', '/').substringAfterLast('/').replace("\u0000", "").trim()
+        val cleaned = base.replace("..", "_").replace(Regex("""[<>:"|?*\u0001-\u001F]"""), "_")
+        return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") "archivo" else cleaned.take(180)
+    }
+
+    /**
+     * Validates that a filesystem path for restoring contains no traversal or encoded separators.
+     */
+    fun isSafeRestorePath(path: String): Boolean {
+        if (path.isBlank()) return false
+        if ('\u0000' in path || '\\' in path) return false
+        if (clnWinDriveRegex.containsMatchIn(path)) return false
+        val lower = path.lowercase()
+        if ("%2e" in lower || "%2f" in lower || "%5c" in lower) return false
+        if (!path.startsWith('/')) return false
+        val segments = path.removePrefix("/").split('/')
+        return segments.isNotEmpty() && segments.all { it.isNotEmpty() && it != "." && it != ".." }
+    }
+
+    fun resolveSafeVaultChild(baseDir: File, relativeName: String): Result<File> = runCatching {
+        require(isSafeVaultSegment(relativeName)) { "Nombre inseguro en papelera: $relativeName" }
+        val canonicalBase = baseDir.canonicalFile
+        val candidate = File(canonicalBase, relativeName).canonicalFile
+        val basePrefix = canonicalBase.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+        require(candidate.path.startsWith(basePrefix)) { "La ruta intenta salir de la papelera segura." }
+        candidate
+    }
+
+    /**
+     * Avoids silently overwriting existing files on restore by appending a clear suffix.
+     */
+    fun resolveNonOverwritingDestination(dest: File): File {
+        if (!dest.exists()) return dest
+        val parent = dest.parentFile ?: return dest
+        val name = dest.name
+        val dotIdx = name.lastIndexOf('.')
+        val stem = if (dotIdx > 0) name.substring(0, dotIdx) else name
+        val ext = if (dotIdx > 0) name.substring(dotIdx) else ""
+        for (i in 1..999) {
+            val candidate = File(parent, "$stem (restaurado $i)$ext")
+            if (!candidate.exists()) return candidate
+        }
+        return File(parent, "$stem (restaurado ${System.currentTimeMillis()})$ext")
+    }
+
+    fun resolveNonOverwritingName(existingNames: Set<String>, fileName: String): String {
+        val lowerExisting = existingNames.map { it.lowercase() }.toSet()
+        if (fileName.lowercase() !in lowerExisting) return fileName
+        val dotIdx = fileName.lastIndexOf('.')
+        val stem = if (dotIdx > 0) fileName.substring(0, dotIdx) else fileName
+        val ext = if (dotIdx > 0) fileName.substring(dotIdx) else ""
+        for (i in 1..999) {
+            val candidate = "$stem (restaurado $i)$ext"
+            if (candidate.lowercase() !in lowerExisting) return candidate
+        }
+        return "$stem (restaurado ${System.currentTimeMillis()})$ext"
+    }
+
+    /**
+     * Only counts disk bytes genuinely freed by verified permanent deletion.
+     */
+    fun computePermanentFreedBytes(deletedEntriesBytes: Long, deleteSucceeded: Boolean): Long =
+        if (deleteSucceeded) deletedEntriesBytes.coerceAtLeast(0L) else 0L
+
+    private fun isSymbolicLinkSafe(file: File): Boolean =
+        runCatching { java.nio.file.Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)
+
+    private fun copyStreamWithDigest(input: java.io.InputStream, output: java.io.OutputStream): Pair<Long, String> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            output.write(buf, 0, read)
+            digest.update(buf, 0, read)
+            total += read
+        }
+        output.flush()
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        return total to hex
+    }
+
     // ---- Reversible Trash Vault (App + Shared FS + SAF) ----
 
     private fun vaultRoot(context: Context): File = File(context.filesDir, TRASH_DIR_NAME).apply { mkdirs() }
@@ -1102,35 +1251,58 @@ object AtlasStorageCleaner {
                 if (movedSaf != null) {
                     entries += movedSaf
                     moved++
-                    totalBytes += item.sizeBytes
+                    totalBytes += movedSaf.sizeBytes
                 } else {
                     blockedPaths += item.redactedPath
+                    allProbedGone = false
                 }
                 continue
             }
 
-            val file = File(item.path)
-            if (!file.exists()) {
+            if (!isSafeRestorePath(item.path)) {
                 blockedPaths += item.redactedPath
+                allProbedGone = false
+                continue
+            }
+            val file = File(item.path)
+            if (!file.exists() || isSymbolicLinkSafe(file)) {
+                blockedPaths += item.redactedPath
+                allProbedGone = false
                 continue
             }
             if (file.isDirectory && item.category == "leftover") {
-                // Move all files inside orphan folder into vault recursively
-                var dirBytes = 0L
-                val subVault = File(batchDir, "${moved}_${file.name}")
-                val copied = runCatching { file.copyRecursively(subVault, overwrite = true) && file.deleteRecursively() }.getOrDefault(false)
+                val safeDirName = "${moved}_${sanitizeVaultFileName(file.name)}"
+                val subVault = resolveSafeVaultChild(batchDir, safeDirName).getOrNull()
+                if (subVault == null) {
+                    blockedPaths += item.redactedPath
+                    allProbedGone = false
+                    continue
+                }
+                val expectedDirBytes = runCatching {
+                    file.walkTopDown().filter { it.isFile && !isSymbolicLinkSafe(it) }.sumOf { it.length() }
+                }.getOrDefault(-1L)
+                val copied = runCatching {
+                    if (expectedDirBytes < 0L) return@runCatching false
+                    val didCopy = file.copyRecursively(subVault, overwrite = false)
+                    val actualDirBytes = subVault.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    val check = verifyCopiedStreamIntegrity(expectedDirBytes, actualDirBytes)
+                    if (!didCopy || !check.ok) {
+                        subVault.deleteRecursively()
+                        return@runCatching false
+                    }
+                    file.deleteRecursively()
+                }.getOrDefault(false)
                 if (copied && !file.exists()) {
-                    dirBytes = subVault.walkTopDown().filter { it.isFile }.sumOf { it.length() }
                     entries += TrashVaultEntry(
                         id = "e_$moved",
-                        fileName = item.name,
+                        fileName = sanitizeVaultFileName(item.name),
                         originalPath = item.path,
                         vaultFileName = subVault.name,
-                        sizeBytes = dirBytes.coerceAtLeast(item.sizeBytes),
+                        sizeBytes = expectedDirBytes.coerceAtLeast(0L),
                         category = item.category
                     )
                     moved++
-                    totalBytes += dirBytes.coerceAtLeast(item.sizeBytes)
+                    totalBytes += expectedDirBytes.coerceAtLeast(0L)
                 } else {
                     runCatching { subVault.deleteRecursively() }
                     blockedPaths += item.redactedPath
@@ -1141,19 +1313,40 @@ object AtlasStorageCleaner {
 
             if (!file.isFile) {
                 blockedPaths += item.redactedPath
+                allProbedGone = false
                 continue
             }
             val size = file.length()
-            val vaultName = "${moved}_${file.name}"
-            val dest = File(batchDir, vaultName)
+            val safeFileName = sanitizeVaultFileName(file.name)
+            val vaultName = "${moved}_$safeFileName"
+            val dest = resolveSafeVaultChild(batchDir, vaultName).getOrNull()
+            if (dest == null) {
+                blockedPaths += item.redactedPath
+                allProbedGone = false
+                continue
+            }
+            var copiedSha256: String? = item.sha256
             val renamed = runCatching { file.renameTo(dest) }.getOrDefault(false)
-            val ok = if (renamed && !file.exists()) {
+            val ok = if (renamed && !file.exists() && dest.length() == size) {
                 true
             } else {
-                // Cross-filesystem move fallback (copy + verify size + delete)
+                // Cross-filesystem move fallback: copy + verify exact size (and SHA-256 if known) + delete
                 val copied = runCatching {
-                    file.inputStream().use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-                    dest.length() == size && file.delete()
+                    val (copiedBytes, digestHex) = file.inputStream().use { input ->
+                        dest.outputStream().use { output -> copyStreamWithDigest(input, output) }
+                    }
+                    copiedSha256 = digestHex
+                    val check = verifyCopiedStreamIntegrity(
+                        expectedSizeBytes = size,
+                        copiedSizeBytes = copiedBytes,
+                        expectedSha256 = item.sha256,
+                        copiedSha256 = digestHex
+                    )
+                    if (!check.ok || dest.length() != size) {
+                        dest.delete()
+                        return@runCatching false
+                    }
+                    file.delete()
                 }.getOrDefault(false)
                 if (!copied) runCatching { dest.delete() }
                 copied
@@ -1161,11 +1354,12 @@ object AtlasStorageCleaner {
             if (ok && !file.exists()) {
                 entries += TrashVaultEntry(
                     id = "e_$moved",
-                    fileName = file.name,
+                    fileName = safeFileName,
                     originalPath = file.absolutePath,
                     vaultFileName = vaultName,
                     sizeBytes = size,
-                    category = item.category
+                    category = item.category,
+                    sha256 = copiedSha256
                 )
                 moved++
                 totalBytes += size
@@ -1189,14 +1383,15 @@ object AtlasStorageCleaner {
             else -> StorageProbeStatus.APPLIED_NO_PROBE
         }
         val msg = when {
-            moved == 0 -> "No se pudo mover ningún archivo (MagicOS/Android bloqueó el acceso o ya no existen)."
-            blockedPaths.isNotEmpty() -> "Se movieron $moved archivo(s) (${totalBytes / 1024L} KB) a Papelera; ${blockedPaths.size} bloqueado(s) por permiso del sistema."
-            else -> "Se movieron $moved archivo(s) (${totalBytes / 1024L} KB) a la Papelera segura (reversible)."
+            moved == 0 -> "No se pudo mover ningún archivo (se conservaron los originales intactos)."
+            blockedPaths.isNotEmpty() -> "Se movieron $moved archivo(s) (${formatBytes(totalBytes)}) a Papelera (siguen ocupando espacio hasta vaciarla); ${blockedPaths.size} no se movieron y se conservaron intactos."
+            else -> "Se movieron $moved archivo(s) (${formatBytes(totalBytes)}) a la Papelera. El espacio real solo se libera al vaciarla definitivamente."
         }
         return CleanupOutcome(
             confirmed = true,
             movedToTrashCount = moved,
-            freedBytes = totalBytes,
+            // CLN-01: moving to Trash Vault does NOT free disk space yet!
+            freedBytes = 0L,
             probeStatus = probe,
             trashBatchId = if (moved > 0) batchId else null,
             message = msg,
@@ -1207,28 +1402,53 @@ object AtlasStorageCleaner {
     }
 
     private fun copySafToVaultAndDelete(context: Context, item: CleanerFileItem, batchDir: File, idx: Int): TrashVaultEntry? {
+        val safeName = sanitizeVaultFileName(item.name)
+        val vaultName = "${idx}_$safeName"
+        val dest = resolveSafeVaultChild(batchDir, vaultName).getOrNull() ?: return null
         return runCatching {
             val uri = Uri.parse(item.safUriString ?: return null)
             val doc = DocumentFile.fromSingleUri(context, uri) ?: return null
-            val vaultName = "${idx}_${item.name}"
-            val dest = File(batchDir, vaultName)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            } ?: return null
+            val docLen = doc.length()
+            val expectedSize = when {
+                docLen > 0L -> docLen
+                item.sizeBytes >= 0L -> item.sizeBytes
+                else -> return null
+            }
+            val (copiedBytes, copiedSha256) = context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> copyStreamWithDigest(input, output) }
+            } ?: run {
+                runCatching { dest.delete() }
+                return null
+            }
+            // CLN-01: STRICTLY verify exact size (and hash if available) BEFORE deleting the SAF original!
+            val verification = verifyCopiedStreamIntegrity(
+                expectedSizeBytes = expectedSize,
+                copiedSizeBytes = copiedBytes,
+                expectedSha256 = item.sha256,
+                copiedSha256 = copiedSha256
+            )
+            if (!verification.ok || dest.length() != copiedBytes) {
+                runCatching { dest.delete() }
+                return null
+            }
             if (!doc.delete()) {
-                dest.delete()
+                runCatching { dest.delete() }
                 return null
             }
             TrashVaultEntry(
                 id = "e_$idx",
-                fileName = item.name,
+                fileName = safeName,
                 originalPath = item.path,
                 vaultFileName = vaultName,
                 sizeBytes = dest.length(),
                 category = item.category,
-                safUriString = item.safUriString
+                safUriString = item.safUriString,
+                sha256 = copiedSha256
             )
-        }.getOrNull()
+        }.getOrElse {
+            runCatching { dest.delete() }
+            null
+        }
     }
 
     fun moveSelectedToTrash(
@@ -1256,37 +1476,144 @@ object AtlasStorageCleaner {
         return restoreTrashBatchById(context, latest.batchId)
     }
 
+    private data class RestoreEntryResult(
+        val ok: Boolean,
+        val renamedTo: String? = null,
+        val errorReason: String? = null
+    )
+
+    private fun tryRestoreSingleEntry(context: Context, batchDir: File, entry: TrashVaultEntry): RestoreEntryResult {
+        val src = resolveSafeVaultChild(batchDir, entry.vaultFileName).getOrNull()
+            ?: return RestoreEntryResult(false, errorReason = "Ruta interna en papelera no válida; se conservó el archivo.")
+        if (!src.exists() || isSymbolicLinkSafe(src)) {
+            return RestoreEntryResult(false, errorReason = "No se encontró el respaldo en papelera para «${entry.fileName}».")
+        }
+
+        // Case A: SAF entry — attempt real restore to the original SAF tree (never dump into generic cache!)
+        if (entry.safUriString != null || entry.originalPath.startsWith("/SAF/")) {
+            val persistedTree = runCatching {
+                val treeLabel = entry.originalPath.removePrefix("/SAF/").substringBefore('/', "")
+                context.contentResolver.persistedUriPermissions
+                    .filter { it.isWritePermission }
+                    .mapNotNull { perm -> DocumentFile.fromTreeUri(context, perm.uri) }
+                    .firstOrNull { doc ->
+                        val docName = doc.name.orEmpty()
+                        treeLabel.isNotBlank() && docName.equals(treeLabel, ignoreCase = true)
+                    }
+            }.getOrNull()
+                ?: return RestoreEntryResult(
+                    false,
+                    errorReason = "No hay permiso de escritura sobre la carpeta original de «${entry.fileName}». El archivo sigue seguro en la papelera; vuelve a autorizar esa carpeta."
+                )
+
+            return runCatching {
+                val existingNames = persistedTree.listFiles().mapNotNull { it.name }.toSet()
+                val safeTargetName = resolveNonOverwritingName(existingNames, sanitizeVaultFileName(entry.fileName))
+                val created = persistedTree.createFile("application/octet-stream", safeTargetName)
+                    ?: return@runCatching RestoreEntryResult(
+                        false,
+                        errorReason = "Android no permitió crear «$safeTargetName» en su carpeta original. El archivo sigue en la papelera."
+                    )
+                val (copiedBytes, copiedSha) = context.contentResolver.openOutputStream(created.uri)?.use { output ->
+                    src.inputStream().use { input -> copyStreamWithDigest(input, output) }
+                } ?: run {
+                    runCatching { created.delete() }
+                    return@runCatching RestoreEntryResult(false, errorReason = "No se pudo escribir en la carpeta original; el archivo sigue en papelera.")
+                }
+                val check = verifyCopiedStreamIntegrity(src.length(), copiedBytes, entry.sha256, copiedSha)
+                if (!check.ok) {
+                    runCatching { created.delete() }
+                    return@runCatching RestoreEntryResult(false, errorReason = check.reason)
+                }
+                if (!src.delete()) {
+                    return@runCatching RestoreEntryResult(
+                        true,
+                        renamedTo = if (safeTargetName != entry.fileName) safeTargetName else null
+                    )
+                }
+                RestoreEntryResult(
+                    true,
+                    renamedTo = if (safeTargetName != entry.fileName) safeTargetName else null
+                )
+            }.getOrElse {
+                RestoreEntryResult(false, errorReason = "No se pudo restaurar «${entry.fileName}» a su carpeta original; sigue seguro en papelera.")
+            }
+        }
+
+        // Case B: Normal filesystem path — validate path traversal, symlink, anti-overwrite, and verify size before removing vault copy
+        if (!isSafeRestorePath(entry.originalPath)) {
+            return RestoreEntryResult(false, errorReason = "Ruta original no segura para «${entry.fileName}»; el archivo sigue en papelera.")
+        }
+        val rawDest = File(entry.originalPath)
+        val parentDir = rawDest.parentFile
+            ?: return RestoreEntryResult(false, errorReason = "La carpeta original de «${entry.fileName}» no está disponible; sigue en papelera.")
+        if (parentDir.exists() && isSymbolicLinkSafe(parentDir)) {
+            return RestoreEntryResult(false, errorReason = "La carpeta original es un enlace simbólico y se bloqueó por seguridad.")
+        }
+        if (!parentDir.exists() && !runCatching { parentDir.mkdirs() }.getOrDefault(false)) {
+            return RestoreEntryResult(false, errorReason = "No hay permiso para recrear la carpeta original de «${entry.fileName}»; sigue en papelera.")
+        }
+        val finalDest = resolveNonOverwritingDestination(rawDest)
+        val wasRenamed = finalDest.absolutePath != rawDest.absolutePath
+
+        if (src.isDirectory) {
+            val expectedBytes = src.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val ok = runCatching {
+                val copied = src.copyRecursively(finalDest, overwrite = false)
+                val actualBytes = finalDest.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                if (!copied || !verifyCopiedStreamIntegrity(expectedBytes, actualBytes).ok) {
+                    finalDest.deleteRecursively()
+                    return@runCatching false
+                }
+                src.deleteRecursively()
+            }.getOrDefault(false)
+            return if (ok) {
+                RestoreEntryResult(true, renamedTo = if (wasRenamed) finalDest.name else null)
+            } else {
+                runCatching { finalDest.deleteRecursively() }
+                RestoreEntryResult(false, errorReason = "No se pudo restaurar la carpeta «${entry.fileName}»; sigue segura en papelera.")
+            }
+        }
+
+        val expectedSize = src.length()
+        val ok = runCatching {
+            val (copiedBytes, copiedSha) = src.inputStream().use { input ->
+                finalDest.outputStream().use { output -> copyStreamWithDigest(input, output) }
+            }
+            val check = verifyCopiedStreamIntegrity(expectedSize, copiedBytes, entry.sha256, copiedSha)
+            if (!check.ok || finalDest.length() != expectedSize) {
+                finalDest.delete()
+                return@runCatching false
+            }
+            src.delete()
+        }.getOrDefault(false)
+        return if (ok) {
+            RestoreEntryResult(true, renamedTo = if (wasRenamed) finalDest.name else null)
+        } else {
+            runCatching { finalDest.delete() }
+            RestoreEntryResult(false, errorReason = "No se pudo restaurar «${entry.fileName}» a su ubicación original; sigue en papelera.")
+        }
+    }
+
     fun restoreTrashBatchById(context: Context, batchId: String): CleanupOutcome {
-        val batchDir = File(vaultRoot(context), batchId)
+        val batchDir = resolveSafeVaultChild(vaultRoot(context), batchId).getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Identificador de lote no válido.")
         val manifestFile = File(batchDir, "manifest.json")
         val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
             ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "No se encontró el lote en Papelera.")
 
         var restored = 0
-        var bytes = 0L
+        var renamedCount = 0
         val remaining = mutableListOf<TrashVaultEntry>()
+        val errors = mutableListOf<String>()
         for (entry in batch.entries) {
-            val src = File(batchDir, entry.vaultFileName)
-            if (!src.exists()) continue
-            val dest = if (entry.originalPath.startsWith("/SAF/")) {
-                File(context.cacheDir, "restored_${entry.fileName}")
-            } else {
-                File(entry.originalPath)
-            }
-            dest.parentFile?.mkdirs()
-            val ok = if (src.isDirectory) {
-                runCatching { src.copyRecursively(dest, overwrite = true) && src.deleteRecursively() }.getOrDefault(false)
-            } else {
-                runCatching { src.renameTo(dest) }.getOrDefault(false) || runCatching {
-                    src.inputStream().use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-                    src.delete()
-                }.getOrDefault(false)
-            }
-            if (ok) {
+            val res = tryRestoreSingleEntry(context, batchDir, entry)
+            if (res.ok) {
                 restored++
-                bytes += entry.sizeBytes
+                if (res.renamedTo != null) renamedCount++
             } else {
                 remaining += entry
+                res.errorReason?.let { errors += it }
             }
         }
         if (remaining.isEmpty()) {
@@ -1294,46 +1621,51 @@ object AtlasStorageCleaner {
         } else {
             runCatching { manifestFile.writeText(json.encodeToString(batch.copy(entries = remaining))) }
         }
+        val msg = when {
+            restored == 0 -> errors.firstOrNull() ?: "No se pudo restaurar el lote; los archivos siguen en la papelera."
+            remaining.isNotEmpty() -> "Se restauraron $restored archivo(s); ${remaining.size} quedaron seguros en la papelera porque su destino original no está accesible."
+            renamedCount > 0 -> "Se restauraron $restored archivo(s) ($renamedCount con sufijo «restaurado» para evitar sobrescribir archivos existentes)."
+            else -> "Se restauraron $restored archivo(s) a su ubicación original."
+        }
         return CleanupOutcome(
             confirmed = true,
             movedToTrashCount = restored,
-            freedBytes = bytes,
-            probeStatus = if (restored > 0) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
+            // CLN-01: restoring never frees disk space!
+            freedBytes = 0L,
+            probeStatus = if (restored > 0 && remaining.isEmpty()) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
             trashBatchId = batchId,
-            message = if (restored > 0) "Se restauraron $restored archivo(s) a su ubicación original." else "No se pudo restaurar el lote."
+            message = msg,
+            blockedPaths = remaining.map { it.fileName }
         )
     }
 
     fun restoreSingleTrashEntry(context: Context, batchId: String, entryId: String): CleanupOutcome {
-        val batchDir = File(vaultRoot(context), batchId)
+        val batchDir = resolveSafeVaultChild(vaultRoot(context), batchId).getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Identificador de lote no válido.")
         val manifestFile = File(batchDir, "manifest.json")
         val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
             ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "No encontrado en Papelera.")
         val target = batch.entries.firstOrNull { it.id == entryId }
             ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Archivo no encontrado en Papelera.")
-        val src = File(batchDir, target.vaultFileName)
-        val dest = if (target.originalPath.startsWith("/SAF/")) File(context.cacheDir, "restored_${target.fileName}") else File(target.originalPath)
-        dest.parentFile?.mkdirs()
-        val ok = if (src.isDirectory) {
-            runCatching { src.copyRecursively(dest, overwrite = true) && src.deleteRecursively() }.getOrDefault(false)
-        } else {
-            runCatching { src.renameTo(dest) }.getOrDefault(false) || runCatching {
-                src.inputStream().use { input -> dest.outputStream().use { output -> input.copyTo(output) } }
-                src.delete()
-            }.getOrDefault(false)
-        }
-        if (ok) {
+        val res = tryRestoreSingleEntry(context, batchDir, target)
+        if (res.ok) {
             val rest = batch.entries.filterNot { it.id == entryId }
             if (rest.isEmpty()) runCatching { batchDir.deleteRecursively() }
             else runCatching { manifestFile.writeText(json.encodeToString(batch.copy(entries = rest))) }
         }
+        val msg = when {
+            res.ok && res.renamedTo != null -> "Restaurado como «${res.renamedTo}» para no sobrescribir el archivo existente."
+            res.ok -> "Restaurado «${target.fileName}» a su ubicación original."
+            else -> res.errorReason ?: "No se pudo restaurar «${target.fileName}»; sigue seguro en papelera."
+        }
         return CleanupOutcome(
             confirmed = true,
-            movedToTrashCount = if (ok) 1 else 0,
-            freedBytes = if (ok) target.sizeBytes else 0L,
-            probeStatus = if (ok) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
+            movedToTrashCount = if (res.ok) 1 else 0,
+            // CLN-01: restoring never frees disk space!
+            freedBytes = 0L,
+            probeStatus = if (res.ok) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED,
             trashBatchId = batchId,
-            message = if (ok) "Restaurado «${target.fileName}»." else "No se pudo restaurar «${target.fileName}»."
+            message = msg
         )
     }
 
@@ -1353,17 +1685,23 @@ object AtlasStorageCleaner {
                 message = "Doble confirmación requerida: borrar permanentemente no se puede deshacer."
             )
         }
-        val batchDir = File(vaultRoot(context), batchId)
+        val batchDir = resolveSafeVaultChild(vaultRoot(context), batchId).getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Identificador de lote no válido.")
         val manifestFile = File(batchDir, "manifest.json")
         val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
             ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "No encontrado en Papelera.")
         val target = batch.entries.firstOrNull { it.id == entryId }
             ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Elemento no encontrado en Papelera.")
-        val src = File(batchDir, target.vaultFileName)
+        val src = resolveSafeVaultChild(batchDir, target.vaultFileName).getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Ruta interna no válida en Papelera.")
+        val actualSizeOnDisk = if (src.exists()) {
+            if (src.isDirectory) src.walkTopDown().filter { it.isFile }.sumOf { it.length() } else src.length()
+        } else 0L
         val deleted = !src.exists() || runCatching {
             if (src.isDirectory) src.deleteRecursively() else src.delete()
         }.getOrDefault(false)
         val probe = if (deleted && !src.exists()) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED
+        val realFreed = computePermanentFreedBytes(actualSizeOnDisk, probe == StorageProbeStatus.VERIFIED_WITH_PROBE)
         if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
             val rest = batch.entries.filterNot { it.id == entryId }
             if (rest.isEmpty()) runCatching { batchDir.deleteRecursively() }
@@ -1372,11 +1710,11 @@ object AtlasStorageCleaner {
         return CleanupOutcome(
             confirmed = true,
             movedToTrashCount = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) 1 else 0,
-            freedBytes = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) target.sizeBytes else 0L,
+            freedBytes = realFreed,
             probeStatus = probe,
             trashBatchId = batchId,
             message = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
-                "Eliminado permanentemente «${target.fileName}» (${formatBytes(target.sizeBytes)}). No se puede deshacer."
+                "Eliminado permanentemente «${target.fileName}» (${formatBytes(realFreed)} liberados). No se puede deshacer."
             } else {
                 "No se pudo eliminar «${target.fileName}» de la Papelera."
             }
@@ -1398,21 +1736,25 @@ object AtlasStorageCleaner {
                 message = "Doble confirmación requerida: borrar el lote no se puede deshacer."
             )
         }
-        val batchDir = File(vaultRoot(context), batchId)
+        val batchDir = resolveSafeVaultChild(vaultRoot(context), batchId).getOrNull()
+            ?: return CleanupOutcome(true, 0, 0L, StorageProbeStatus.PROBE_FAILED, batchId, "Identificador de lote no válido.")
         val manifestFile = File(batchDir, "manifest.json")
         val batch = runCatching { json.decodeFromString<TrashVaultBatch>(manifestFile.readText()) }.getOrNull()
         val count = batch?.entries?.size ?: 0
-        val bytes = batch?.totalBytes ?: 0L
+        val actualDiskBytes = if (batchDir.exists()) {
+            batchDir.walkTopDown().filter { it.isFile && it.name != "manifest.json" }.sumOf { it.length() }
+        } else 0L
         val deleted = !batchDir.exists() || runCatching { batchDir.deleteRecursively() }.getOrDefault(false)
         val probe = if (deleted && !batchDir.exists()) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED
+        val realFreed = computePermanentFreedBytes(actualDiskBytes, probe == StorageProbeStatus.VERIFIED_WITH_PROBE)
         return CleanupOutcome(
             confirmed = true,
             movedToTrashCount = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) count else 0,
-            freedBytes = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) bytes else 0L,
+            freedBytes = realFreed,
             probeStatus = probe,
             trashBatchId = batchId,
             message = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
-                "Lote eliminado permanentemente ($count elemento(s), ${formatBytes(bytes)}). No se puede deshacer."
+                "Lote eliminado permanentemente ($count elemento(s), ${formatBytes(realFreed)} liberados). No se puede deshacer."
             } else {
                 "No se pudo eliminar completamente el lote de la Papelera."
             }
@@ -1435,26 +1777,27 @@ object AtlasStorageCleaner {
         }
         val batches = listTrashBatches(context)
         val filesCount = batches.sumOf { it.entries.size }
-        val totalBytes = batches.sumOf { it.totalBytes }
         val vRoot = vaultRoot(context)
         val legacyRoot = File(context.cacheDir, LEGACY_TRASH_NAME)
+        val vaultBytes = if (vRoot.exists()) vRoot.walkTopDown().filter { it.isFile && it.name != "manifest.json" }.sumOf { it.length() } else 0L
+        val legacyBytes = if (legacyRoot.exists()) legacyRoot.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+        val totalActualBytes = vaultBytes + legacyBytes
+
         val okVault = !vRoot.exists() || runCatching { vRoot.deleteRecursively() }.getOrDefault(false)
         val okLegacy = !legacyRoot.exists() || runCatching { legacyRoot.deleteRecursively() }.getOrDefault(false)
-        val probe = if (okVault && okLegacy && countTrashFiles(context) == 0) {
-            StorageProbeStatus.VERIFIED_WITH_PROBE
-        } else {
-            StorageProbeStatus.PROBE_FAILED
-        }
+        val allGone = okVault && okLegacy && countTrashFiles(context) == 0
+        val probe = if (allGone) StorageProbeStatus.VERIFIED_WITH_PROBE else StorageProbeStatus.PROBE_FAILED
+        val realFreed = computePermanentFreedBytes(totalActualBytes, allGone)
         return CleanupOutcome(
             confirmed = true,
-            movedToTrashCount = filesCount,
-            freedBytes = totalBytes,
+            movedToTrashCount = if (allGone) filesCount else 0,
+            freedBytes = realFreed,
             probeStatus = probe,
             trashBatchId = null,
-            message = if (probe == StorageProbeStatus.VERIFIED_WITH_PROBE) {
-                "Papelera vaciada de forma permanente ($filesCount elemento(s)). No se puede deshacer."
+            message = if (allGone) {
+                "Papelera vaciada de forma permanente ($filesCount elemento(s), ${formatBytes(realFreed)} liberados). No se puede deshacer."
             } else {
-                "No se pudieron eliminar todos los archivos de la papelera."
+                "No se pudieron eliminar todos los archivos de la papelera; los restantes siguen protegidos."
             }
         )
     }

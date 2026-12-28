@@ -37,36 +37,14 @@ class AtlasRepository(private val context: Context) {
             val existingIds = state.blacklist.map { it.id }.toSet()
             state.blacklist + AtlasDefaults.factoryBlacklist.filter { it.id !in existingIds }
         }
-        val migratedModel = migrateGeminiModelIfNeeded(
-            provider = state.onlineAiConfig.providerKind,
-            currentModel = state.onlineAiConfig.modelName,
-            customized = state.onlineAiConfig.modelCustomized
-        )
-        val migratedLegacyModelField = migrateGeminiModelIfNeeded(
-            provider = com.atlascore.android.core.model.AiProviderKind.GEMINI,
-            currentModel = state.aiModelName,
-            customized = state.onlineAiConfig.modelCustomized
-        )
-        val migratedOnline = state.onlineAiConfig.copy(
-            modelName = migratedModel
-        )
-        val migratedEndpoint = if (state.aiApiEndpoint.contains("gemini-2.5-flash") ||
-            state.aiApiEndpoint.contains("gemini-2.0-flash") ||
-            state.aiApiEndpoint.contains("gemini-1.5-flash") ||
-            state.aiApiEndpoint.contains("/gemini-pro:")
-        ) {
-            "https://generativelanguage.googleapis.com/v1beta/models/$migratedLegacyModelField:generateContent"
-        } else {
-            state.aiApiEndpoint
-        }
         val migrated = state.copy(
             allowlist = mergedAllowlist,
             blacklist = mergedBlacklist,
             onlineAiConfig = com.atlascore.android.core.model.OnlineAiConfig(),
             aiConversations = emptyList(),
             activeAiConversationId = null,
-            aiModelName = AtlasPersistedState().aiModelName,
-            aiApiEndpoint = AtlasPersistedState().aiApiEndpoint,
+            aiModelName = "",
+            aiApiEndpoint = "",
             lilithLowRiskAutoApproveToolIds = emptySet()
         )
         return when {

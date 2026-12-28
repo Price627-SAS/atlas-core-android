@@ -1,6 +1,5 @@
 package com.atlascore.android
 
-import com.atlascore.android.core.ai.GeminiAgentClient
 import com.atlascore.android.core.ai.LilithExecutionOutcome
 import com.atlascore.android.core.ai.LilithToolId
 import com.atlascore.android.core.ai.LilithToolRegistry
@@ -199,43 +198,11 @@ class V427LilithToolsAndFixesTest {
             "gemini-2.5-pro",
             AtlasRepository.migrateGeminiModelIfNeeded(AiProviderKind.GEMINI, "gemini-2.5-pro", customized = true)
         )
-        // Model name sanitization strips "models/" prefix
-        assertEquals(
-            "gemini-3.5-flash-lite",
-            GeminiAgentClient.sanitizeModelName(AiProviderKind.GEMINI, "models/gemini-3.5-flash-lite")
-        )
-    }
-
-    // 6. Gemini HTTP 400 payload hardening
-    @Test
-    fun geminiPayloadNormalizationPreventsHttp400Structures() {
-        val history = listOf(
-            AiChatMessage(id = "0", role = "assistant", text = "Saludo inicial de Lilith", timestampIso = ""),
-            AiChatMessage(id = "1", role = "user", text = "   ", timestampIso = ""),
-            AiChatMessage(id = "2", role = "user", text = "Hola\u0000", timestampIso = ""),
-            AiChatMessage(id = "3", role = "user", text = "¿Cómo estás?", timestampIso = ""),
-            AiChatMessage(id = "4", role = "assistant", text = "Error previo", timestampIso = "", errorMessage = "HTTP 500"),
-            AiChatMessage(id = "5", role = "assistant", text = "Todo bien", timestampIso = "")
-        )
-        val normalized = GeminiAgentClient.normalizeGeminiContents(history)
-        assertEquals(2, normalized.size)
-        assertEquals("user", normalized[0].role)
-        assertEquals("Hola\n\n¿Cómo estás?", normalized[0].text)
-        assertEquals("model", normalized[1].role)
-        assertEquals("Todo bien", normalized[1].text)
-        assertTrue(GeminiAgentClient.validateGeminiContents(normalized).isSuccess)
-
-        val fnBody = GeminiAgentClient.buildGeminiFunctionResponseBody(
-            systemInstruction = "Sistema",
-            historyBeforeCall = history,
-            functionName = "get_device_status",
-            functionArgsJson = "{}",
-            functionResultJsonObject = """{"status":"ok","batteryPct":85}"""
-        )
-        assertTrue(fnBody.contains("\"systemInstruction\""))
-        assertTrue(fnBody.contains("\"functionResponse\""))
-        assertTrue(fnBody.contains("\"response\":{\"status\":\"ok\",\"batteryPct\":85}"))
-        assertFalse(fnBody.contains("system_instruction"))
+        // Offline-only config has no external AI endpoint or saved API key
+        assertEquals("", OnlineAiConfig().endpointHint)
+        assertEquals("", OnlineAiConfig().customBaseUrl)
+        assertFalse(OnlineAiConfig().keyConfiguredInKeystore)
+        assertFalse(OnlineAiConfig().enableWebSearchGrounding)
     }
 
     // 7. Weather & live query routing (never invents weather)

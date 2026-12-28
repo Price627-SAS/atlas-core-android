@@ -620,9 +620,9 @@ enum class AiProviderKind(
     val defaultModel: String,
     val defaultBaseUrl: String
 ) {
-    GEMINI("Gemini (Google AI)", "gemini-3.5-flash-lite", "https://generativelanguage.googleapis.com"),
-    GROQ("Groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1"),
-    OPENAI_COMPATIBLE("Compatible OpenAI", "gpt-4o-mini", "https://api.openai.com/v1")
+    GEMINI("Modo local (offline)", "gemini-3.5-flash-lite", ""),
+    GROQ("Modo local (offline)", "local", ""),
+    OPENAI_COMPATIBLE("Modo local (offline)", "local", "")
 }
 
 @Serializable
@@ -662,17 +662,17 @@ data class AiRuntimeSpec(
 
 @Serializable
 data class OnlineAiConfig(
-    val provider: String = "Gemini (Google AI)",
+    val provider: String = "Modo local (offline)",
     val providerKind: AiProviderKind = AiProviderKind.GEMINI,
     val modelName: String = "gemini-3.5-flash-lite",
     val modelCustomized: Boolean = false,
-    val enableWebSearchGrounding: Boolean = true,
-    val endpointHint: String = "https://generativelanguage.googleapis.com",
-    val customBaseUrl: String = "https://api.openai.com/v1",
+    val enableWebSearchGrounding: Boolean = false,
+    val endpointHint: String = "",
+    val customBaseUrl: String = "",
     val keyConfiguredInKeystore: Boolean = false,
     val confirmBeforeEverySend: Boolean = true,
     val doNotAskSendAgain: Boolean = false,
-    val sendDeviceSummary: Boolean = true
+    val sendDeviceSummary: Boolean = false
 )
 
 @Serializable
@@ -1240,7 +1240,7 @@ object AtlasDefaults {
     val parityMatrixV400 = listOf(
         ParityRow("v4.0.0 Apex Singularity", "Motor de Temas Material 3 Expressive: Material You + 4 paletas curadas (Apex Cyber, Emerald Pulse, Solar Flare, Monochrome Pro), OLED #000000 y acento adaptativo", "Global / Sistema", "1:1 Exacto", "Real (ThemeEngine + Compose)", "Pendiente validar"),
         ParityRow("v4.0.0 Apex Singularity", "FloatingNavBar cápsula translúcida (4 destinos: Panel, Juegos, Herramientas Bento Grid, Centro Core con Segmented Buttons)", "Global", "1:1 Exacto", "Real (Compose Spring + Haptics)", "Pendiente validar"),
-        ParityRow("v4.0.0 Apex Singularity", "Agente IA Autónomo (ApexAiAgent + AgentToolRegistry 16 tools + GeminiAgentClient + OfflineRuleAndLlmEngine + 3 niveles autonomía)", "Centro Core / Agente IA", "1:1 Exacto (Offline Parser)", "Real (Keystore + Allowlist)", "Pendiente validar"),
+        ParityRow("v4.2.9 Offline Local", "Reglas locales offline (sin IA externa, sin claves API ni envío de conversaciones)", "Centro Core", "1:1 Exacto (Local)", "Local sin red", "Validado"),
         ParityRow("v4.0.0 Apex Singularity", "Tienda de Módulos v4.0 + docs/modules.json (6 packs curados con SHA-256 real + importación/exportación JSON verificada)", "Centro Core / Módulos", "1:1 Exacto (Web Crypto SHA-256)", "Real (DefaultModuleCatalog)", "Pendiente validar"),
         ParityRow("v4.0.0 Apex Singularity", "Benchmarks Post-Partida (SessionBenchmarkStore: avg FPS, 1% Low, pico térmico, Δ batería) + Escáner OEM (settings list)", "Juegos / Herramientas", "1:1 Exacto", "Real (Store + ShizukuBridge)", "Pendiente validar"),
         ParityRow("v4.0.0 Apex Singularity", "Automatización contextual (ContextualAutomationReceiver: cargador + Auto-AOT PACKAGE_REPLACED) y APK Release firmado en CI/CD", "Herramientas / CI", "Espejo honesto", "Real (Receiver + R8 Release)", "Pendiente validar")

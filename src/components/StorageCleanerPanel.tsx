@@ -387,8 +387,8 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     setSelectedIds([]);
     setTrashBatches((prev) => [res.trashBatch!, ...prev]);
     const note = isBeginner
-      ? `Se apartaron ${res.deleted.length} elemento(s) (${formatBytesHuman(res.trashBatch.totalBytes)}) en la papelera reversible. Sin sonda en navegador (solo en Android se comprueba el espacio real liberado).`
-      : `Limpieza lógica aplicada (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}). En web los mueve a papelera reversible; en Android ejecuta StorageStats/StatFs y borra con sonda.`;
+      ? `Se apartaron ${res.deleted.length} elemento(s) (${formatBytesHuman(res.trashBatch.totalBytes)}) en la papelera reversible (0 B liberados todavía; el espacio se libera al vaciarla). Sin sonda en navegador.`
+      : `Apartados en papelera (${res.deleted.length} ítems, ${formatBytesHuman(res.trashBatch.totalBytes)}, freedBytes=0 B hasta borrado permanente). En Android verifica copia y borrado real.`;
     setLastProbeNote(note);
 
     await executePsevj({
@@ -406,19 +406,34 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
   const handleRestoreBatch = (batchId: string) => {
     const batch = trashBatches.find((b) => b.id === batchId);
     if (!batch || batch.restored) return;
-    const { restoredFiles, updatedBatch } = restoreTrashBatch(files, batch);
+    const { restoredFiles, updatedBatch, renamedPaths, blockedPaths } = restoreTrashBatch(files, batch);
     setFiles(restoredFiles);
     setTrashBatches((prev) => prev.map((b) => (b.id === batchId ? updatedBatch : b)));
-    pushToast('Lote restaurado desde la papelera reversible.', 'ok');
+    if (blockedPaths.length > 0) {
+      pushToast(`Se conservaron ${blockedPaths.length} elemento(s) en papelera porque su ruta original no es segura.`, 'warn');
+    } else if (renamedPaths.length > 0) {
+      pushToast(`Lote restaurado (${renamedPaths.length} renombrado(s) para no sobrescribir archivos existentes).`, 'ok');
+    } else {
+      pushToast('Lote restaurado a su ubicación original.', 'ok');
+    }
   };
 
   const handleRestoreItem = (batchId: string, itemId: string) => {
     const batch = trashBatches.find((b) => b.id === batchId);
     if (!batch || batch.restored) return;
-    const { restoredFiles, updatedBatch } = restoreSingleTrashItem(files, batch, itemId);
+    const { restoredFiles, updatedBatch, renamedTo, blockedReason } = restoreSingleTrashItem(files, batch, itemId);
+    if (blockedReason) {
+      pushToast(blockedReason, 'warn');
+      return;
+    }
     setFiles(restoredFiles);
     setTrashBatches((prev) => prev.map((b) => (b.id === batchId ? updatedBatch : b)));
-    pushToast('Archivo restaurado desde la papelera.', 'ok');
+    pushToast(
+      renamedTo
+        ? `Restaurado como «${renamedTo}» para no sobrescribir el archivo existente.`
+        : 'Archivo restaurado a su ubicación original.',
+      'ok',
+    );
   };
 
   const handleEmptyTrashForever = async () => {
@@ -430,7 +445,7 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
     }
     setTrashBatches(res.remainingBatches);
     await executePsevj({
-      action: `Vaciar papelera definitiva (${res.purgedItems} archivo(s), No se puede deshacer)`,
+      action: `Vaciar papelera definitiva (${res.purgedItems} archivo(s), ${formatBytesHuman(res.freedBytes)} liberados, No se puede deshacer)`,
       moduleId: 'atlas.storage_cleaner',
       command: `atlas cleaner purge-trash --confirmed --count ${res.purgedItems}`,
       risk: 'Riesgo',

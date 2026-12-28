@@ -1232,7 +1232,9 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
                       </h2>
                     </div>
                     <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-                      Elige apps secundarias para cortar su internet mientras juegas o ponerlas en pausa.
+                      {isBeginner
+                        ? 'Elige apps secundarias para cortar su internet mientras juegas o ponerlas en pausa. En Android cubre IPv4 e IPv6 y nunca toca tus juegos.'
+                        : 'En Android usa túnel local dual-stack (10.0.0.2/32 + fd00:0:0:1::2/128, rutas 0.0.0.0/0 y ::/0 con DNS local). En esta vista previa web no existe túnel real.'}
                     </p>
                   </div>
                   {onNavigate && (
@@ -1250,8 +1252,8 @@ export function HerramientasView({ activeCategory, onCategoryChange, onNavigate 
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span>
                       Apps sin internet: <strong>{state.apexConfig.firewallPackages.length}</strong> ·{' '}
-                      <span className={state.apexConfig.firewallActive ? 'text-[var(--ac-ok)] font-semibold' : 'text-[var(--ac-ink-muted)]'}>
-                        {state.apexConfig.firewallActive ? 'Cortafuegos activo' : 'Desactivado'}
+                      <span className={state.apexConfig.firewallActive ? 'text-[var(--ac-warn)] font-semibold' : 'text-[var(--ac-ink-muted)]'}>
+                        {state.apexConfig.firewallActive ? 'Configurado (solo se aplica en Android)' : 'Desactivado'}
                       </span>
                     </span>
                     <button

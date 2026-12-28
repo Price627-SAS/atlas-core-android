@@ -7,7 +7,7 @@ import com.atlascore.android.core.data.SignedRevocationPayload
 import com.atlascore.android.core.model.AtlasDefaults
 import com.atlascore.android.core.model.AtlasPersistedState
 import com.atlascore.android.core.model.RealBenchmarkHistoryEntry
-import com.atlascore.android.core.security.AiApiKeyVaultHelper
+import com.atlascore.android.core.security.DiagnosticSanitizer
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.system.AtlasStorageCleaner
 import com.atlascore.android.core.system.DhizukuBridge
@@ -232,11 +232,9 @@ class V423UpgradeComprehensiveTest {
     // 6. Lilith Key Masking, Dhizuku Active-No-Permission, AntiJargon Paths
     @Test
     fun apiKeyVaultMasksSecretsDhizukuSeparatesActiveNoPermAndAntiJargonRedactsPaths() {
-        val cleaned = AiApiKeyVaultHelper.sanitizeInputKey("  AIzaSyTestSecretKey9876\n\r ")
-        assertEquals("AIzaSyTestSecretKey9876", cleaned)
-        val masked = AiApiKeyVaultHelper.maskApiKey(cleaned)
-        assertTrue(masked.endsWith("9876"))
-        assertFalse(masked.contains("AIzaSyTest"))
+        val redacted = DiagnosticSanitizer.sanitizeText("key=AIzaSyTestSecretKey9876")
+        assertTrue(redacted.contains("[API_KEY_REDACTADA]"))
+        assertFalse(redacted.contains("AIzaSyTest"))
 
         val pendingPerm = DhizukuBridge.evaluateDhizukuState(
             installed = true,

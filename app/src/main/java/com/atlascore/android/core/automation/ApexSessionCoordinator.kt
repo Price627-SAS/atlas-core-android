@@ -454,17 +454,23 @@ class ApexSessionCoordinator(
         }
 
         if (wantFirewall && VpnService.prepare(appContext) == null) {
-            runCatching {
-                val vpnIntent = Intent(appContext, GameFirewallVpnService::class.java).apply {
-                    action = GameFirewallVpnService.ACTION_START
-                    putStringArrayListExtra(
-                        GameFirewallVpnService.EXTRA_BLOCKED_PACKAGES,
-                        ArrayList(state.apexConfig.firewallPackages.filter { it != game.packageName })
-                    )
-                    putExtra(GameFirewallVpnService.EXTRA_ACTIVE_GAME_PKG, game.packageName)
+            val safeTargets = GameFirewallVpnService.sanitizeBlockedPackages(
+                rawPackages = state.apexConfig.firewallPackages,
+                activeGamePackage = game.packageName
+            )
+            if (safeTargets.isNotEmpty()) {
+                runCatching {
+                    val vpnIntent = Intent(appContext, GameFirewallVpnService::class.java).apply {
+                        action = GameFirewallVpnService.ACTION_START
+                        putStringArrayListExtra(
+                            GameFirewallVpnService.EXTRA_BLOCKED_PACKAGES,
+                            ArrayList(safeTargets)
+                        )
+                        putExtra(GameFirewallVpnService.EXTRA_ACTIVE_GAME_PKG, game.packageName)
+                    }
+                    ContextCompat.startForegroundService(appContext, vpnIntent)
+                    firewallStarted = true
                 }
-                ContextCompat.startForegroundService(appContext, vpnIntent)
-                firewallStarted = true
             }
         }
 

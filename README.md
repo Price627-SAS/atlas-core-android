@@ -161,7 +161,7 @@ El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android
 ./gradlew :app:assembleRelease
 ```
 
-El pipeline de GitHub Actions (`.github/workflows/android.yml`) ejecuta pruebas unitarias JVM, `:app:lintDebug`, compila y firma en modo *fail-closed* con los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD`, valida firma con `apksigner` y metadatos `versionCode = 4209` / `versionName = 4.2.9`, y publica el hash **SHA-256** del APK tanto como artefacto como en las notas del release. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
+El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wrapper versionado (`./gradlew` 8.10.2) y permisos mínimos (`contents: read` por defecto; `contents: write` solo al publicar release en tags `v*`). El job `ci` (PR y push a `main`) ejecuta pruebas unitarias JVM, `:app:lintDebug` y `:app:assembleDebug` **sin secretos `RELEASE_*`**; los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` se exigen únicamente en el job `signed-release` (tags `v*` o ejecución manual con `build_release: true`), que valida firma con `apksigner`, metadatos `versionCode = 4209` / `versionName = 4.2.9` y publica el hash **SHA-256** del APK como artefacto y en las notas del release. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
 

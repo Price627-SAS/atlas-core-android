@@ -8,20 +8,173 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: "Compilar APK release firmado (requiere secretos RELEASE_*)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  ATLAS_PACKAGE: com.atlascore.android
+  ATLAS_VERSION: "4.2.9"
+  ATLAS_VERSION_CODE: "4209"
+  RELEASE_ARTIFACT_NAME: atlas-core-v4.2.9-release-apk
 
 jobs:
-  build-and-test:
+  ci:
+    name: Build, Test & Lint (no signing secrets)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
 
-    env:
-      ATLAS_PACKAGE: com.atlascore.android
-      ATLAS_VERSION: "4.2.9"
-      ATLAS_VERSION_CODE: "4209"
-      RELEASE_ARTIFACT_NAME: atlas-core-v4.2.9-release-apk
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Gradle Wrapper files and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for FILE in \
+            gradlew \
+            gradlew.bat \
+            gradle/wrapper/gradle-wrapper.properties \
+            gradle/wrapper/gradle-wrapper.jar; do
+            if [ ! -s "$FILE" ]; then
+              echo "::error::Missing or empty Gradle Wrapper file: $FILE" >&2
+              exit 1
+            fi
+          done
+          chmod +x gradlew
+          echo "Gradle Wrapper files verified:"
+          cat gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure Android SDK (API 35 + optional API 36 probe)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-36" || echo "API 36 not installed yet; building with compileSdk 35 (AGP 8.7.3)."
+
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Gradle Wrapper version
+        run: ./gradlew --version --no-daemon
+
+      - name: Run unit tests (testDebugUnitTest)
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+
+      - name: Run Android Lint (lintDebug)
+        run: ./gradlew :app:lintDebug --stacktrace --no-daemon
+
+      - name: Upload Android Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-core-v4.2.9-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Build Debug APK (assembleDebug)
+        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Verify Debug APK metadata and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$DEBUG_APK" ]; then
+            echo "::error::Expected debug APK missing or empty: $DEBUG_APK" >&2
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT_BIN="$(find "$SDK_ROOT/build-tools" -type f -name aapt2 | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            AAPT_BIN="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$AAPT_BIN" ] || [ ! -x "$AAPT_BIN" ]; then
+            echo "::error::Neither aapt2 nor aapt found under $SDK_ROOT/build-tools" >&2
+            exit 1
+          fi
+
+          BADGING="$("$AAPT_BIN" dump badging "$DEBUG_APK")"
+          PKG_LINE="$(printf '%s\n' "$BADGING" | grep -m1 '^package: ' || true)"
+          echo "Debug badging line 1: $PKG_LINE"
+
+          ACTUAL_PKG="$(printf '%s\n' "$PKG_LINE" | grep -oE "package: name='[^']+'" | sed -n "s/package: name='\([^']*\)'/\1/p" || true)"
+          ACTUAL_CODE="$(printf '%s\n' "$PKG_LINE" | grep -oE "(^|[[:space:]])versionCode='[^']+'" | sed -n "s/.*versionCode='\([^']*\)'/\1/p" || true)"
+          ACTUAL_NAME="$(printf '%s\n' "$PKG_LINE" | grep -oE "(^|[[:space:]])versionName='[^']+'" | sed -n "s/.*versionName='\([^']*\)'/\1/p" || true)"
+
+          EXPECTED_DEBUG_PKG="${ATLAS_PACKAGE}.debug"
+          EXPECTED_DEBUG_NAME="${ATLAS_VERSION}-debug"
+          if [ "$ACTUAL_PKG" != "$EXPECTED_DEBUG_PKG" ]; then
+            echo "::error::Debug package mismatch: expected '$EXPECTED_DEBUG_PKG', got '$ACTUAL_PKG'." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_CODE" != "$ATLAS_VERSION_CODE" ]; then
+            echo "::error::Debug versionCode mismatch: expected '$ATLAS_VERSION_CODE', got '$ACTUAL_CODE'." >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_NAME" != "$EXPECTED_DEBUG_NAME" ]; then
+            echo "::error::Debug versionName mismatch: expected '$EXPECTED_DEBUG_NAME', got '$ACTUAL_NAME'." >&2
+            exit 1
+          fi
+
+          mkdir -p build-artifacts
+          cp "$DEBUG_APK" build-artifacts/atlas-core-debug.apk
+          (cd build-artifacts && sha256sum atlas-core-debug.apk > atlas-core-debug.apk.sha256)
+          DEBUG_SHA256="$(awk '{print $1}' build-artifacts/atlas-core-debug.apk.sha256)"
+          {
+            echo "### CI Debug — Atlas Core v${ATLAS_VERSION} (versionCode ${ATLAS_VERSION_CODE})"
+            echo "- Estado honesto: compilación **debug** ejecutada sin secretos \`RELEASE_*\`."
+            echo "- Pruebas unitarias y Lint: completados."
+            echo "- Archivo: \`atlas-core-debug.apk\`"
+            echo "- SHA-256 (debug): \`${DEBUG_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh build-artifacts/atlas-core-debug.apk build-artifacts/atlas-core-debug.apk.sha256
+
+      - name: Upload atlas-core-debug.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-core-debug.apk
+          path: |
+            build-artifacts/atlas-core-debug.apk
+            build-artifacts/atlas-core-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  signed-release:
+    name: Build & Verify Signed Release APK
+    needs: ci
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      apk_sha256: ${{ steps.verify_release.outputs.apk_sha256 }}
 
     steps:
       - name: Checkout repository
@@ -47,10 +200,26 @@ jobs:
             fi
           done
           if [ "${#MISSING[@]}" -ne 0 ]; then
-            echo "::error::Missing or empty required GitHub Actions secret(s): ${MISSING[*]}. See docs/SIGNING_AND_RELEASE.md." >&2
+            echo "::error::Missing or empty required GitHub Actions secret(s) for signed release: ${MISSING[*]}. Normal CI (debug/test/lint) is unaffected. See docs/SIGNING_AND_RELEASE.md." >&2
             exit 1
           fi
           echo "All 4 required RELEASE_* secrets are present (values redacted)."
+
+      - name: Verify Gradle Wrapper files and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for FILE in \
+            gradlew \
+            gradlew.bat \
+            gradle/wrapper/gradle-wrapper.properties \
+            gradle/wrapper/gradle-wrapper.jar; do
+            if [ ! -s "$FILE" ]; then
+              echo "::error::Missing or empty Gradle Wrapper file: $FILE" >&2
+              exit 1
+            fi
+          done
+          chmod +x gradlew
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
@@ -58,7 +227,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK (API 35 + optional API 36 probe)
+      - name: Configure Android SDK (API 35)
         shell: bash
         run: |
           set -euo pipefail
@@ -68,15 +237,11 @@ jobs:
             echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
             exit 1
           fi
-          echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-          "$SDKMANAGER" "platforms;android-36" || echo "API 36 not installed yet; building with compileSdk 35 (AGP 8.7.3)."
 
-      - name: Set up Gradle 8.10.2
+      - name: Setup Gradle caching
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
 
       - name: Decode production release keystore into runner temp
         shell: bash
@@ -94,32 +259,15 @@ jobs:
           echo "ATLAS_RELEASE_KEYSTORE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
           echo "Production keystore decoded to temporary runner storage."
 
-      - name: Run unit tests (testDebugUnitTest)
-        run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
-
-      - name: Run Android Lint (lintDebug)
-        run: gradle :app:lintDebug --stacktrace --no-daemon
-
-      - name: Upload Android Lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: atlas-core-v4.2.9-lint-report
-          path: app/build/reports/lint-results-debug.*
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Build Debug APK (assembleDebug)
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
-
       - name: Build Signed Release APK (assembleRelease)
         env:
           ATLAS_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           ATLAS_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           ATLAS_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --stacktrace --no-daemon
+        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
       - name: Verify signed release APK, signature, badging and SHA-256
+        id: verify_release
         shell: bash
         run: |
           set -euo pipefail
@@ -191,34 +339,26 @@ jobs:
             exit 1
           fi
 
-          mkdir -p dist build-artifacts
+          mkdir -p dist
           OUT_APK="dist/atlas-core-v${ATLAS_VERSION}.apk"
           OUT_SHA="dist/atlas-core-v${ATLAS_VERSION}.apk.sha256"
           cp "$RELEASE_APK" "$OUT_APK"
           (cd dist && sha256sum "atlas-core-v${ATLAS_VERSION}.apk" > "atlas-core-v${ATLAS_VERSION}.apk.sha256")
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/atlas-core-debug.apk
           cat "$OUT_SHA"
           APK_SHA256="$(awk '{print $1}' "$OUT_SHA")"
           echo "ATLAS_APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
           {
-            echo "### Atlas Core v${ATLAS_VERSION} (versionCode ${ATLAS_VERSION_CODE})"
+            echo "### Release firmado — Atlas Core v${ATLAS_VERSION} (versionCode ${ATLAS_VERSION_CODE})"
             echo "- Archivo: \`atlas-core-v${ATLAS_VERSION}.apk\`"
             echo "- SHA-256: \`${APK_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          ls -lh "$OUT_APK" "$OUT_SHA" build-artifacts/atlas-core-debug.apk
+          ls -lh "$OUT_APK" "$OUT_SHA"
 
       - name: Clean up temporary keystore
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/atlas-release.jks"
-
-      - name: Upload atlas-core-debug.apk
-        uses: actions/upload-artifact@v4
-        with:
-          name: atlas-core-debug.apk
-          path: build-artifacts/atlas-core-debug.apk
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
@@ -230,8 +370,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    name: Publish GitHub Release (tags only)
+    needs: signed-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download signed release APK and SHA-256
+        uses: actions/download-artifact@v4
+        with:
+          name: atlas-core-v4.2.9-release-apk
+          path: dist
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -244,7 +399,7 @@ jobs:
 
             **Verificación de integridad (SHA-256):**
             ```
-            ${{ env.ATLAS_APK_SHA256 }}  atlas-core-v4.2.9.apk
+            ${{ needs.signed-release.outputs.apk_sha256 }}  atlas-core-v4.2.9.apk
             ```
 
             También se adjunta `atlas-core-v4.2.9.apk.sha256` como artefacto.

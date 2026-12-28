@@ -20,6 +20,7 @@ import {
   STORE_MODULES,
 } from '../core/defaults';
 import {
+  buildCanonicalManifestString,
   fetchOnlineCatalogHonest,
   ManifestVerificationResult,
   PINNED_CATALOG_KEY_ID,
@@ -31,7 +32,7 @@ import {
   SIGNED_MODULE_STATE_LABELS,
   SignedCatalogManifest,
   SignedModuleStateKind,
-  verifyModuleCanonicalHash,
+  verifyModuleBeforeInstall,
   verifySignedManifest,
   verifySignedRevocationList,
 } from '../core/signedCatalog';
@@ -247,22 +248,32 @@ export function SignedCatalogPanel({ onNavigate, initialQuery }: SignedCatalogPa
             : `${res.reasonAdvanced} · Revocados comprobados: ${revokedSet.size}.`,
       );
 
+      const localRevokedIds = (state.modules ?? [])
+        .filter((mod) => Boolean(mod.revoked))
+        .map((mod) => mod.id);
+      const canonicalManifest = buildCanonicalManifestString(manifest);
       const nextStatuses: Record<string, SignedModuleStateKind> = {};
       for (const m of manifest.modules) {
         if (!res.valid || !revCheck.valid) {
           nextStatuses[m.id] = 'REJECTED_SIGNATURE';
-        } else if (revokedSet.has(m.id)) {
-          nextStatuses[m.id] = 'REVOKED_SECURITY';
         } else {
-          const hashOk = await verifyModuleCanonicalHash({
-            id: m.id,
-            version: m.version,
-            commands: m.commands ?? [],
-            snapshotKeys: m.snapshotKeys ?? [],
-            sha256: m.sha256,
+          const modOutcome = await verifyModuleBeforeInstall({
+            module: {
+              id: m.id,
+              version: m.version,
+              commands: m.commands ?? [],
+              snapshotKeys: m.snapshotKeys ?? [],
+              sha256: m.sha256,
+            },
+            canonicalManifest,
+            signatureIeeeB64: manifest.signature?.signatureIeeeB64,
+            revokedIds: revokedSet,
+            revokedVersions: localRevokedIds,
+            minimumCatalogVersion: PINNED_MANIFEST_CATALOG_VERSION,
+            expectedPublisher: 'Price627-SAS',
           });
-          if (!hashOk.valid) {
-            nextStatuses[m.id] = 'REJECTED_SIGNATURE';
+          if (!modOutcome.valid) {
+            nextStatuses[m.id] = modOutcome.status;
           } else if ((state.installedStoreModuleIds ?? []).includes(m.id)) {
             nextStatuses[m.id] = 'INSTALLED';
           } else {

@@ -623,13 +623,13 @@ export function evaluateLiveQuery(params: {
   let honestFallbackMessage: string | null = null;
   if (isWeatherQuery && !hasGeminiSearchGrounding) {
     honestFallbackMessage =
-      'No tengo búsqueda web activa ahora mismo para consultar el clima en vivo, así que no voy a inventarlo. Conecta Gemini (con búsqueda web) o indícame una ciudad cuando la actives.';
+      'No hay consulta de clima en vivo disponible en modo local sin conexión. Revisa tu app de clima.';
   } else if (isWeatherQuery && !extractedCity && !hasLocationPermission) {
     honestFallbackMessage =
-      'No tengo permiso de ubicación y no indicaste una ciudad. Dime la ciudad exacta (por ejemplo: «clima en Madrid» o «clima en Ciudad de México») para consultarlo sin inventar datos.';
+      'No tengo permiso de ubicación y no indicaste una ciudad. Revisa tu app de clima.';
   } else if (requiresLiveData && !hasGeminiSearchGrounding) {
     honestFallbackMessage =
-      'Esta pregunta requiere información actual en vivo, pero no tengo búsqueda web activa. Conecta Gemini en Ajustes de Lilith para consultar fuentes recientes.';
+      'Esta pregunta requiere información actual en vivo, pero Atlas Core funciona únicamente en local sin conexión.';
   }
 
   return {

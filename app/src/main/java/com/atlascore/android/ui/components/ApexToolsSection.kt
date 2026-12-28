@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import com.atlascore.android.core.automation.GameDetectorAccessibilityService
 import com.atlascore.android.core.model.ApexEngineConfig
 import com.atlascore.android.core.model.AuditedAppInfo
 import com.atlascore.android.core.model.CrosshairStyle
+import com.atlascore.android.core.network.FirewallProtectionState
 import com.atlascore.android.core.network.GameFirewallVpnService
 import com.atlascore.android.ui.theme.LocalAtlasColors
 
@@ -317,7 +319,8 @@ fun ApexFirewallAndHibernationCard(
     val context = LocalContext.current
     var showFirewallPicker by remember { mutableStateOf(false) }
     var showHibernationPicker by remember { mutableStateOf(false) }
-    val vpnRunning = GameFirewallVpnService.isRunning
+    val vpnSnapshot by GameFirewallVpnService.snapshotFlow.collectAsState()
+    val vpnRunning = vpnSnapshot.isRunning
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -339,32 +342,55 @@ fun ApexFirewallAndHibernationCard(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                if (isBeginner) "Cortafuegos por app e hibernación" else "Firewall VPN Local (10.0.0.2/32) e Hibernación Segura",
+                if (isBeginner) "Cortafuegos por app e hibernación" else "Firewall VPN Local Dual-Stack (IPv4 + IPv6)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = ac.ink
             )
             Text(
                 if (isBeginner) {
-                    "Bloquea el acceso a internet solo a las apps que elijas y pausa apps secundarias para que no gasten recursos."
+                    "Corta el internet solo a las apps secundarias que elijas y pausa otras para ahorrar recursos. Nunca modifica tus juegos."
                 } else {
-                    "Enruta únicamente apps elegidas a un sumidero offline sin afectar tu juego, y permite hibernar apps secundarias con am force-stop validado."
+                    "Sumidero local 10.0.0.2/32 + fd00:0:0:1::2/128 (0.0.0.0/0 y ::/0) solo para las apps elegidas, con DNS local coherente y sin servidores externos."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = ac.inkMuted
             )
 
             // Firewall section
+            val statusColor = when (vpnSnapshot.state) {
+                FirewallProtectionState.ACTIVE_DUAL_STACK -> ac.ok
+                FirewallProtectionState.ACTIVE_IPV4_ONLY_LEAK_RISK -> ac.warn
+                FirewallProtectionState.FAILED -> ac.danger
+                FirewallProtectionState.STOPPED -> ac.inkMuted
+            }
+            val statusLabel = GameFirewallVpnService.honestStatusMessage(
+                state = vpnSnapshot.state,
+                blockedCount = vpnSnapshot.blockedPackages.size.takeIf { it > 0 } ?: config.firewallPackages.size,
+                isBeginner = isBeginner
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "Lista Negra VPN: ${config.firewallPackages.size} apps · ${if (vpnRunning) "Activo" else "Inactivo"}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (vpnRunning) ac.ok else ac.ink
-                )
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        if (isBeginner) {
+                            "Apps elegidas: ${config.firewallPackages.size} · ${if (vpnRunning) "Activo" else "Apagado"}"
+                        } else {
+                            "Lista VPN: ${config.firewallPackages.size} apps · ${vpnSnapshot.state.name}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor
+                    )
+                    Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
+                        color = statusColor
+                    )
+                }
                 OutlinedButton(onClick = { showFirewallPicker = !showFirewallPicker }, shape = RoundedCornerShape(10.dp)) {
                     Text(if (showFirewallPicker) "Ocultar" else "Elegir apps", fontSize = 11.sp, color = ac.ink)
                 }

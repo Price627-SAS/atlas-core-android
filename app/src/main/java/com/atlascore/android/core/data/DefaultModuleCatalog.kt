@@ -1773,10 +1773,10 @@ object DefaultModuleCatalog {
             return ModuleValidationResult(false, "", "ID o versión vacíos en contrato del módulo.")
         }
         val computed = computeCanonicalSha256(module)
-        if (module.sha256.isBlank()) {
-            return ModuleValidationResult(false, computed, "Falta hash SHA-256 en el módulo.")
+        if (!SignedModuleVerifier.isValidSha256Hex(module.sha256)) {
+            return ModuleValidationResult(false, computed, "Hash SHA-256 ausente o mal formado en el módulo.")
         }
-        return if (computed.equals(module.sha256.trim(), ignoreCase = true)) {
+        return if (SignedModuleVerifier.constantTimeEqualsHex(computed, module.sha256)) {
             ModuleValidationResult(true, computed, "Integridad SHA-256 verificada.")
         } else {
             ModuleValidationResult(false, computed, "Hash SHA-256 no coincide (esperado ${module.sha256.take(12)}…, calculado ${computed.take(12)}…).")

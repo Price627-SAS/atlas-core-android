@@ -543,11 +543,11 @@ object LilithToolRegistry {
 
         val fallback = when {
             isWeather && !hasGeminiSearchGrounding ->
-                "No tengo búsqueda web activa ahora mismo para consultar el clima en vivo, así que no voy a inventarlo. Conecta Gemini con búsqueda web o revisa tu app de clima."
+                "No hay consulta de clima en vivo disponible en modo local sin conexión. Revisa tu app de clima."
             isWeather && extractedCity == null && !hasLocationPermission ->
-                "No tengo permiso de ubicación y no indicaste una ciudad. Dime la ciudad exacta (por ejemplo: «clima en Madrid» o «clima en Ciudad de México») y la consulto con búsqueda web si está disponible."
+                "No tengo permiso de ubicación y no indicaste una ciudad. Revisa tu app de clima."
             requiresLive && !hasGeminiSearchGrounding ->
-                "Esta pregunta necesita datos actuales en vivo, pero ahora mismo no tengo búsqueda web habilitada. Conecta Gemini en Ajustes de Lilith o dime qué quieres revisar dentro de Atlas Core."
+                "Esta pregunta necesita datos actuales en vivo, pero Atlas Core funciona únicamente en local sin conexión."
             else -> null
         }
 

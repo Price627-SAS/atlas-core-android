@@ -187,8 +187,100 @@ export function groupDuplicateFiles(files: ScannedFileItem[]): DuplicateGroup[] 
   return groups.sort((a, b) => b.reclaimableBytes - a.reclaimableBytes);
 }
 
+export interface CopyIntegrityResult {
+  ok: boolean;
+  reason: string;
+}
+
+const HEX64_REGEX = /^[0-9a-fA-F]{64}$/;
+const WIN_DRIVE_REGEX = /^[a-zA-Z]:/;
+
+function constantTimeHexEqual(a: string, b: string): boolean {
+  const normA = a.trim().toLowerCase();
+  const normB = b.trim().toLowerCase();
+  if (!HEX64_REGEX.test(normA) || !HEX64_REGEX.test(normB)) return false;
+  let diff = normA.length ^ normB.length;
+  for (let i = 0; i < 64; i++) {
+    diff |= normA.charCodeAt(i) ^ normB.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * CLN-01: verifies copied file size (and SHA-256 when provided) before deleting any original.
+ */
+export function verifyCopiedIntegrity(
+  expectedSizeBytes: number,
+  copiedSizeBytes: number,
+  expectedSha256?: string,
+  copiedSha256?: string,
+): CopyIntegrityResult {
+  if (!Number.isFinite(expectedSizeBytes) || !Number.isFinite(copiedSizeBytes) || expectedSizeBytes < 0 || copiedSizeBytes < 0) {
+    return { ok: false, reason: 'Tamaño de archivo no válido; se conservó el original.' };
+  }
+  if (copiedSizeBytes !== expectedSizeBytes) {
+    return {
+      ok: false,
+      reason: `La copia quedó incompleta (${copiedSizeBytes} B de ${expectedSizeBytes} B). Se conservó el archivo original.`,
+    };
+  }
+  const expHash = expectedSha256?.trim() ?? '';
+  if (expHash.length > 0) {
+    const actHash = copiedSha256?.trim() ?? '';
+    if (!constantTimeHexEqual(expHash, actHash)) {
+      return {
+        ok: false,
+        reason: 'La huella de la copia no coincide con la del original. Se conservó el archivo original.',
+      };
+    }
+  }
+  return { ok: true, reason: 'Copia verificada íntegramente.' };
+}
+
+/**
+ * CLN-01: rejects traversal (..), encoded separators, null bytes, backslashes, and Windows drives.
+ */
+export function isSafeStoragePath(path: string): boolean {
+  if (!path || !path.trim()) return false;
+  if (path.includes('\0') || path.includes('\\')) return false;
+  if (WIN_DRIVE_REGEX.test(path)) return false;
+  const lower = path.toLowerCase();
+  if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) return false;
+  if (!path.startsWith('/')) return false;
+  const segments = path.slice(1).split('/');
+  return segments.length > 0 && segments.every((s) => s.length > 0 && s !== '.' && s !== '..');
+}
+
+/**
+ * CLN-01: prevents silent overwrites when restoring a file to a path that already exists.
+ */
+export function resolveNonOverwritingPath(existingPaths: Iterable<string>, targetPath: string): string {
+  const existing = new Set(Array.from(existingPaths, (p) => p.toLowerCase()));
+  if (!existing.has(targetPath.toLowerCase())) return targetPath;
+  const slashIdx = targetPath.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? targetPath.slice(0, slashIdx + 1) : '';
+  const name = slashIdx >= 0 ? targetPath.slice(slashIdx + 1) : targetPath;
+  const dotIdx = name.lastIndexOf('.');
+  const stem = dotIdx > 0 ? name.slice(0, dotIdx) : name;
+  const ext = dotIdx > 0 ? name.slice(dotIdx) : '';
+  for (let i = 1; i <= 999; i++) {
+    const candidate = `${dir}${stem} (restaurado ${i})${ext}`;
+    if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${dir}${stem} (restaurado ${Date.now()})${ext}`;
+}
+
+/**
+ * CLN-01: freedBytes is ONLY non-zero after verified permanent deletion.
+ */
+export function computePermanentFreedBytes(deletedBytes: number, deleteSucceeded: boolean): number {
+  if (!deleteSucceeded || !Number.isFinite(deletedBytes) || deletedBytes <= 0) return 0;
+  return deletedBytes;
+}
+
 /**
  * Pure confirmation-gated cleanup: strictly refuses to delete anything when confirmed !== true.
+ * CLN-01: moving items to Trash does NOT free disk space yet (freedBytes = 0).
  */
 export function executeConfirmedCleanup(
   files: ScannedFileItem[],
@@ -199,6 +291,7 @@ export function executeConfirmedCleanup(
   deleted: ScannedFileItem[];
   remaining: ScannedFileItem[];
   trashBatch: CleanerTrashBatch | null;
+  freedBytes: number;
   blockedReason: string | null;
 } {
   if (!confirmed) {
@@ -206,6 +299,7 @@ export function executeConfirmedCleanup(
       deleted: [],
       remaining: files,
       trashBatch: null,
+      freedBytes: 0,
       blockedReason: 'Confirmación requerida: no se eliminó ningún archivo.',
     };
   }
@@ -215,6 +309,7 @@ export function executeConfirmedCleanup(
       deleted: [],
       remaining: files,
       trashBatch: null,
+      freedBytes: 0,
       blockedReason: 'No seleccionaste ningún archivo para limpiar.',
     };
   }
@@ -225,6 +320,7 @@ export function executeConfirmedCleanup(
       deleted: [],
       remaining: files,
       trashBatch: null,
+      freedBytes: 0,
       blockedReason: 'Los archivos seleccionados son personales o protegidos y no se pueden limpiar automáticamente.',
     };
   }
@@ -239,18 +335,53 @@ export function executeConfirmedCleanup(
     totalBytes,
     restored: false,
   };
-  return { deleted, remaining, trashBatch, blockedReason: null };
+  return { deleted, remaining, trashBatch, freedBytes: 0, blockedReason: null };
 }
 
 export function restoreTrashBatch(
   currentFiles: ScannedFileItem[],
   batch: CleanerTrashBatch,
-): { restoredFiles: ScannedFileItem[]; updatedBatch: CleanerTrashBatch } {
+): {
+  restoredFiles: ScannedFileItem[];
+  updatedBatch: CleanerTrashBatch;
+  renamedPaths: string[];
+  blockedPaths: string[];
+  freedBytes: number;
+} {
   const existingIds = new Set(currentFiles.map((f) => f.id));
-  const toRestore = batch.items.filter((i) => !existingIds.has(i.id));
+  const occupiedPaths = new Set(currentFiles.map((f) => f.path));
+  const toRestore: ScannedFileItem[] = [];
+  const remainingInBatch: ScannedFileItem[] = [];
+  const renamedPaths: string[] = [];
+  const blockedPaths: string[] = [];
+
+  for (const item of batch.items) {
+    if (!isSafeStoragePath(item.path)) {
+      remainingInBatch.push(item);
+      blockedPaths.push(item.path);
+      continue;
+    }
+    if (existingIds.has(item.id)) continue;
+    const resolvedPath = resolveNonOverwritingPath(occupiedPaths, item.path);
+    const resolvedName = resolvedPath.split('/').pop() ?? item.name;
+    occupiedPaths.add(resolvedPath);
+    if (resolvedPath !== item.path) {
+      renamedPaths.push(resolvedPath);
+    }
+    toRestore.push({ ...item, path: resolvedPath, name: resolvedName });
+  }
+
   return {
     restoredFiles: [...toRestore, ...currentFiles],
-    updatedBatch: { ...batch, restored: true },
+    updatedBatch: {
+      ...batch,
+      items: remainingInBatch,
+      totalBytes: remainingInBatch.reduce((acc, i) => acc + i.sizeBytes, 0),
+      restored: remainingInBatch.length === 0,
+    },
+    renamedPaths,
+    blockedPaths,
+    freedBytes: 0,
   };
 }
 
@@ -258,14 +389,37 @@ export function restoreSingleTrashItem(
   currentFiles: ScannedFileItem[],
   batch: CleanerTrashBatch,
   itemId: string,
-): { restoredFiles: ScannedFileItem[]; updatedBatch: CleanerTrashBatch } {
+): {
+  restoredFiles: ScannedFileItem[];
+  updatedBatch: CleanerTrashBatch;
+  renamedTo: string | null;
+  blockedReason: string | null;
+  freedBytes: number;
+} {
   const target = batch.items.find((i) => i.id === itemId);
   if (!target) {
-    return { restoredFiles: currentFiles, updatedBatch: batch };
+    return { restoredFiles: currentFiles, updatedBatch: batch, renamedTo: null, blockedReason: 'Archivo no encontrado en papelera.', freedBytes: 0 };
+  }
+  if (!isSafeStoragePath(target.path)) {
+    return {
+      restoredFiles: currentFiles,
+      updatedBatch: batch,
+      renamedTo: null,
+      blockedReason: 'Ruta original no segura; el archivo sigue en la papelera.',
+      freedBytes: 0,
+    };
   }
   const remainingBatchItems = batch.items.filter((i) => i.id !== itemId);
   const existingIds = new Set(currentFiles.map((f) => f.id));
-  const restoredFiles = existingIds.has(target.id) ? currentFiles : [target, ...currentFiles];
+  const occupiedPaths = currentFiles.map((f) => f.path);
+  let restoredFiles = currentFiles;
+  let renamedTo: string | null = null;
+  if (!existingIds.has(target.id)) {
+    const resolvedPath = resolveNonOverwritingPath(occupiedPaths, target.path);
+    const resolvedName = resolvedPath.split('/').pop() ?? target.name;
+    if (resolvedPath !== target.path) renamedTo = resolvedName;
+    restoredFiles = [{ ...target, path: resolvedPath, name: resolvedName }, ...currentFiles];
+  }
   return {
     restoredFiles,
     updatedBatch: {
@@ -274,6 +428,9 @@ export function restoreSingleTrashItem(
       totalBytes: remainingBatchItems.reduce((acc, i) => acc + i.sizeBytes, 0),
       restored: remainingBatchItems.length === 0,
     },
+    renamedTo,
+    blockedReason: null,
+    freedBytes: 0,
   };
 }
 
@@ -284,22 +441,25 @@ export function emptyTrashForever(
   batches: CleanerTrashBatch[],
   confirmed: boolean,
   irreversibleAck: boolean,
-): { remainingBatches: CleanerTrashBatch[]; purgedItems: number; purgedBytes: number; blockedReason: string | null } {
+): { remainingBatches: CleanerTrashBatch[]; purgedItems: number; purgedBytes: number; freedBytes: number; blockedReason: string | null } {
   if (!confirmed || !irreversibleAck) {
     return {
       remainingBatches: batches,
       purgedItems: 0,
       purgedBytes: 0,
+      freedBytes: 0,
       blockedReason: 'No se vació la papelera: se requiere doble confirmación explícita porque no se puede deshacer.',
     };
   }
   const active = batches.filter((b) => !b.restored);
   const purgedItems = active.reduce((acc, b) => acc + b.items.length, 0);
   const purgedBytes = active.reduce((acc, b) => acc + b.totalBytes, 0);
+  const freedBytes = computePermanentFreedBytes(purgedBytes, true);
   return {
     remainingBatches: batches.filter((b) => b.restored),
     purgedItems,
     purgedBytes,
+    freedBytes,
     blockedReason: null,
   };
 }

@@ -17,7 +17,6 @@ import com.atlascore.android.core.ai.AiInsight
 import com.atlascore.android.core.ai.ApexAiAgent
 import com.atlascore.android.core.ai.AtlasVoiceController
 import com.atlascore.android.core.ai.AtlasVoiceState
-import com.atlascore.android.core.ai.GeminiAgentClient
 import com.atlascore.android.core.ai.LilithAdaptiveProfileEngine
 import com.atlascore.android.core.ai.LILITH_AI_PROFILE_ID
 import com.atlascore.android.core.ai.LilithCitation
@@ -79,8 +78,6 @@ import com.atlascore.android.core.model.ThemePreset
 import com.atlascore.android.core.model.UpdateChannel
 import com.atlascore.android.core.ui.AntiJargon
 import com.atlascore.android.core.network.GameFirewallVpnService
-import com.atlascore.android.core.security.AiApiKeyStore
-import com.atlascore.android.core.security.AiApiKeyVaultHelper
 import com.atlascore.android.core.security.AllowlistExecutor
 import com.atlascore.android.core.security.BackupCrypto
 import com.atlascore.android.core.security.BackupPreview
@@ -179,7 +176,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val journalStore: JournalRepository = EncryptedJournalStore(application)
     private val shizukuBridge = ShizukuBridge()
     private val apexCoordinator = ApexSessionCoordinator(application)
-    private val aiKeyStore = AiApiKeyStore(application)
     private val voiceController = AtlasVoiceController(application)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private var aiStreamJob: Job? = null
@@ -433,7 +429,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        GeminiAgentClient.cancelActiveRequest()
         voiceController.release()
         shizukuBridge.unregisterListeners()
         super.onCleared()
@@ -468,16 +463,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshAiConfiguredProvidersInternal() {
-        val activeSet = mutableSetOf<AiProviderKind>()
-        for (p in AiProviderKind.entries) {
-            if (aiKeyStore.hasKey(p.name)) activeSet += p
-        }
-        _aiConfiguredProviders.value = activeSet
-        val activeProvider = persistedState.value.onlineAiConfig.providerKind
-        val hasCurrent = activeProvider in activeSet
-        if (persistedState.value.onlineAiConfig.keyConfiguredInKeystore != hasCurrent) {
+        _aiConfiguredProviders.value = emptySet()
+        if (persistedState.value.onlineAiConfig.keyConfiguredInKeystore) {
             repository.update { st ->
-                st.copy(onlineAiConfig = st.onlineAiConfig.copy(keyConfiguredInKeystore = hasCurrent))
+                st.copy(onlineAiConfig = st.onlineAiConfig.copy(keyConfiguredInKeystore = false))
             }
         }
     }
@@ -526,7 +515,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 val migrationPrefs = getApplication<Application>()
                     .getSharedPreferences("atlas_core_migrations", android.content.Context.MODE_PRIVATE)
                 if (!migrationPrefs.getBoolean("legacy_ai_ui_removed_v1", false)) {
-                    aiKeyStore.clearAllKeys()
+                    runCatching {
+                        java.io.File(getApplication<Application>().filesDir, "datastore/atlas_ai_secrets_v1.preferences_pb").delete()
+                    }
                     repository.update { state ->
                         state.copy(
                             onlineAiConfig = com.atlascore.android.core.model.OnlineAiConfig(),
@@ -3429,24 +3420,17 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveAiApiKey(provider: AiProviderKind, rawKey: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val clean = AiApiKeyVaultHelper.sanitizeInputKey(rawKey)
-            if (clean.isEmpty()) {
-                _statusMessage.value = "Introduce una clave válida antes de guardar."
-                return@launch
-            }
-            aiKeyStore.saveKey(provider.name, clean)
-            refreshAiConfiguredProvidersInternal()
-            _statusMessage.value = "Clave de ${provider.displayName} guardada cifrada en el almacén seguro del teléfono."
-        }
+        _statusMessage.value = "Esta versión funciona solo de forma local y no guarda claves de servicios externos."
     }
 
     fun deleteAiApiKey(provider: AiProviderKind) {
         viewModelScope.launch(Dispatchers.IO) {
-            aiKeyStore.deleteKey(provider.name)
+            runCatching {
+                java.io.File(getApplication<Application>().filesDir, "datastore/atlas_ai_secrets_v1.preferences_pb").delete()
+            }
             refreshAiConfiguredProvidersInternal()
             _lastTestConnectionResult.value = null
-            _statusMessage.value = "Clave de ${provider.displayName} eliminada."
+            _statusMessage.value = "No hay claves externas almacenadas."
         }
     }
 
@@ -3456,25 +3440,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         modelName: String? = null,
         customBaseUrl: String? = null
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val cfg = persistedState.value.onlineAiConfig
-            val keyToUse = candidateKey?.let { AiApiKeyVaultHelper.sanitizeInputKey(it) }?.takeIf { it.isNotEmpty() }
-                ?: aiKeyStore.loadKey(provider.name)
-            val res = GeminiAgentClient.testConnection(
-                provider = provider,
-                apiKey = keyToUse,
-                modelName = modelName ?: cfg.modelName,
-                customBaseUrl = customBaseUrl ?: cfg.customBaseUrl
-            )
-            res.onSuccess { msg ->
-                _lastTestConnectionResult.value = true to msg
-                _statusMessage.value = msg
-            }.onFailure { err ->
-                val msg = err.message ?: "No se pudo conectar."
-                _lastTestConnectionResult.value = false to msg
-                _statusMessage.value = msg
-            }
-        }
+        val msg = "Servicios externos deshabilitados: Atlas Core opera en modo local sin red."
+        _lastTestConnectionResult.value = false to msg
+        _statusMessage.value = msg
     }
 
     fun clearTestConnectionResult() {
@@ -3501,83 +3469,56 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             ensureDefaultConversationThreadInternal()
             val st = persistedState.value
-            val cfg = st.onlineAiConfig
-            val storedKey = aiKeyStore.loadKey(cfg.providerKind.name)
-
-            if (storedKey.isNullOrBlank()) {
-                // Honest local mode: never pretends to be remote Gemini/ChatGPT and never invents live weather
-                val userMsg = AiChatMessage(
-                    id = "u_${UUID.randomUUID().toString().take(8)}",
-                    role = "user",
-                    text = combined,
+            // Strictly local offline mode: zero external AI endpoints or keys.
+            val userMsg = AiChatMessage(
+                id = "u_${UUID.randomUUID().toString().take(8)}",
+                role = "user",
+                text = combined,
+                timestampIso = Instant.now().toString(),
+                attachmentName = attachmentName
+            )
+            val hasLoc = hasLocationPermission()
+            val liveDecision = LilithToolRegistry.evaluateLiveQuery(
+                userPrompt = combined,
+                hasGeminiSearchGrounding = false,
+                hasLocationPermission = hasLoc
+            )
+            val assistantMsg = if (liveDecision.honestFallbackMessage != null) {
+                AiChatMessage(
+                    id = "a_${UUID.randomUUID().toString().take(8)}",
+                    role = "assistant",
+                    text = liveDecision.honestFallbackMessage,
                     timestampIso = Instant.now().toString(),
-                    attachmentName = attachmentName
+                    providerLabel = "Modo local del teléfono",
+                    modelLabel = "Atlas Local",
+                    sourceKind = LilithSourceKind.LOCAL_HONEST,
+                    dataTimestampLabel = LilithToolRegistry.formatCurrentTimestampWithZone()
                 )
-                val hasLoc = hasLocationPermission()
-                val liveDecision = LilithToolRegistry.evaluateLiveQuery(
-                    userPrompt = combined,
-                    hasGeminiSearchGrounding = false,
-                    hasLocationPermission = hasLoc
+            } else {
+                val localReply = LocalAiEngine.respondToChat(
+                    userText = combined,
+                    snap = _snapshot.value,
+                    weights = st.aiWeights,
+                    autonomy = st.aiAutonomy,
+                    history = st.snapshotHistory
                 )
-                val assistantMsg = if (liveDecision.honestFallbackMessage != null) {
-                    AiChatMessage(
-                        id = "a_${UUID.randomUUID().toString().take(8)}",
-                        role = "assistant",
-                        text = liveDecision.honestFallbackMessage,
-                        timestampIso = Instant.now().toString(),
-                        providerLabel = "Modo local del teléfono",
-                        modelLabel = "Atlas Neural",
-                        sourceKind = LilithSourceKind.LOCAL_HONEST,
-                        dataTimestampLabel = LilithToolRegistry.formatCurrentTimestampWithZone()
-                    )
-                } else {
-                    val localReply = LocalAiEngine.respondToChat(
-                        userText = combined,
-                        snap = _snapshot.value,
-                        weights = st.aiWeights,
-                        autonomy = st.aiAutonomy,
-                        history = st.snapshotHistory
-                    )
-                    val honestSuffix = "\n\n(Diagnóstico local offline según estado actual del dispositivo)."
-                    if (localReply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
-                    else if (localReply.delegatedProfileId != null) applyProfile(localReply.delegatedProfileId)
-                    localReply.assistantMessage.copy(
-                        text = localReply.assistantMessage.text + honestSuffix,
-                        providerLabel = "Modo local del teléfono",
-                        modelLabel = "Atlas Neural",
-                        sourceKind = LilithSourceKind.LOCAL_HONEST
-                    )
-                }
-                appendMessagesToActiveThread(userMsg, assistantMsg)
-                return@launch
+                val honestSuffix = "\n\n(Diagnóstico local offline según estado actual del dispositivo)."
+                if (localReply.delegatedCommand == "RUN_TODO_LISTO") runTodoListo()
+                else if (localReply.delegatedProfileId != null) applyProfile(localReply.delegatedProfileId)
+                localReply.assistantMessage.copy(
+                    text = localReply.assistantMessage.text + honestSuffix,
+                    providerLabel = "Modo local del teléfono",
+                    modelLabel = "Atlas Local",
+                    sourceKind = LilithSourceKind.LOCAL_HONEST
+                )
             }
-
-            if (cfg.confirmBeforeEverySend && !cfg.doNotAskSendAgain && !confirmedExternalSend) {
-                _pendingSendPrompt.value = combined to attachmentName
-                return@launch
-            }
-
-            executeOnlineAiChat(combined, attachmentName, cfg, storedKey)
+            appendMessagesToActiveThread(userMsg, assistantMsg)
         }
     }
 
     fun confirmPendingAiSend(dontAskAgain: Boolean, includeSummary: Boolean) {
-        val pending = _pendingSendPrompt.value ?: return
         _pendingSendPrompt.value = null
-        viewModelScope.launch(Dispatchers.IO) {
-            val st = persistedState.value
-            val nextCfg = st.onlineAiConfig.copy(
-                doNotAskSendAgain = dontAskAgain,
-                sendDeviceSummary = includeSummary
-            )
-            repository.update { it.copy(onlineAiConfig = nextCfg) }
-            val storedKey = aiKeyStore.loadKey(nextCfg.providerKind.name)
-            if (storedKey.isNullOrBlank()) {
-                _statusMessage.value = "No hay clave guardada para ${nextCfg.providerKind.displayName}."
-                return@launch
-            }
-            executeOnlineAiChat(pending.first, pending.second, nextCfg, storedKey)
-        }
+        _statusMessage.value = "Envío externo deshabilitado: Atlas Core funciona solo en local."
     }
 
     fun dismissPendingAiSend() {
@@ -3611,231 +3552,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         apiKey: String
     ) {
         aiStreamJob?.cancel()
-        GeminiAgentClient.cancelActiveRequest()
-        aiStreamJob = viewModelScope.launch(Dispatchers.IO) {
-            _aiSending.value = true
-            _aiStreamingText.value = ""
-            val userMsg = AiChatMessage(
-                id = "u_${UUID.randomUUID().toString().take(8)}",
-                role = "user",
-                text = prompt,
-                timestampIso = Instant.now().toString(),
-                attachmentName = attachmentName
-            )
-            appendMessagesToActiveThread(userMsg)
-            val threadHistory = activeConversation()?.messages.orEmpty()
-
-            if (cfg.providerKind == AiProviderKind.GEMINI) {
-                val hasLoc = hasLocationPermission()
-                val liveDecision = LilithToolRegistry.evaluateLiveQuery(
-                    userPrompt = prompt,
-                    hasGeminiSearchGrounding = cfg.enableWebSearchGrounding,
-                    hasLocationPermission = hasLoc
-                )
-                if (liveDecision.isWeatherQuery && !cfg.enableWebSearchGrounding) {
-                    _aiStreamingText.value = null
-                    _aiSending.value = false
-                    appendMessagesToActiveThread(
-                        AiChatMessage(
-                            id = "a_${UUID.randomUUID().toString().take(8)}",
-                            role = "assistant",
-                            text = liveDecision.honestFallbackMessage
-                                ?: "No tengo búsqueda web activa para consultar el clima en vivo.",
-                            timestampIso = Instant.now().toString(),
-                            providerLabel = "Gemini",
-                            modelLabel = cfg.modelName,
-                            sourceKind = LilithSourceKind.LOCAL_HONEST,
-                            dataTimestampLabel = LilithToolRegistry.formatCurrentTimestampWithZone()
-                        )
-                    )
-                    return@launch
-                }
-                if (liveDecision.isWeatherQuery && liveDecision.extractedCity == null && !hasLoc) {
-                    _aiStreamingText.value = null
-                    _aiSending.value = false
-                    appendMessagesToActiveThread(
-                        AiChatMessage(
-                            id = "a_${UUID.randomUUID().toString().take(8)}",
-                            role = "assistant",
-                            text = liveDecision.honestFallbackMessage
-                                ?: "No tengo permiso de ubicación ni ciudad indicada. Dime la ciudad exacta para consultar el clima.",
-                            timestampIso = Instant.now().toString(),
-                            providerLabel = "Gemini",
-                            modelLabel = cfg.modelName,
-                            sourceKind = LilithSourceKind.LOCAL_HONEST
-                        )
-                    )
-                    return@launch
-                }
-
-                val structured = GeminiAgentClient.sendStructuredGeminiTurn(
-                    apiKey = apiKey,
-                    modelName = cfg.modelName,
-                    history = threadHistory,
-                    snapshot = if (cfg.sendDeviceSummary) _snapshot.value else null,
-                    includeTelemetry = cfg.sendDeviceSummary,
-                    enableFunctionTools = true,
-                    enableGoogleSearch = cfg.enableWebSearchGrounding
-                )
-
-                _aiStreamingText.value = null
-                _aiSending.value = false
-
-                structured.fold(
-                    onSuccess = { outcome ->
-                        val firstCall = outcome.functionCalls.firstOrNull()
-                        if (firstCall != null) {
-                            when (val check = LilithToolRegistry.validateToolCall(firstCall.name, firstCall.args)) {
-                                is ToolValidationResult.Invalid -> {
-                                    val blockedEntry = LilithToolAuditEntry(
-                                        id = "lt_${UUID.randomUUID().toString().take(10)}",
-                                        timestampIso = Instant.now().toString(),
-                                        toolId = firstCall.name.take(64),
-                                        toolLabel = "Llamada bloqueada",
-                                        risk = com.atlascore.android.core.ai.LilithToolRisk.CRITICAL,
-                                        argumentsRedactedJson = "{}",
-                                        userDecision = LilithUserDecision.BLOCKED,
-                                        outcome = LilithExecutionOutcome.ERROR,
-                                        resultSummary = "Bloqueada antes de ejecutar",
-                                        errorMessage = check.reason,
-                                        reversible = false,
-                                        reverted = false,
-                                        revertExplanation = "No se ejecutó ningún cambio."
-                                    )
-                                    appendLilithAuditEntry(blockedEntry)
-                                    appendMessagesToActiveThread(
-                                        AiChatMessage(
-                                            id = "e_${UUID.randomUUID().toString().take(8)}",
-                                            role = "assistant",
-                                            text = "Bloqueé la acción solicitada por seguridad: ${check.reason}",
-                                            timestampIso = Instant.now().toString(),
-                                            providerLabel = cfg.providerKind.displayName,
-                                            modelLabel = outcome.modelUsed,
-                                            sourceKind = LilithSourceKind.INTERNAL_TOOL,
-                                            errorMessage = check.reason
-                                        )
-                                    )
-                                }
-                                is ToolValidationResult.Valid -> {
-                                    val optInSet = persistedState.value.lilithLowRiskAutoApproveToolIds
-                                    pendingToolHistoryBeforeCall = threadHistory
-                                    pendingToolApiKey = apiKey
-                                    pendingToolConfig = cfg.copy(modelName = outcome.modelUsed)
-                                    pendingToolStepCount = 1
-
-                                    if (LilithToolRegistry.canSkipConfirmation(check.tool, optInSet)) {
-                                        val decision = if (check.tool.readOnly) {
-                                            LilithUserDecision.READ_ONLY
-                                        } else {
-                                            LilithUserDecision.AUTO_LOW_OPT_IN
-                                        }
-                                        executeValidatedLilithTool(
-                                            tool = check.tool,
-                                            args = check.args,
-                                            redactedArgsJson = check.redactedArgsJson,
-                                            decision = decision,
-                                            functionName = firstCall.name
-                                        )
-                                    } else {
-                                        if (outcome.text.isNotBlank()) {
-                                            appendMessagesToActiveThread(
-                                                AiChatMessage(
-                                                    id = "a_${UUID.randomUUID().toString().take(8)}",
-                                                    role = "assistant",
-                                                    text = outcome.text,
-                                                    timestampIso = Instant.now().toString(),
-                                                    providerLabel = cfg.providerKind.displayName,
-                                                    modelLabel = outcome.modelUsed,
-                                                    sourceKind = LilithSourceKind.INTERNAL_TOOL
-                                                )
-                                            )
-                                        }
-                                        _pendingLilithToolCall.value = LilithToolRegistry.buildHumanProposal(
-                                            tool = check.tool,
-                                            args = check.args,
-                                            originalPrompt = prompt
-                                        ).copy(modelFunctionCallName = firstCall.name)
-                                    }
-                                }
-                            }
-                        } else {
-                            appendMessagesToActiveThread(
-                                AiChatMessage(
-                                    id = "a_${UUID.randomUUID().toString().take(8)}",
-                                    role = "assistant",
-                                    text = outcome.text,
-                                    timestampIso = Instant.now().toString(),
-                                    providerLabel = cfg.providerKind.displayName,
-                                    modelLabel = outcome.modelUsed,
-                                    sourceKind = outcome.sourceKind,
-                                    citations = outcome.citations,
-                                    dataTimestampLabel = outcome.dataTimestampLabel
-                                )
-                            )
-                        }
-                    },
-                    onFailure = { err ->
-                        val errText = err.message ?: "No se pudo obtener respuesta."
-                        appendMessagesToActiveThread(
-                            AiChatMessage(
-                                id = "e_${UUID.randomUUID().toString().take(8)}",
-                                role = "assistant",
-                                text = errText,
-                                timestampIso = Instant.now().toString(),
-                                providerLabel = cfg.providerKind.displayName,
-                                modelLabel = cfg.modelName,
-                                errorMessage = errText
-                            )
-                        )
-                    }
-                )
-                return@launch
-            }
-
-            val result = GeminiAgentClient.sendConversation(
-                provider = cfg.providerKind,
-                apiKey = apiKey,
-                modelName = cfg.modelName,
-                customBaseUrl = cfg.customBaseUrl,
-                history = threadHistory,
-                snapshot = if (cfg.sendDeviceSummary) _snapshot.value else null,
-                includeTelemetry = cfg.sendDeviceSummary,
-                stream = true,
-                onDelta = { partial ->
-                    _aiStreamingText.value = partial
-                }
-            )
-
-            _aiStreamingText.value = null
-            _aiSending.value = false
-
-            val assistantMsg = result.fold(
-                onSuccess = { reply ->
-                    AiChatMessage(
-                        id = "a_${UUID.randomUUID().toString().take(8)}",
-                        role = "assistant",
-                        text = reply,
-                        timestampIso = Instant.now().toString(),
-                        providerLabel = cfg.providerKind.displayName,
-                        modelLabel = cfg.modelName,
-                        sourceKind = LilithSourceKind.MODEL_KNOWLEDGE
-                    )
-                },
-                onFailure = { err ->
-                    val errText = err.message ?: "No se pudo obtener respuesta."
-                    AiChatMessage(
-                        id = "e_${UUID.randomUUID().toString().take(8)}",
-                        role = "assistant",
-                        text = errText,
-                        timestampIso = Instant.now().toString(),
-                        providerLabel = cfg.providerKind.displayName,
-                        modelLabel = cfg.modelName,
-                        errorMessage = errText
-                    )
-                }
-            )
-            appendMessagesToActiveThread(assistantMsg)
-        }
+        _aiStreamingText.value = null
+        _aiSending.value = false
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -4050,45 +3768,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         resultJson: String,
         fallbackText: String
     ) {
-        val cfg = pendingToolConfig ?: persistedState.value.onlineAiConfig
-        val key = pendingToolApiKey.ifBlank { aiKeyStore.loadKey(cfg.providerKind.name).orEmpty() }
-        if (cfg.providerKind != AiProviderKind.GEMINI || key.isBlank() || pendingToolStepCount > LilithToolRegistry.MAX_TOOL_LOOP_STEPS) {
-            appendMessagesToActiveThread(
-                AiChatMessage(
-                    id = "a_${UUID.randomUUID().toString().take(8)}",
-                    role = "assistant",
-                    text = fallbackText,
-                    timestampIso = Instant.now().toString(),
-                    providerLabel = cfg.providerKind.displayName,
-                    modelLabel = cfg.modelName,
-                    sourceKind = LilithSourceKind.INTERNAL_TOOL
-                )
-            )
-            return
-        }
-
-        _aiSending.value = true
-        val followUp = GeminiAgentClient.sendGeminiFunctionResponseTurn(
-            apiKey = key,
-            modelName = cfg.modelName,
-            historyBeforeCall = pendingToolHistoryBeforeCall,
-            snapshot = if (cfg.sendDeviceSummary) _snapshot.value else null,
-            includeTelemetry = cfg.sendDeviceSummary,
-            functionName = functionName,
-            functionArgsJson = functionArgsJson,
-            functionResultJsonObject = resultJson
-        )
-        _aiSending.value = false
-
-        val replyText = followUp.getOrElse { fallbackText }
         appendMessagesToActiveThread(
             AiChatMessage(
                 id = "a_${UUID.randomUUID().toString().take(8)}",
                 role = "assistant",
-                text = replyText,
+                text = fallbackText,
                 timestampIso = Instant.now().toString(),
-                providerLabel = cfg.providerKind.displayName,
-                modelLabel = cfg.modelName,
+                providerLabel = "Modo local del teléfono",
+                modelLabel = "Atlas Local",
                 sourceKind = LilithSourceKind.INTERNAL_TOOL
             )
         )
@@ -4171,7 +3858,6 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopAiGeneration() {
-        GeminiAgentClient.cancelActiveRequest()
         aiStreamJob?.cancel()
         aiStreamJob = null
         _aiSending.value = false
@@ -4186,7 +3872,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             thread.messages.lastOrNull { it.role == "user" }
         } ?: return
-        submitAiMessage(text = lastUser.text, attachmentName = lastUser.attachmentName, confirmedExternalSend = true)
+        submitAiMessage(text = lastUser.text, attachmentName = lastUser.attachmentName, confirmedExternalSend = false)
     }
 
     fun sendAiChat(text: String) {
@@ -4195,23 +3881,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateOnlineAiConfig(config: OnlineAiConfig) {
         viewModelScope.launch(Dispatchers.IO) {
-            val hasKey = aiKeyStore.hasKey(config.providerKind.name)
-            val resolvedModel = AtlasRepository.migrateGeminiModelIfNeeded(
-                provider = config.providerKind,
-                currentModel = config.modelName,
-                customized = config.modelCustomized
-            )
             repository.update {
                 it.copy(
                     onlineAiConfig = config.copy(
-                        provider = config.providerKind.displayName,
-                        modelName = resolvedModel,
-                        keyConfiguredInKeystore = hasKey
+                        keyConfiguredInKeystore = false
                     )
                 )
             }
             refreshAiConfiguredProvidersInternal()
-            _statusMessage.value = "Preferencias guardadas."
+            _statusMessage.value = "Preferencias locales guardadas (sin conexión a IA externa)."
         }
     }
 
@@ -4930,20 +4608,26 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startLocalFirewallVpn() {
         val ctx = getApplication<Application>()
-        val targets = persistedState.value.apexConfig.firewallPackages
+        val targets = GameFirewallVpnService.sanitizeBlockedPackages(
+            rawPackages = persistedState.value.apexConfig.firewallPackages,
+            activeGamePackage = persistedState.value.activeGameSession?.packageName
+        )
         if (targets.isEmpty()) {
-            _statusMessage.value = "Selecciona al menos una app secundaria en la Lista Negra de Red."
+            _statusMessage.value = "Selecciona al menos una app secundaria válida para bloquear su internet."
             return
         }
         runCatching {
             val intent = Intent(ctx, GameFirewallVpnService::class.java).apply {
                 action = GameFirewallVpnService.ACTION_START
                 putStringArrayListExtra(GameFirewallVpnService.EXTRA_BLOCKED_PACKAGES, ArrayList(targets))
+                persistedState.value.activeGameSession?.packageName?.let {
+                    putExtra(GameFirewallVpnService.EXTRA_ACTIVE_GAME_PKG, it)
+                }
             }
             ContextCompat.startForegroundService(ctx, intent)
-            _statusMessage.value = "Firewall VPN local activo (${targets.size} apps aisladas)."
+            _statusMessage.value = "Iniciando cortafuegos local para ${targets.size} app(s)..."
         }.onFailure {
-            _statusMessage.value = "Error iniciando Firewall VPN: ${it.javaClass.simpleName}"
+            _statusMessage.value = "No se pudo iniciar el cortafuegos local (${it.javaClass.simpleName})."
         }
     }
 
@@ -4954,7 +4638,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 action = GameFirewallVpnService.ACTION_STOP
             })
         }
-        _statusMessage.value = "Firewall VPN local detenido."
+        _statusMessage.value = GameFirewallVpnService.statusMessage
     }
 
     fun freeHibernationAppsNow() {
@@ -5026,8 +4710,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         _catalogRevocationVerified.value = revCheck.valid
         val revoked = if (revCheck.valid) revList.revokedIds.toSet() else emptySet()
         _catalogRevokedIds.value = revoked
-        if (revoked.isNotEmpty()) {
-            val activeRevoked = persistedState.value.installedStoreModuleIds.filter { it in revoked }
+        val localRevoked = persistedState.value.revokedModuleIds
+        if (revoked.isNotEmpty() || localRevoked.isNotEmpty()) {
+            val activeRevoked = persistedState.value.installedStoreModuleIds.filter { modId ->
+                val spec = DefaultModuleCatalog.curatedModules.firstOrNull { it.id == modId }
+                SignedModuleVerifier.isRevoked(modId, spec?.version.orEmpty(), revoked, localRevoked)
+            }
             activeRevoked.forEach { modId ->
                 DefaultModuleCatalog.curatedModules.firstOrNull { it.id == modId }?.let { mod ->
                     toggleStoreModule(mod, enable = false)
@@ -5083,13 +4771,43 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                             _statusMessage.value = sigCheck.reasonBeginner
                             return@launch
                         }
+                        val strictManifest = SignedModuleVerifier.parseManifestModulesStrict(canon).getOrNull()
+                        if (strictManifest == null || strictManifest.publisher != "Price627-SAS") {
+                            _catalogStatus.value = SignedModuleStatus.REJECTED_SIGNATURE
+                            _statusMessage.value = "La lista en línea está incompleta o no coincide con el editor oficial."
+                            return@launch
+                        }
+                        val floorVersion = if (persistedState.value.lastCatalogSyncIso != null) {
+                            persistedState.value.lastCatalogVersion
+                        } else {
+                            SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION
+                        }
+                        val catCmp = SignedModuleVerifier.compareVersions(strictManifest.catalogVersion, floorVersion)
+                        val pinnedCmp = SignedModuleVerifier.compareVersions(
+                            strictManifest.catalogVersion,
+                            SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION
+                        )
+                        if (catCmp == null || catCmp < 0 || pinnedCmp == null || pinnedCmp < 0) {
+                            _catalogStatus.value = SignedModuleStatus.REJECTED_SIGNATURE
+                            _statusMessage.value = "Se bloqueó una lista antigua en línea para evitar volver a una versión insegura."
+                            return@launch
+                        }
                         parsed.revocationList?.let { rev ->
                             val revCheck = SignedModuleVerifier.verifyRevocationListSignature(rev)
                             _catalogRevocationVerified.value = revCheck.valid
                             if (revCheck.valid) {
                                 val nextRevoked = rev.revokedIds.toSet()
                                 _catalogRevokedIds.value = nextRevoked
-                                val activeRevoked = persistedState.value.installedStoreModuleIds.filter { it in nextRevoked }
+                                val activeRevoked = persistedState.value.installedStoreModuleIds.filter { modId ->
+                                    val spec = parsed.modules.firstOrNull { it.id == modId }
+                                        ?: DefaultModuleCatalog.curatedModules.firstOrNull { it.id == modId }
+                                    SignedModuleVerifier.isRevoked(
+                                        modId,
+                                        spec?.version.orEmpty(),
+                                        nextRevoked,
+                                        persistedState.value.revokedModuleIds
+                                    )
+                                }
                                 activeRevoked.forEach { modId ->
                                     DefaultModuleCatalog.curatedModules.firstOrNull { it.id == modId }?.let { mod ->
                                         toggleStoreModule(mod, enable = false)
@@ -5100,10 +4818,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         repository.update {
                             it.copy(
                                 lastCatalogSyncIso = Instant.now().toString(),
-                                lastCatalogVersion = parsed.catalogVersion
+                                lastCatalogVersion = strictManifest.catalogVersion
                             )
                         }
-                        _statusMessage.value = "Catálogo en línea comprobado (v${parsed.catalogVersion}, ${parsed.modules.size} módulos)."
+                        _statusMessage.value = "Catálogo en línea comprobado (v${strictManifest.catalogVersion}, ${strictManifest.entriesById.size} módulos)."
                         return@launch
                     }
                 }
@@ -5119,9 +4837,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleStoreModule(module: StoreModuleSpec, enable: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             if (enable) {
-                if (module.id in _catalogRevokedIds.value || module.id in persistedState.value.revokedModuleIds) {
+                if (SignedModuleVerifier.isRevoked(
+                        module.id,
+                        module.version,
+                        _catalogRevokedIds.value,
+                        persistedState.value.revokedModuleIds
+                    )
+                ) {
                     _catalogStatus.value = SignedModuleStatus.REVOKED_SECURITY
-                    _statusMessage.value = "Este complemento fue revocado por seguridad y no se puede activar."
+                    _statusMessage.value = "Este complemento o versión fue revocado por seguridad y no se puede activar."
                     return@launch
                 }
                 val canonicalManifest = SignedModuleVerifier.buildCanonicalManifest(
@@ -5134,7 +4858,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     module = module,
                     canonicalManifest = canonicalManifest,
                     signatureDerB64 = SignedModuleVerifier.PINNED_MANIFEST_SIGNATURE_DER_B64,
-                    revokedIds = _catalogRevokedIds.value
+                    revokedIds = _catalogRevokedIds.value,
+                    revokedVersions = persistedState.value.revokedModuleIds,
+                    minimumCatalogVersion = SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION,
+                    expectedPublisher = "Price627-SAS"
                 )
                 _catalogStatus.value = sigCheck.status
                 if (!sigCheck.valid) {
@@ -5506,7 +5233,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _lastCleanupOutcome.value = outcome
             _trashBatches.value = AtlasStorageCleaner.listTrashBatches(getApplication())
             _trashFilesCount.value = AtlasStorageCleaner.countTrashFiles(getApplication())
-            if (doubleConfirmed && outcome.movedToTrashCount >= 0) {
+            if (doubleConfirmed && outcome.confirmed) {
+                val journalStatus = if (outcome.probeStatus == StorageProbeStatus.VERIFIED_WITH_PROBE) {
+                    JournalStatus.OK
+                } else {
+                    JournalStatus.FAILED_VERIFICATION
+                }
                 val entry = JournalEntry(
                     id = "tx_${UUID.randomUUID().toString().take(8)}",
                     seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
@@ -5515,12 +5247,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     moduleId = "atlas.telemetry_touch_storage_suite",
                     command = "trash:empty_forever",
                     risk = RiskLevel.RIESGO,
-                    status = JournalStatus.OK,
+                    status = journalStatus,
                     probeStatus = outcome.probeStatus,
                     reversible = false,
                     keyPath = "storage.trash.purge",
                     beforeValue = "papelera con elementos",
-                    afterValue = "vaciada",
+                    afterValue = if (journalStatus == JournalStatus.OK) "vaciada (${AtlasStorageCleaner.formatBytes(outcome.freedBytes)} liberados)" else "error al vaciar",
                     diagnosticDetail = outcome.message,
                     steps = emptyList(),
                     prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
