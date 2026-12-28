@@ -1103,8 +1103,9 @@ object AtlasStorageCleaner {
 
     fun sanitizeVaultFileName(rawName: String): String {
         val base = rawName.replace('\\', '/').substringAfterLast('/').replace("\u0000", "").trim()
+        if (base.isBlank() || base == "." || base == "..") return "archivo"
         val cleaned = base.replace("..", "_").replace(Regex("""[<>:"|?*\u0001-\u001F]"""), "_")
-        return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") "archivo" else cleaned.take(180)
+        return if (cleaned.isBlank() || cleaned.all { it == '.' || it == '_' }) "archivo" else cleaned.take(180)
     }
 
     /**
