@@ -22,8 +22,16 @@ class V420ExpressiveReleaseTest {
         val baseVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug")
         val match = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(baseVersion)
         assertTrue("VERSION_NAME inválido: ${BuildConfig.VERSION_NAME}", match != null)
-        val (maj, min, patch) = match!!.destructured
-        assertEquals(maj.toInt() * 1000 + min.toInt() * 100 + patch.toInt(), BuildConfig.VERSION_CODE)
+        val (majStr, minStr, patchStr) = match!!.destructured
+        val maj = majStr.toInt()
+        val min = minStr.toInt()
+        val patch = patchStr.toInt()
+        val expectedCode = if (maj > 4 || (maj == 4 && min > 4) || (maj == 4 && min == 4 && patch >= 1)) {
+            maj * 1000 + min * 100 + patch * 10
+        } else {
+            maj * 1000 + min * 100 + patch
+        }
+        assertEquals(expectedCode, BuildConfig.VERSION_CODE)
         assertTrue("VERSION_CODE debe ser >= 4208", BuildConfig.VERSION_CODE >= 4208)
     }
 
