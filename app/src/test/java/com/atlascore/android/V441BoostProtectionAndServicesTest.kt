@@ -370,5 +370,12 @@ class V441BoostProtectionAndServicesTest {
         )
         assertTrue(audioActive.ongoingCallActive)
         assertFalse(audioActive.callStateUnverified)
+
+        val candidates = listOf(
+            java.io.File("src/main/java/com/atlascore/android/core/system/AtlasRamBooster.kt"),
+            java.io.File("app/src/main/java/com/atlascore/android/core/system/AtlasRamBooster.kt")
+        )
+        val boosterSrc = candidates.first { it.exists() }.readText()
+        assertFalse("Must not call permission-gated TelecomManager.isInCall without READ_PHONE_STATE", boosterSrc.contains("?.isInCall"))
     }
 }

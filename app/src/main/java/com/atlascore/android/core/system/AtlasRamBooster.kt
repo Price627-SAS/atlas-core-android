@@ -715,9 +715,7 @@ object AtlasRamBooster {
             }
         }
 
-        // 6. Dynamic calls, telecom, ongoing call, and alarm apps (explicit permission + SecurityException guard)
-        val hasPhoneStatePermission =
-            context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        // 6. Dynamic calls, telecom, ongoing call, and alarm apps (permissionless AudioManager + conservative callStateUnverified)
         val audioCallActive = try {
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val audioMode = audio?.mode ?: AudioManager.MODE_NORMAL
@@ -729,21 +727,9 @@ object AtlasRamBooster {
         } catch (_: Throwable) {
             false
         }
-        val telecomInCall: Boolean? = if (hasPhoneStatePermission) {
-            try {
-                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-                tm?.isInCall == true
-            } catch (_: SecurityException) {
-                null
-            } catch (_: Throwable) {
-                null
-            }
-        } else {
-            null
-        }
         val callProtection = resolveCallProtectionStatus(
             audioCallActive = audioCallActive,
-            telecomInCall = telecomInCall
+            telecomInCall = null
         )
 
         val callAndAlarmPackages = buildSet {
