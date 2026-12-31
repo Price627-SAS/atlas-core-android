@@ -4830,7 +4830,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                             _statusMessage.value = "La lista en línea está incompleta o no coincide con el editor oficial."
                             return@launch
                         }
-                        val floorVersion = if (persistedState.value.lastCatalogSyncIso != null) {
+                        val floorVersion = if (persistedState.value.lastCatalogSyncIso.isNotBlank()) {
                             persistedState.value.lastCatalogVersion
                         } else {
                             SignedModuleVerifier.PINNED_MANIFEST_CATALOG_VERSION

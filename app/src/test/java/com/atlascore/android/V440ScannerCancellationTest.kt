@@ -91,8 +91,26 @@ class V440ScannerCancellationTest {
         assertEquals(now + 7L * 86_400_000L, AtlasStorageCleaner.computeTrashExpiryMs(now))
 
         val items = listOf(
-            CleanerFileItem("1", "a.tmp", "/cache/a.tmp", 1024L, "cache", now, "Caché", StorageSafetyClass.SAFE_CLEAN),
-            CleanerFileItem("2", "b.pdf", "/docs/b.pdf", 2048L, "personal", now, "Documentos", StorageSafetyClass.PERSONAL_PROTECTED)
+            CleanerFileItem(
+                id = "1",
+                name = "a.tmp",
+                path = "/cache/a.tmp",
+                sizeBytes = 1024L,
+                category = "cache",
+                lastModifiedMs = now,
+                sourceLabel = "Caché",
+                safetyClass = StorageSafetyClass.SAFE_CLEAN
+            ),
+            CleanerFileItem(
+                id = "2",
+                name = "b.pdf",
+                path = "/docs/b.pdf",
+                sizeBytes = 2048L,
+                category = "personal",
+                lastModifiedMs = now,
+                sourceLabel = "Documentos",
+                safetyClass = StorageSafetyClass.PERSONAL_PROTECTED
+            )
         )
         val bySafety = AtlasStorageCleaner.groupItemsBySafety(items)
         assertEquals(1, bySafety[StorageSafetyClass.SAFE_CLEAN]?.size)

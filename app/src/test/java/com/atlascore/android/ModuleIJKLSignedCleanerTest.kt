@@ -102,10 +102,10 @@ class ModuleIJKLSignedCleanerTest {
     @Test
     fun cleaner_groupsDuplicatesBySha256AndFindsLargeFiles() {
         val items = listOf(
-            CleanerFileItem("1", "foto_a.jpg", "/cache/foto_a.jpg", 2_000_000L, "cache", sha256 = "aaa111"),
-            CleanerFileItem("2", "foto_b.jpg", "/cache/foto_b.jpg", 2_000_000L, "cache", sha256 = "aaa111"),
-            CleanerFileItem("3", "video.mp4", "/files/video.mp4", 15_000_000L, "large", sha256 = "bbb222"),
-            CleanerFileItem("4", "unico.txt", "/files/unico.txt", 1_000L, "other", sha256 = "ccc333")
+            CleanerFileItem(id = "1", name = "foto_a.jpg", path = "/cache/foto_a.jpg", sizeBytes = 2_000_000L, category = "cache", sha256 = "aaa111"),
+            CleanerFileItem(id = "2", name = "foto_b.jpg", path = "/cache/foto_b.jpg", sizeBytes = 2_000_000L, category = "cache", sha256 = "aaa111"),
+            CleanerFileItem(id = "3", name = "video.mp4", path = "/files/video.mp4", sizeBytes = 15_000_000L, category = "large", sha256 = "bbb222"),
+            CleanerFileItem(id = "4", name = "unico.txt", path = "/files/unico.txt", sizeBytes = 1_000L, category = "other", sha256 = "ccc333")
         )
         val large = AtlasStorageCleaner.findLargeFiles(items)
         assertEquals(1, large.size)

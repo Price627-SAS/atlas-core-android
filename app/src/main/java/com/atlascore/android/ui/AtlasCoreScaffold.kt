@@ -37,8 +37,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Build
@@ -561,7 +561,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver", tint = ac.accent, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = ac.accent, modifier = Modifier.size(14.dp))
                                     Text("Volver", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
                                 }
                             }
@@ -581,7 +581,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text("Adelante", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ac.accent, maxLines = 1)
-                                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Adelante", tint = ac.accent, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Adelante", tint = ac.accent, modifier = Modifier.size(14.dp))
                                 }
                             }
                         }
