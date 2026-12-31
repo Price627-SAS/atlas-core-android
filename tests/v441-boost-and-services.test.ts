@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
+  ACCESSIBILITY_RECOVERY_STEPS_BEGINNER,
+  buildPerAppOverrideWarning,
+  classifyBoostTargetByRole,
   executeRamCleanup,
   getProtectedAppsForBoost,
   NOVA_RECOVERY_STEPS_BEGINNER,
@@ -9,32 +12,72 @@ import {
 } from '../src/core/ramCleaner.ts';
 import { DEVELOPER_OPTIONS_REGISTRY } from '../src/core/developerOptions.ts';
 
-test('v4.4.1 Boost protects launcher (Nova), accessibility, admin, IME, Shizuku, VPN, banks, calls/alarms, and Atlas', () => {
+test('v4.4.1 Boost protects any package dynamically by role across all levels (not hardcoded Nova)', () => {
   const categories = new Set(PROTECTED_RAM_APPS.map((item) => item.category));
   for (const required of ['launcher', 'accesibilidad', 'admin', 'teclado', 'shizuku', 'vpn', 'banco', 'llamadas_alarmas', 'sistema']) {
     assert.ok(categories.has(required as never), `Missing protected category: ${required}`);
   }
-  assert.ok(PROTECTED_RAM_APPS.some((p) => p.id === 'com.teslacoilsw.launcher'));
+  assert.ok(!PROTECTED_RAM_APPS.some((p) => p.id === 'com.teslacoilsw.launcher'), 'Must use generic role ID, not hardcoded Nova ID');
+  assert.ok(PROTECTED_RAM_APPS.some((p) => p.id === 'role.launcher.default' && p.canOverrideIndividually));
+  assert.ok(PROTECTED_RAM_APPS.some((p) => p.id === 'role.accessibility.active' && p.canOverrideIndividually));
   assert.ok(PROTECTED_RAM_APPS.some((p) => p.id === 'com.atlascore.android' && !p.canOverrideIndividually));
   assert.ok(PROTECTED_RAM_APPS.some((p) => p.id === 'moe.shizuku.privileged.api' && !p.canOverrideIndividually));
+
+  // Fictional packages by role are protected in EVERY level (suave, fuerte, maxima).
+  const snap = {
+    defaultLauncherPackage: 'org.fictional.launcher',
+    enabledAccessibilityPackages: ['org.fictional.a11ytool'],
+    activeDeviceAdminPackages: ['org.fictional.lockadmin'],
+    activeImePackages: ['org.fictional.keyboard'],
+    activeVpnPackages: ['org.fictional.tunnelvpn'],
+    activeCallOrAlarmPackages: ['org.fictional.alarm'],
+    bankingPackages: ['org.fictional.bankapp'],
+  };
+  for (const lvl of ['suave', 'fuerte', 'maxima'] as const) {
+    for (const pkg of [
+      'org.fictional.launcher',
+      'org.fictional.a11ytool',
+      'org.fictional.lockadmin',
+      'org.fictional.keyboard',
+      'org.fictional.tunnelvpn',
+      'org.fictional.alarm',
+      'org.fictional.bankapp',
+    ]) {
+      const dec = classifyBoostTargetByRole(pkg, lvl, snap, []);
+      assert.equal(dec.shouldAttemptStop, false, `Expected ${pkg} protected in ${lvl}`);
+    }
+  }
+
+  // Without runtime role assignment, neither fictional nor Nova is hardcoded-protected.
+  assert.equal(classifyBoostTargetByRole('org.fictional.launcher', 'maxima', {}, []).shouldAttemptStop, true);
+  assert.equal(classifyBoostTargetByRole('com.teslacoilsw.launcher', 'maxima', {}, []).shouldAttemptStop, true);
 
   // Even confirmed Máxima keeps every protected category intact by default and skips blind kill-all.
   const maxima = executeRamCleanup('maxima', 6, 12, 34, 80, false, true, false, []);
   assert.equal(maxima.skipKillAllApplied, true);
   assert.equal(maxima.freedGb, 0);
   assert.equal(maxima.protectedPreview.length, PROTECTED_RAM_APPS.length);
-  assert.ok(maxima.protectedPreview.some((item) => item.packageName === 'com.teslacoilsw.launcher'));
 
-  // Individual unlock only removes an explicitly overridable item, never Atlas or Shizuku.
-  const unlocked = getProtectedAppsForBoost(['com.teslacoilsw.launcher', 'com.atlascore.android', 'moe.shizuku.privileged.api']);
-  assert.ok(!unlocked.some((item) => item.id === 'com.teslacoilsw.launcher'));
+  // Individual unlock only removes an explicitly overridable role, never Atlas or Shizuku.
+  const unlocked = getProtectedAppsForBoost(['role.launcher.default', 'com.atlascore.android', 'moe.shizuku.privileged.api']);
+  assert.ok(!unlocked.some((item) => item.id === 'role.launcher.default'));
   assert.ok(unlocked.some((item) => item.id === 'com.atlascore.android'));
   assert.ok(unlocked.some((item) => item.id === 'moe.shizuku.privileged.api'));
+
+  // Per-app override warning must mention rebooting the phone.
+  const launcherApp = PROTECTED_RAM_APPS.find((p) => p.id === 'role.launcher.default')!;
+  assert.ok(buildPerAppOverrideWarning(launcherApp).toLowerCase().includes('reiniciar'));
+
+  const panelSrc = fs.readFileSync('src/components/RamCleanerPanel.tsx', 'utf8');
+  assert.ok(panelSrc.includes('pendingOverrideApp'));
+  assert.ok(panelSrc.includes('reiniciar el teléfono'));
 });
 
-test('v4.4.1 Nova recovery steps and web Running Services copy stay Beginner-friendly and honest', () => {
-  assert.ok(NOVA_RECOVERY_STEPS_BEGINNER.length >= 4);
-  const recoveryText = NOVA_RECOVERY_STEPS_BEGINNER.join(' ').toLowerCase();
+test('v4.4.1 generic recovery steps and web Running Services copy stay Beginner-friendly and honest', () => {
+  assert.ok(ACCESSIBILITY_RECOVERY_STEPS_BEGINNER.length >= 4);
+  assert.equal(NOVA_RECOVERY_STEPS_BEGINNER, ACCESSIBILITY_RECOVERY_STEPS_BEGINNER);
+  const recoveryText = ACCESSIBILITY_RECOVERY_STEPS_BEGINNER.join(' ').toLowerCase();
+  assert.ok(recoveryText.includes('reinicia'));
   for (const banned of ['binder', 'aidl', 'api_v23', 'subsettings', 'activity-alias']) {
     assert.ok(!recoveryText.includes(banned), `Banned jargon found: ${banned}`);
   }

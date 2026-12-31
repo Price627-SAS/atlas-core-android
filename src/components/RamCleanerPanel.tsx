@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { AlertTriangle, Cpu, ShieldCheck, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import {
+  ACCESSIBILITY_RECOVERY_STEPS_BEGINNER,
+  buildPerAppOverrideWarning,
   executeRamCleanup,
-  NOVA_RECOVERY_STEPS_BEGINNER,
   PROTECTED_RAM_APPS,
+  ProtectedRamApp,
   RamCleanResult,
   RamCleanerLevel,
 } from '../core/ramCleaner';
@@ -20,6 +22,7 @@ export function RamCleanerPanel() {
   const [confirmStandard, setConfirmStandard] = useState(false);
   const [includeGamesInMaxima, setIncludeGamesInMaxima] = useState(false);
   const [unlockedProtectedIds, setUnlockedProtectedIds] = useState<string[]>([]);
+  const [pendingOverrideApp, setPendingOverrideApp] = useState<ProtectedRamApp | null>(null);
   const [showProtectedList, setShowProtectedList] = useState(false);
   const [showRecoveryGuide, setShowRecoveryGuide] = useState(false);
   const [lastResult, setLastResult] = useState<RamCleanResult | null>(null);
@@ -28,8 +31,12 @@ export function RamCleanerPanel() {
   const [showProtectedReport, setShowProtectedReport] = useState(true);
   const [showNonClosable, setShowNonClosable] = useState(false);
 
-  const toggleUnlock = (id: string) => {
-    setUnlockedProtectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  const toggleUnlock = (app: ProtectedRamApp) => {
+    if (unlockedProtectedIds.includes(app.id)) {
+      setUnlockedProtectedIds((prev) => prev.filter((item) => item !== app.id));
+    } else {
+      setPendingOverrideApp(app);
+    }
   };
 
   const runCleanup = async (
@@ -155,7 +162,7 @@ export function RamCleanerPanel() {
           </button>
         </div>
         <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed">
-          Incluso en <strong>Máxima</strong>, Atlas protege tu pantalla de inicio y gestos (ej. Nova Launcher), accesibilidad (doble toque para apagar), teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas Core.
+          Incluso en <strong>Máxima</strong>, Atlas protege dinámicamente por rol tu pantalla de inicio y gestos, cualquier app con accesibilidad habilitada, administrador de dispositivo, teclado IME, Shizuku, VPN activa, bancos, llamadas/alarmas y Atlas Core.
         </p>
         {showProtectedList && (
           <ul className="space-y-1.5 pt-2 border-t border-[var(--ac-border)]">
@@ -169,11 +176,11 @@ export function RamCleanerPanel() {
         )}
       </div>
 
-      {/* Recovery guide for users affected by v4.4.0 Nova double-tap stop */}
+      {/* Generic launcher / accessibility recovery guide */}
       <div className="p-4 rounded-[14px] border border-[var(--ac-warn)]/40 bg-[var(--ac-warn-soft)] space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="text-[var(--ac-warn)]">
-            ¿Dejó de funcionar el doble toque para apagar en Nova Launcher?
+            ¿Dejó de funcionar un gesto o servicio de accesibilidad?
           </strong>
           <button
             type="button"
@@ -185,11 +192,11 @@ export function RamCleanerPanel() {
         </div>
         {showRecoveryGuide && (
           <div className="space-y-1.5 pt-2 border-t border-[var(--ac-warn)]/30 text-[11px] text-[var(--ac-ink)]">
-            {NOVA_RECOVERY_STEPS_BEGINNER.map((step) => (
+            {ACCESSIBILITY_RECOVERY_STEPS_BEGINNER.map((step) => (
               <p key={step}>{step}</p>
             ))}
             <p className="text-[var(--ac-ink-muted)] pt-1">
-              Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; en la app Android hay un botón directo a Accesibilidad.
+              Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; si tras volver a activarla no responde, reinicia el teléfono.
             </p>
           </div>
         )}
@@ -339,7 +346,7 @@ export function RamCleanerPanel() {
           </div>
           <div className="p-3 rounded-[10px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2">
             <p className="text-[11px] font-semibold text-[var(--ac-warn)]">
-              Desbloqueo individual opcional (apagado por defecto):
+              Desbloqueo individual opcional (exige confirmación separada por app):
             </p>
             <div className="max-h-36 overflow-y-auto space-y-1.5">
               {overridableApps.map((app) => (
@@ -347,7 +354,7 @@ export function RamCleanerPanel() {
                   <input
                     type="checkbox"
                     checked={unlockedProtectedIds.includes(app.id)}
-                    onChange={() => toggleUnlock(app.id)}
+                    onChange={() => toggleUnlock(app)}
                     className="mt-0.5"
                   />
                   <span>
@@ -362,12 +369,32 @@ export function RamCleanerPanel() {
       </ConfirmModal>
 
       <ConfirmModal
+        open={pendingOverrideApp !== null}
+        title={pendingOverrideApp ? `¿Permitir cerrar «${pendingOverrideApp.name}»?` : ''}
+        description={pendingOverrideApp ? buildPerAppOverrideWarning(pendingOverrideApp) : ''}
+        warning="Advertencia: forzar el cierre puede requerir reiniciar el teléfono para recuperar gestos o servicios de accesibilidad."
+        requireSecondCheck
+        danger
+        secondCheckLabel="Entiendo que puede requerir reiniciar el teléfono para recuperar gestos o accesibilidad."
+        confirmLabel="Desbloquear solo este rol/app"
+        onClose={() => setPendingOverrideApp(null)}
+        onConfirm={() => {
+          if (pendingOverrideApp) {
+            setUnlockedProtectedIds((prev) =>
+              prev.includes(pendingOverrideApp.id) ? prev : [...prev, pendingOverrideApp.id],
+            );
+          }
+          setPendingOverrideApp(null);
+        }}
+      />
+
+      <ConfirmModal
         open={confirmStandard}
         title={`Confirmar Boost ${level === 'fuerte' ? 'Fuerte' : 'Suave'} (vista previa)`}
         description={
           level === 'fuerte'
-            ? 'En el APK Android intentará cerrar apps de usuario no protegidas y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso.'
-            : 'En el APK Android intentará cerrar apps inactivas en segundo plano respetando tus apps protegidas y juegos. Sin tu confirmación no se cierra ningún proceso.'
+            ? `En el APK Android intentará cerrar apps de usuario no protegidas y recortar cachés internas, manteniendo ${PROTECTED_RAM_APPS.length} categorías protegidas por rol.`
+            : `En el APK Android intentará cerrar apps inactivas en segundo plano respetando ${PROTECTED_RAM_APPS.length} categorías protegidas por rol y juegos.`
         }
         warning="En el navegador solo se muestra la vista previa del informe, sin cerrar procesos reales ni inventar MB liberados."
         confirmLabel={`Confirmar ${level === 'fuerte' ? 'Fuerte' : 'Suave'}`}

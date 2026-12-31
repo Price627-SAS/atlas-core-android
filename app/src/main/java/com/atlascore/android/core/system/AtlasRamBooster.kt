@@ -8,10 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.Build
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import com.atlascore.android.core.security.AllowlistExecutor
@@ -30,15 +35,15 @@ enum class BoostBridgeUsed(val label: String) {
 enum class BoostProtectionCategory(val labelBeginner: String, val labelAdvanced: String) {
     ATLAS_SELF("Atlas Core", "Propia app Atlas Core"),
     SYSTEM_ESSENTIAL("Funciones esenciales del teléfono", "Núcleo / sistema esencial"),
-    LAUNCHER("Pantalla de inicio y gestos", "Launcher predeterminado / alternativo"),
-    ACCESSIBILITY("Accesibilidad (ej. doble toque para apagar)", "Servicios de accesibilidad activos"),
+    LAUNCHER("Pantalla de inicio y gestos", "Launcher predeterminado / instalado (CATEGORY_HOME)"),
+    ACCESSIBILITY("Accesibilidad (ej. doble toque para apagar)", "Servicios de accesibilidad habilitados"),
     DEVICE_ADMIN("Administración de pantalla (bloqueo/gestos)", "Device Admin activo"),
-    IME_KEYBOARD("Teclado", "Teclado IME activo"),
+    IME_KEYBOARD("Teclado", "Teclado IME predeterminado o habilitado"),
     SHIZUKU_BRIDGE("Permisos de Atlas (Shizuku/Dhizuku)", "Puente Shizuku / Dhizuku"),
-    VPN_ACTIVE("Conexión privada / cortafuegos activo", "VPN / filtro de red activo"),
+    VPN_ACTIVE("Conexión privada / cortafuegos activo", "VPN / VpnService activo o candidato"),
     BANKING("Bancos y pagos", "Banca y finanzas"),
-    CALL_ALARM("Llamadas, reloj y alarmas", "Telecomunicaciones / alarmas"),
-    MESSAGING("Mensajería principal", "Mensajería protegida"),
+    CALL_ALARM("Llamadas, reloj y alarmas", "Telecomunicaciones / marcador / alarmas"),
+    MESSAGING("Mensajería principal", "SMS predeterminado / mensajería protegida"),
     GAME("Juegos", "Juegos (sin inyección)")
 }
 
@@ -58,7 +63,9 @@ data class BoostProtectionSnapshot(
     val activeDeviceAdminPackages: Set<String> = emptySet(),
     val activeImePackages: Set<String> = emptySet(),
     val activeVpnPackages: Set<String> = emptySet(),
+    val vpnCandidatePackages: Set<String> = emptySet(),
     val activeCallOrAlarmPackages: Set<String> = emptySet(),
+    val ongoingCallActive: Boolean = false,
     val bankingPackages: Set<String> = emptySet(),
     val messagingPackages: Set<String> = emptySet()
 ) {
@@ -67,7 +74,10 @@ data class BoostProtectionSnapshot(
             installedLauncherPackages.isNotEmpty() ||
             enabledAccessibilityPackages.isNotEmpty() ||
             activeDeviceAdminPackages.isNotEmpty() ||
-            activeVpnPackages.isNotEmpty()
+            activeImePackages.isNotEmpty() ||
+            activeVpnPackages.isNotEmpty() ||
+            vpnCandidatePackages.isNotEmpty() ||
+            ongoingCallActive
 }
 
 data class BoostReadBackStatus(
@@ -76,8 +86,15 @@ data class BoostReadBackStatus(
     val accessibilityServicesBefore: Set<String>,
     val accessibilityServicesAfter: Set<String>,
     val missingAccessibilityServices: Set<String>,
-    val honestSummary: String
-)
+    val honestSummary: String,
+    val accessibilityAliveByPackage: Map<String, Boolean?> = emptyMap(),
+    val deadAccessibilityPackages: Set<String> = emptySet()
+) {
+    val hasServiceLossAlert: Boolean
+        get() = defaultLauncherAlive == false ||
+            missingAccessibilityServices.isNotEmpty() ||
+            deadAccessibilityPackages.isNotEmpty()
+}
 
 data class BoostAppEntry(
     val packageName: String,
@@ -143,6 +160,7 @@ object AtlasRamBooster {
     private val unoverridableCorePackages = setOf(
         "android",
         "com.android.systemui",
+        "com.android.keychain",
         "com.android.phone",
         "com.android.server.telecom",
         "com.android.providers.telephony",
@@ -151,61 +169,9 @@ object AtlasRamBooster {
         "com.atlascore.android.debug"
     )
 
-    val KNOWN_LAUNCHER_PACKAGES = setOf(
-        "com.teslacoilsw.launcher",
-        "com.teslacoilsw.launcherclientproxy",
-        "ch.deletescape.lawnchair.plah",
-        "app.lawnchair",
-        "bitpit.launcher",
-        "ginlemon.flowerfree",
-        "ginlemon.flowerpro",
-        "com.actionlauncher.playstore",
-        "com.anddoes.launcher",
-        "com.microsoft.launcher",
-        "com.sec.android.app.launcher",
-        "com.google.android.apps.nexuslauncher",
-        "com.hihonor.android.launcher",
-        "com.huawei.android.launcher",
-        "com.miui.home",
-        "com.oppo.launcher",
-        "com.oneplus.launcher",
-        "net.oneplus.launcher"
-    )
-
-    val KNOWN_CLOCK_AND_CALL_PACKAGES = setOf(
-        "com.android.phone",
-        "com.android.server.telecom",
-        "com.android.incallui",
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.hihonor.contacts",
-        "com.huawei.contacts",
-        "com.samsung.android.dialer",
-        "com.android.deskclock",
-        "com.google.android.deskclock",
-        "com.hihonor.deskclock",
-        "com.huawei.deskclock",
-        "com.sec.android.app.clockpackage",
-        "com.android.providers.telephony"
-    )
-
     val KNOWN_SHIZUKU_PACKAGES = setOf(
         "moe.shizuku.privileged.api",
         "com.rosan.dhizuku"
-    )
-
-    val KNOWN_MESSAGING_PACKAGES = setOf(
-        "com.whatsapp",
-        "com.whatsapp.w4b",
-        "org.telegram.messenger",
-        "org.telegram.plus",
-        "org.thoughtcrime.securesms",
-        "com.facebook.orca",
-        "com.discord",
-        "com.slack",
-        "com.microsoft.teams",
-        "com.viber.voip",
-        "jp.naver.line.android"
     )
 
     private val bankingKeywordRegex = Regex(
@@ -218,13 +184,25 @@ object AtlasRamBooster {
         RegexOption.IGNORE_CASE
     )
 
-    val NOVA_RECOVERY_STEPS_BEGINNER: List<String> = listOf(
-        "1. Abre Ajustes → Accesibilidad → Apps instaladas (o Servicios instalados) → Nova Launcher.",
-        "2. Aunque ya aparezca encendido, apágalo y vuélvelo a encender para que MagicOS reinicie el servicio.",
-        "3. Abre Nova Launcher para que vuelva a cargar tus gestos (como doble toque para apagar pantalla).",
-        "4. Revisa Batería → Lanzamiento de apps → Nova Launcher en modo manual / «Sin restricciones».",
-        "5. Si usas bloqueo por administrador de dispositivo, comprueba Seguridad → Administración del dispositivo."
+    private val vpnOwnerRegex = Regex(
+        """(?:UnderlyingNetwork|VPN|ownerPkg|mPackage|packageName)\s*[:=]\s*([a-zA-Z0-9._]+\.[a-zA-Z0-9._]+)""",
+        RegexOption.IGNORE_CASE
     )
+
+    /**
+     * Generic recovery guide for ANY launcher or app whose accessibility/gesture service stopped.
+     * Specific app names appear strictly as examples for beginners — never as detection conditions.
+     */
+    val ACCESSIBILITY_RECOVERY_STEPS_BEGINNER: List<String> = listOf(
+        "1. Abre Ajustes → Accesibilidad → Apps instaladas (o Servicios instalados) y busca tu pantalla de inicio o app afectada (por ejemplo, Nova Launcher o Bitwarden).",
+        "2. Aunque el interruptor aparezca encendido, apágalo y vuélvelo a encender para intentar reactivar el servicio.",
+        "3. Abre esa app para que vuelva a cargar sus gestos, autocompletado o bloqueo por doble toque.",
+        "4. Revisa Batería → Lanzamiento de apps y déjala en modo manual / «Sin restricciones».",
+        "5. Si sigue sin responder (ocurre en algunos MagicOS), reinicia el teléfono: tras el reinicio el servicio vuelve a enlazar."
+    )
+
+    // Backward-compatible alias for earlier callers/tests.
+    val NOVA_RECOVERY_STEPS_BEGINNER: List<String> = ACCESSIBILITY_RECOVERY_STEPS_BEGINNER
 
     fun computeRamDeltaBytes(beforeAvailBytes: Long, afterAvailBytes: Long): Long =
         afterAvailBytes - beforeAvailBytes
@@ -279,9 +257,63 @@ object AtlasRamBooster {
     }
 
     /**
+     * Pure JVM helper to extract active VPN owner package names from `dumpsys connectivity` / `dumpsys vpn`.
+     */
+    fun parseActiveVpnPackagesFromDumpsys(output: String?): Set<String> {
+        if (output.isNullOrBlank()) return emptySet()
+        val found = mutableSetOf<String>()
+        for (line in output.lineSequence()) {
+            val trimmed = line.trim()
+            if (!trimmed.contains("vpn", ignoreCase = true) && !trimmed.contains("mPackage", ignoreCase = true) && !trimmed.contains("ownerPkg", ignoreCase = true)) {
+                continue
+            }
+            vpnOwnerRegex.findAll(trimmed).forEach { match ->
+                val pkg = match.groupValues[1].trim()
+                if (isSafePackageName(pkg) && pkg != "android" && pkg != "com.android.vpndialogs") {
+                    found += pkg
+                }
+            }
+        }
+        return found
+    }
+
+    /**
+     * Pure JVM helper extracting packages that have live running services from `dumpsys activity services`.
+     */
+    fun parseLiveServicePackagesFromDumpsys(output: String?): Set<String> {
+        if (output.isNullOrBlank()) return emptySet()
+        return RunningServicesInspector.parseDumpsysActivityServices(output).keys
+    }
+
+    /**
+     * Pure JVM helper building the mandatory separate per-app override warning shown before
+     * allowing a user to unlock ANY protected app individually.
+     */
+    fun buildPerAppOverrideWarning(entry: BoostProtectionEntry): String {
+        val roleImpact = when (entry.category) {
+            BoostProtectionCategory.LAUNCHER ->
+                "Forzar el cierre de tu pantalla de inicio puede detener gestos (como doble toque para apagar) y dejarlos inactivos aunque el interruptor siga encendido."
+            BoostProtectionCategory.ACCESSIBILITY ->
+                "Forzar el cierre de una app con servicio de accesibilidad habilitado puede dejar el servicio muerto en segundo plano aunque el interruptor siga marcado."
+            BoostProtectionCategory.DEVICE_ADMIN ->
+                "Forzar el cierre de un administrador de dispositivo activo puede desactivar el bloqueo de pantalla o funciones de seguridad."
+            BoostProtectionCategory.IME_KEYBOARD ->
+                "Forzar el cierre de tu teclado activo puede impedir escribir temporalmente hasta que el sistema lo recargue."
+            BoostProtectionCategory.VPN_ACTIVE ->
+                "Forzar el cierre de tu VPN o filtro de red puede dejarte sin conexión o sin protección de red."
+            BoostProtectionCategory.CALL_ALARM ->
+                "Forzar el cierre de una app de llamadas o alarmas puede cortar una llamada en curso o impedir que suene una alarma."
+            BoostProtectionCategory.BANKING ->
+                "Forzar el cierre de una app bancaria puede cerrar tu sesión o interrumpir una operación."
+            else -> entry.reasonBeginner
+        }
+        return "$roleImpact Advertencia: en algunos teléfonos (como MagicOS/Android) puede requerir reiniciar el teléfono para recuperar gestos o accesibilidad."
+    }
+
+    /**
      * Pure JVM helper to decide whether blind `am kill-all` is safe to execute.
-     * On MagicOS/Android, `am kill-all` can kill bound accessibility services (e.g. Nova double-tap-to-lock)
-     * and launcher helpers, leaving the switch visibly ON while the service is dead.
+     * On MagicOS/Android, `am kill-all` can kill bound accessibility services, launchers,
+     * IMEs, VPNs, or active call helpers, leaving switches visibly ON while services are dead.
      */
     fun shouldSkipBlindKillAll(protectionSnapshot: BoostProtectionSnapshot): Boolean =
         protectionSnapshot.hasCriticalGestureOrAccessibility
@@ -335,12 +367,17 @@ object AtlasRamBooster {
                     "Núcleo / interfaz vital del sistema operativo.",
                     canOverrideIndividually = false
                 )
-            lower in KNOWN_CALL_AND_CALL_PACKAGES_LOWER || protectionSnapshot.activeCallOrAlarmPackages.any { it.equals(pkg, ignoreCase = true) } ->
+            lower in setOf("com.android.phone", "com.android.server.telecom", "com.android.providers.telephony", "com.android.incallui") ||
+                protectionSnapshot.activeCallOrAlarmPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.CALL_ALARM,
-                    "Cuida tus llamadas, reloj y alarmas.",
-                    "Telecomunicaciones o reloj/alarma protegidos.",
-                    canOverrideIndividually = lower !in unoverridableCorePackages
+                    if (protectionSnapshot.ongoingCallActive) {
+                        "Hay una llamada o audio de comunicación en curso; se protege el marcador/teléfono."
+                    } else {
+                        "Cuida tus llamadas, marcador y alarmas detectados por rol del sistema."
+                    },
+                    "Rol Telecom / ACTION_DIAL / InCallService / AlarmClock.",
+                    canOverrideIndividually = lower !in unoverridableCorePackages && !protectionSnapshot.ongoingCallActive
                 )
             lower in KNOWN_SHIZUKU_PACKAGES ->
                 BoostProtectionEntry(
@@ -350,41 +387,46 @@ object AtlasRamBooster {
                     canOverrideIndividually = false
                 )
             protectionSnapshot.defaultLauncherPackage?.equals(pkg, ignoreCase = true) == true ||
-                protectionSnapshot.installedLauncherPackages.any { it.equals(pkg, ignoreCase = true) } ||
-                lower in KNOWN_LAUNCHER_PACKAGES ->
+                protectionSnapshot.installedLauncherPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.LAUNCHER,
-                    "Protege tu pantalla de inicio y gestos (como doble toque para apagar pantalla).",
-                    "Launcher activo/instalado: cerrarlo rompe gestos y accesos en MagicOS.",
+                    "Es tu pantalla de inicio (o un launcher instalado): protege tus gestos y el doble toque para apagar.",
+                    "Launcher detectado dinámicamente por intent CATEGORY_HOME.",
                     canOverrideIndividually = true
                 )
-            protectionSnapshot.enabledAccessibilityPackages.any { it.equals(pkg, ignoreCase = true) } ||
-                lower == "com.google.android.marvin.talkback" ->
+            protectionSnapshot.enabledAccessibilityPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.ACCESSIBILITY,
-                    "Tiene un servicio de accesibilidad activo (por ejemplo, doble toque para bloquear o lectura de pantalla).",
-                    "Servicio de accesibilidad habilitado: cerrarlo deja el interruptor activo pero el servicio muerto.",
+                    "Tiene un servicio de accesibilidad habilitado: cerrarlo puede dejar el interruptor encendido pero el servicio muerto.",
+                    "Detectado dinámicamente en ENABLED_ACCESSIBILITY_SERVICES / AccessibilityManager.",
                     canOverrideIndividually = true
                 )
             protectionSnapshot.activeDeviceAdminPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.DEVICE_ADMIN,
-                    "Tiene permiso para bloquear pantalla o proteger el teléfono.",
-                    "Administrador de dispositivo activo (DevicePolicyManager).",
+                    "Es un administrador de dispositivo activo (permiso para bloquear pantalla o proteger el equipo).",
+                    "Detectado dinámicamente en DevicePolicyManager.activeAdmins.",
                     canOverrideIndividually = true
                 )
             protectionSnapshot.activeImePackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.IME_KEYBOARD,
                     "Es tu teclado activo para escribir.",
-                    "Método de entrada IME predeterminado o activo.",
+                    "Detectado dinámicamente en DEFAULT_INPUT_METHOD / InputMethodManager.",
                     canOverrideIndividually = true
                 )
             protectionSnapshot.activeVpnPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.VPN_ACTIVE,
                     "Mantiene tu conexión privada o filtro de red activo.",
-                    "Servicio VPN activo (cortafuegos o túnel).",
+                    "Servicio VPN activo detectado en red/dumpsys.",
+                    canOverrideIndividually = true
+                )
+            protectionSnapshot.vpnCandidatePackages.any { it.equals(pkg, ignoreCase = true) } ->
+                BoostProtectionEntry(
+                    pkg, label, BoostProtectionCategory.VPN_ACTIVE,
+                    "Hay una VPN activa y Android no identifica qué app la controla sin Shizuku; se protege por seguridad.",
+                    "App con VpnService protegida mientras TRANSPORT_VPN está activo.",
                     canOverrideIndividually = true
                 )
             protectionSnapshot.bankingPackages.any { it.equals(pkg, ignoreCase = true) } ||
@@ -398,13 +440,12 @@ object AtlasRamBooster {
                 )
             level != RamCleanLevel.FUERTE && (
                 protectionSnapshot.messagingPackages.any { it.equals(pkg, ignoreCase = true) } ||
-                    lower in KNOWN_MESSAGING_PACKAGES ||
                     messagingKeywordRegex.containsMatchIn(lower)
                 ) ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.MESSAGING,
-                    "Mensajería principal protegida para no perder avisos.",
-                    "App de mensajería protegida por defecto.",
+                    "Mensajería principal o SMS predeterminado protegido para no perder avisos.",
+                    "SMS predeterminado / mensajería protegida dinámicamente.",
                     canOverrideIndividually = true
                 )
             level == RamCleanLevel.SUAVE && pkg in AtlasRamCleanerGuard.PROTECTED_PACKAGES ->
@@ -417,8 +458,6 @@ object AtlasRamBooster {
             else -> null
         }
     }
-
-    private val KNOWN_CALL_AND_CALL_PACKAGES_LOWER = KNOWN_CLOCK_AND_CALL_PACKAGES.map { it.lowercase() }.toSet()
 
     /**
      * Pure target classification testable on JVM without Android framework.
@@ -489,31 +528,58 @@ object AtlasRamBooster {
 
     /**
      * Pure JVM builder for post-boost honest read-back summary.
+     * Distinguishes between the accessibility switch being ON in Settings vs the actual process/service being ALIVE.
      */
     fun buildReadBackStatus(
         defaultLauncherPackage: String?,
         defaultLauncherAlive: Boolean?,
         accessibilityBefore: Set<String>,
-        accessibilityAfter: Set<String>
+        accessibilityAfter: Set<String>,
+        accessibilityAliveByPackage: Map<String, Boolean?> = emptyMap()
     ): BoostReadBackStatus {
         val missing = accessibilityBefore.filter { it !in accessibilityAfter }.toSet()
+        val deadWhileEnabled = accessibilityBefore.filter { pkg ->
+            pkg in accessibilityAfter && accessibilityAliveByPackage[pkg] == false
+        }.toSet()
+        val verifiedAliveCount = accessibilityBefore.count { pkg ->
+            pkg in accessibilityAfter && accessibilityAliveByPackage[pkg] == true
+        }
+        val unreadableCount = accessibilityBefore.count { pkg ->
+            pkg in accessibilityAfter && accessibilityAliveByPackage[pkg] == null
+        }
+
         val parts = mutableListOf<String>()
         if (defaultLauncherPackage != null) {
             val lState = when (defaultLauncherAlive) {
                 true -> "activo"
-                false -> "no detectado en ejecución (ábrelo si fallan gestos)"
+                false -> "no detectado en ejecución (ábrelo o reinicia el teléfono si fallan gestos)"
                 null -> "sin lectura de proceso"
             }
             parts += "Launcher ($defaultLauncherPackage): $lState"
         }
         if (accessibilityBefore.isNotEmpty()) {
-            if (missing.isEmpty()) {
-                parts += "Accesibilidad: ${accessibilityAfter.size}/${accessibilityBefore.size} servicio(s) siguen activos"
-            } else {
-                parts += "Alerta de accesibilidad: faltan ${missing.joinToString(", ")}"
+            when {
+                missing.isNotEmpty() || deadWhileEnabled.isNotEmpty() -> {
+                    if (missing.isNotEmpty()) {
+                        parts += "Alerta de accesibilidad: faltan ${missing.joinToString(", ")}"
+                    }
+                    if (deadWhileEnabled.isNotEmpty()) {
+                        parts += "Alerta: servicio detenido aunque el interruptor siga encendido (${deadWhileEnabled.joinToString(", ")}); puede requerir reiniciar el teléfono"
+                    }
+                }
+                accessibilityAliveByPackage.isEmpty() -> {
+                    parts += "Accesibilidad: ${accessibilityAfter.size}/${accessibilityBefore.size} interruptor(es) habilitados (sin lectura de proceso vivo)"
+                }
+                unreadableCount > 0 && verifiedAliveCount == 0 -> {
+                    parts += "Accesibilidad: ${accessibilityAfter.size}/${accessibilityBefore.size} habilitados (sin lectura de proceso vivo; conecta Shizuku para verificar)"
+                }
+                else -> {
+                    val tail = if (unreadableCount > 0) " · $unreadableCount sin lectura" else ""
+                    parts += "Accesibilidad: $verifiedAliveCount/${accessibilityBefore.size} servicio(s) verificados vivos$tail"
+                }
             }
         } else {
-            parts += "Accesibilidad: sin servicios activos previos"
+            parts += "Accesibilidad: sin servicios habilitados previos"
         }
         return BoostReadBackStatus(
             defaultLauncherPackage = defaultLauncherPackage,
@@ -521,18 +587,24 @@ object AtlasRamBooster {
             accessibilityServicesBefore = accessibilityBefore,
             accessibilityServicesAfter = accessibilityAfter,
             missingAccessibilityServices = missing,
-            honestSummary = parts.joinToString(" · ")
+            honestSummary = parts.joinToString(" · "),
+            accessibilityAliveByPackage = accessibilityAliveByPackage,
+            deadAccessibilityPackages = deadWhileEnabled
         )
     }
 
     /**
-     * Collects real dynamic protections from the Android device so Nova Launcher,
-     * enabled accessibility services, Device Admins, IME, VPN, Shizuku, banks and alarms
-     * are detected honestly without relying on static guesses alone.
+     * Collects real dynamic protections from the Android OS by role, intent, permission, and live state.
+     * NEVER relies on a fixed list of third-party launcher, accessibility, IME, VPN, or clock package names.
      */
-    fun collectProtectionSnapshot(context: Context): BoostProtectionSnapshot {
+    suspend fun collectProtectionSnapshot(
+        context: Context,
+        shizukuAvailable: Boolean = false,
+        execShizukuOutput: (suspend (List<String>) -> String?)? = null
+    ): BoostProtectionSnapshot {
         val pm = context.packageManager
 
+        // 1. Default launcher & all installed HOME launchers
         val defaultLauncher = runCatching {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -553,8 +625,9 @@ object AtlasRamBooster {
                 pm.queryIntentActivities(homeIntent, 0)
             }
             list.mapNotNull { it.activityInfo?.packageName }.filter { it != "android" }.toSet()
-        }.getOrDefault(emptySet()) + KNOWN_LAUNCHER_PACKAGES
+        }.getOrDefault(emptySet())
 
+        // 2. Enabled accessibility services (ALL apps, regardless of vendor or package name)
         val enabledAccessibility = buildSet {
             runCatching {
                 val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
@@ -567,11 +640,13 @@ object AtlasRamBooster {
             }
         }
 
+        // 3. Active Device Admins
         val activeDeviceAdmins = runCatching {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             dpm?.activeAdmins?.mapNotNull { it.packageName }?.toSet().orEmpty()
         }.getOrDefault(emptySet())
 
+        // 4. Default & enabled IME keyboards
         val activeImes = buildSet {
             runCatching {
                 val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
@@ -583,15 +658,82 @@ object AtlasRamBooster {
             }
         }
 
-        val activeVpns = buildSet {
-            runCatching {
-                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                val hasVpn = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                if (hasVpn) {
-                    // Own firewall VPN service is always known; Android hides third-party VPN pkg without extra APIs.
-                    add(context.packageName)
+        // 5. Active VPN & dynamic VpnService candidates when VPN transport is active
+        val hasActiveVpn = runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }.getOrDefault(false)
+
+        val activeVpns = mutableSetOf<String>()
+        val vpnCandidates = mutableSetOf<String>()
+        if (hasActiveVpn) {
+            if (shizukuAvailable && execShizukuOutput != null) {
+                val connDump = runCatching { execShizukuOutput(listOf("dumpsys", "connectivity")) }.getOrNull()
+                activeVpns += parseActiveVpnPackagesFromDumpsys(connDump)
+            }
+            val declaredVpnServices = runCatching {
+                val vpnIntent = Intent(VpnService.SERVICE_INTERFACE)
+                val services = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentServices(vpnIntent, PackageManager.ResolveInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentServices(vpnIntent, 0)
                 }
+                services.mapNotNull { it.serviceInfo?.packageName }.filter { it != "android" }.toSet()
+            }.getOrDefault(emptySet())
+            if (activeVpns.isEmpty()) {
+                // Without Shizuku owner identification, protect all VpnService apps honestly while VPN is active.
+                vpnCandidates += declaredVpnServices
+                activeVpns += context.packageName
+            }
+        }
+
+        // 6. Dynamic calls, telecom, ongoing call, and alarm apps
+        val ongoingCallActive = runCatching {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            val inTelecomCall = runCatching { tm?.isInCall == true }.getOrDefault(false)
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val audioMode = audio?.mode ?: AudioManager.MODE_NORMAL
+            inTelecomCall ||
+                audioMode == AudioManager.MODE_IN_CALL ||
+                audioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                audioMode == AudioManager.MODE_RINGTONE
+        }.getOrDefault(false)
+
+        val callAndAlarmPackages = buildSet {
+            runCatching {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                tm?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+            listOf(Intent.ACTION_DIAL, AlarmClock.ACTION_SET_ALARM, AlarmClock.ACTION_SHOW_ALARMS, AlarmClock.ACTION_DISMISS_ALARM).forEach { action ->
+                runCatching {
+                    val intent = Intent(action)
+                    val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pm.queryIntentActivities(intent, 0)
+                    }
+                    list.mapNotNullTo(this) { it.activityInfo?.packageName }.filter { it != "android" }
+                }
+            }
+            runCatching {
+                val inCallIntent = Intent("android.telecom.InCallService")
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentServices(inCallIntent, PackageManager.ResolveInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentServices(inCallIntent, 0)
+                }
+                list.mapNotNullTo(this) { it.serviceInfo?.packageName }.filter { it != "android" }
+            }
+        }
+
+        // 7. Dynamic default SMS app (no hardcoded third-party messaging package list)
+        val messagingPackages = buildSet {
+            runCatching {
+                Telephony.Sms.getDefaultSmsPackage(context)?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
         }
 
@@ -602,11 +744,13 @@ object AtlasRamBooster {
             activeDeviceAdminPackages = activeDeviceAdmins,
             activeImePackages = activeImes,
             activeVpnPackages = activeVpns,
-            activeCallOrAlarmPackages = KNOWN_CLOCK_AND_CALL_PACKAGES,
+            vpnCandidatePackages = vpnCandidates,
+            activeCallOrAlarmPackages = callAndAlarmPackages,
+            ongoingCallActive = ongoingCallActive,
             bankingPackages = AllowlistExecutor.ESSENTIAL_PROTECTED_PACKAGES
                 .filter { bankingKeywordRegex.containsMatchIn(it) }
                 .toSet(),
-            messagingPackages = KNOWN_MESSAGING_PACKAGES
+            messagingPackages = messagingPackages
         )
     }
 
@@ -628,9 +772,13 @@ object AtlasRamBooster {
         context: Context,
         pkg: String?,
         shizukuAvailable: Boolean,
-        execShizukuOutput: (suspend (List<String>) -> String?)?
+        execShizukuOutput: (suspend (List<String>) -> String?)?,
+        liveServicePackages: Set<String>? = null
     ): Boolean? {
         if (pkg.isNullOrBlank()) return null
+        if (liveServicePackages != null && pkg in liveServicePackages) {
+            return true
+        }
         if (shizukuAvailable && execShizukuOutput != null) {
             val pidOut = runCatching { execShizukuOutput(listOf("pidof", pkg)) }.getOrNull()
             if (pidOut != null) {
@@ -639,7 +787,9 @@ object AtlasRamBooster {
         }
         return runCatching {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching null
-            am.runningAppProcesses?.any { it.processName == pkg || it.pkgList?.contains(pkg) == true }
+            val procs = am.runningAppProcesses ?: return@runCatching null
+            if (procs.isEmpty()) return@runCatching null
+            if (procs.any { it.processName == pkg || it.pkgList?.contains(pkg) == true }) true else null
         }.getOrNull()
     }
 
@@ -725,7 +875,7 @@ object AtlasRamBooster {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val selfPkg = context.packageName
         val bridge = if (shizukuAvailable) BoostBridgeUsed.SHIZUKU_UID2000 else BoostBridgeUsed.ACTIVITY_MANAGER_ONLY
-        val protectionSnapshot = collectProtectionSnapshot(context)
+        val protectionSnapshot = collectProtectionSnapshot(context, shizukuAvailable, execShizukuOutput)
         val accessibilityBefore = readActiveAccessibilityPackages(context)
 
         val installed = runCatching {
@@ -867,22 +1017,38 @@ object AtlasRamBooster {
         val (afterAvail, _, _) = readMemoryInfo(context)
         val reclaimed = computeRamDeltaBytes(beforeAvail, afterAvail)
 
-        // Real post-boost read-back: confirm launcher & accessibility services are still alive.
+        // Real post-boost read-back: verify live processes/services (not just Settings toggles being ON).
         val accessibilityAfter = readActiveAccessibilityPackages(context)
+        val liveServicesDump = if (shizukuAvailable && execShizukuOutput != null) {
+            runCatching { execShizukuOutput(listOf("dumpsys", "activity", "services")) }.getOrNull()
+        } else null
+        val liveServicePackages = liveServicesDump?.let { parseLiveServicePackagesFromDumpsys(it) }
+
         val launcherAlive = isPackageAliveReadBack(
             context = context,
             pkg = protectionSnapshot.defaultLauncherPackage,
             shizukuAvailable = shizukuAvailable,
-            execShizukuOutput = execShizukuOutput
+            execShizukuOutput = execShizukuOutput,
+            liveServicePackages = liveServicePackages
         )
+        val accessibilityAliveMap = accessibilityBefore.associateWith { pkg ->
+            isPackageAliveReadBack(
+                context = context,
+                pkg = pkg,
+                shizukuAvailable = shizukuAvailable,
+                execShizukuOutput = execShizukuOutput,
+                liveServicePackages = liveServicePackages
+            )
+        }
         val readBack = buildReadBackStatus(
             defaultLauncherPackage = protectionSnapshot.defaultLauncherPackage,
             defaultLauncherAlive = launcherAlive,
             accessibilityBefore = accessibilityBefore,
-            accessibilityAfter = accessibilityAfter
+            accessibilityAfter = accessibilityAfter,
+            accessibilityAliveByPackage = accessibilityAliveMap
         )
-        val recoveryHint = if (readBack.missingAccessibilityServices.isNotEmpty() || launcherAlive == false) {
-            "Se detectó un servicio detenido tras el boost. Abre Ajustes → Accesibilidad, apaga y vuelve a encender tu launcher o servicio y ábrelo de nuevo."
+        val recoveryHint = if (readBack.hasServiceLossAlert) {
+            "Se detectó una pantalla de inicio o servicio de accesibilidad detenido tras el Boost. Abre Ajustes → Accesibilidad, apaga y vuelve a encender la app afectada; si sigue sin responder, reinicia el teléfono."
         } else null
 
         return RamBoostReport(
@@ -916,14 +1082,15 @@ object AtlasRamBooster {
     /**
      * Used by UI to preview which installed apps are currently protected and why BEFORE executing Boost.
      */
-    fun previewProtectedApps(
+    suspend fun previewProtectedApps(
         context: Context,
         level: RamCleanLevel,
-        explicitlyUnlockedProtectedPackages: Set<String> = emptySet()
+        shizukuAvailable: Boolean = false,
+        execShizukuOutput: (suspend (List<String>) -> String?)? = null
     ): List<BoostProtectionEntry> {
         val pm = context.packageManager
         val selfPkg = context.packageName
-        val snapshot = collectProtectionSnapshot(context)
+        val snapshot = collectProtectionSnapshot(context, shizukuAvailable, execShizukuOutput)
         val installed = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
@@ -942,9 +1109,7 @@ object AtlasRamBooster {
                 protectionSnapshot = snapshot,
                 level = level,
                 explicitlyUnlockedProtectedPackages = emptySet()
-            )?.let { entry ->
-                if (explicitlyUnlockedProtectedPackages.contains(entry.packageName) && entry.canOverrideIndividually) entry else entry
-            }
+            )
         }.sortedWith(compareBy<BoostProtectionEntry> { it.category.ordinal }.thenBy { it.label.lowercase() })
     }
 }

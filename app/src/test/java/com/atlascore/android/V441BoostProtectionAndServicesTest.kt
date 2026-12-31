@@ -204,4 +204,133 @@ class V441BoostProtectionAndServicesTest {
             assertTrue(specs.all { it.honestExplanation.isNotBlank() && it.routeLabel.isNotBlank() })
         }
     }
+
+    @Test
+    fun genericRoleProtection_protectsAnyFictionalPackageByRoleNotByFixedName() {
+        val emptySnapshot = BoostProtectionSnapshot()
+        // Without runtime role assignment, NO third-party launcher/accessibility/IME/VPN package is hardcoded.
+        listOf(
+            "org.fictional.launcher",
+            "com.teslacoilsw.launcher",
+            "org.fictional.a11ytool",
+            "org.fictional.keyboard",
+            "org.fictional.lockadmin",
+            "org.fictional.tunnelvpn",
+            "org.fictional.chatapp"
+        ).forEach { pkg ->
+            val dec = AtlasRamBooster.classifyBoostTarget(
+                packageName = pkg,
+                isSystem = false,
+                isPersistent = false,
+                isGame = false,
+                selfPackageName = "com.atlascore.android",
+                level = RamCleanLevel.MAXIMA,
+                protectionSnapshot = emptySnapshot
+            )
+            assertTrue("Package $pkg must NOT depend on a hardcoded name list", dec.shouldAttemptStop)
+        }
+
+        // With dynamic runtime roles assigned, EVERY level (SUAVE / FUERTE / MAXIMA) protects them.
+        val fictionalSnapshot = BoostProtectionSnapshot(
+            defaultLauncherPackage = "org.fictional.launcher",
+            installedLauncherPackages = setOf("org.fictional.launcher", "org.fictional.altlauncher"),
+            enabledAccessibilityPackages = setOf("org.fictional.a11ytool"),
+            activeDeviceAdminPackages = setOf("org.fictional.lockadmin"),
+            activeImePackages = setOf("org.fictional.keyboard"),
+            activeVpnPackages = setOf("org.fictional.tunnelvpn"),
+            vpnCandidatePackages = setOf("org.fictional.vpnservice"),
+            activeCallOrAlarmPackages = setOf("org.fictional.dialer", "org.fictional.alarm"),
+            ongoingCallActive = true,
+            bankingPackages = setOf("org.fictional.bankapp"),
+            messagingPackages = setOf("org.fictional.chatapp")
+        )
+
+        val roleCases = listOf(
+            "org.fictional.launcher" to BoostProtectionCategory.LAUNCHER,
+            "org.fictional.altlauncher" to BoostProtectionCategory.LAUNCHER,
+            "org.fictional.a11ytool" to BoostProtectionCategory.ACCESSIBILITY,
+            "org.fictional.lockadmin" to BoostProtectionCategory.DEVICE_ADMIN,
+            "org.fictional.keyboard" to BoostProtectionCategory.IME_KEYBOARD,
+            "org.fictional.tunnelvpn" to BoostProtectionCategory.VPN_ACTIVE,
+            "org.fictional.vpnservice" to BoostProtectionCategory.VPN_ACTIVE,
+            "org.fictional.dialer" to BoostProtectionCategory.CALL_ALARM,
+            "org.fictional.alarm" to BoostProtectionCategory.CALL_ALARM,
+            "org.fictional.bankapp" to BoostProtectionCategory.BANKING
+        )
+
+        for (level in RamCleanLevel.entries) {
+            for ((pkg, expectedCat) in roleCases) {
+                val dec = AtlasRamBooster.classifyBoostTarget(
+                    packageName = pkg,
+                    isSystem = false,
+                    isPersistent = false,
+                    isGame = false,
+                    selfPackageName = "com.atlascore.android",
+                    level = level,
+                    includeGamesInMaxima = true,
+                    protectionSnapshot = fictionalSnapshot
+                )
+                assertFalse("Fictional $pkg ($expectedCat) must stay protected in $level", dec.shouldAttemptStop)
+                assertEquals(expectedCat, dec.protectionCategory)
+            }
+        }
+
+        // Ongoing call prevents even individual override of the active dialer.
+        val dialerEntry = AtlasRamBooster.evaluateProtectedEntry(
+            packageName = "org.fictional.dialer",
+            protectionSnapshot = fictionalSnapshot,
+            level = RamCleanLevel.MAXIMA
+        )
+        assertNotNull(dialerEntry)
+        assertFalse(dialerEntry!!.canOverrideIndividually)
+    }
+
+    @Test
+    fun readBack_flagsDeadAccessibilityServiceEvenWhenSwitchRemainsEnabled() {
+        val status = AtlasRamBooster.buildReadBackStatus(
+            defaultLauncherPackage = "org.fictional.launcher",
+            defaultLauncherAlive = true,
+            accessibilityBefore = setOf("org.fictional.a11ytool"),
+            accessibilityAfter = setOf("org.fictional.a11ytool"),
+            accessibilityAliveByPackage = mapOf("org.fictional.a11ytool" to false)
+        )
+        assertTrue(status.missingAccessibilityServices.isEmpty())
+        assertEquals(setOf("org.fictional.a11ytool"), status.deadAccessibilityPackages)
+        assertTrue(status.hasServiceLossAlert)
+        assertTrue(status.honestSummary.contains("interruptor siga encendido"))
+        assertTrue(status.honestSummary.contains("reiniciar"))
+    }
+
+    @Test
+    fun perAppOverrideWarning_mentionsRebootForLauncherAndAccessibility() {
+        for (cat in listOf(BoostProtectionCategory.LAUNCHER, BoostProtectionCategory.ACCESSIBILITY, BoostProtectionCategory.DEVICE_ADMIN)) {
+            val warning = AtlasRamBooster.buildPerAppOverrideWarning(
+                com.atlascore.android.core.system.BoostProtectionEntry(
+                    packageName = "org.fictional.app",
+                    label = "App ficticia",
+                    category = cat,
+                    reasonBeginner = "Razón llana",
+                    reasonAdvanced = "Rol",
+                    canOverrideIndividually = true
+                )
+            )
+            assertTrue("Warning for $cat must mention reinicio", warning.contains("reiniciar", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun dumpsysVpnAndLiveServiceParsers_extractActivePackages() {
+        val vpnDump = """
+            NetworkAgentInfo{ni{[type: VPN[], state: CONNECTED/CONNECTED]} ownerPkg=org.fictional.tunnelvpn}
+            VPN mPackage: org.fictional.secondvpn
+        """.trimIndent()
+        val parsedVpn = AtlasRamBooster.parseActiveVpnPackagesFromDumpsys(vpnDump)
+        assertTrue(parsedVpn.contains("org.fictional.tunnelvpn"))
+        assertTrue(parsedVpn.contains("org.fictional.secondvpn"))
+
+        val svcDump = """
+            * ServiceRecord{a1b2c3 u0 org.fictional.a11ytool/.GestureService}
+        """.trimIndent()
+        assertEquals(setOf("org.fictional.a11ytool"), AtlasRamBooster.parseLiveServicePackagesFromDumpsys(svcDump))
+    }
 }

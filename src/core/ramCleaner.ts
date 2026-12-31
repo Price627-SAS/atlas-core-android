@@ -33,35 +33,35 @@ export interface ProtectedRamApp {
 
 export const PROTECTED_RAM_APPS: ProtectedRamApp[] = [
   {
-    id: 'com.teslacoilsw.launcher',
-    name: 'Pantalla de inicio y gestos (ej. Nova Launcher)',
+    id: 'role.launcher.default',
+    name: 'Pantalla de inicio y gestos (cualquier launcher)',
     category: 'launcher',
-    reasonBeginner: 'Protege tu pantalla principal y gestos como doble toque para apagar.',
-    reasonAdvanced: 'Launcher predeterminado/instalado: cerrarlo rompe gestos en MagicOS.',
+    reasonBeginner: 'Protege tu pantalla principal y gestos como doble toque para apagar (por ejemplo, Nova Launcher u otro launcher instalado).',
+    reasonAdvanced: 'Detectado dinámicamente por CATEGORY_HOME (predeterminado e instalados), sin lista fija de paquetes.',
     canOverrideIndividually: true,
   },
   {
-    id: 'android.accessibility.active',
-    name: 'Servicios de accesibilidad activos',
+    id: 'role.accessibility.active',
+    name: 'Servicios de accesibilidad habilitados (cualquier app)',
     category: 'accesibilidad',
-    reasonBeginner: 'Evita apagar atajos como doble toque para bloquear o lectura de pantalla.',
-    reasonAdvanced: 'Servicios en ENABLED_ACCESSIBILITY_SERVICES: cerrarlos deja el interruptor activo pero el servicio muerto.',
+    reasonBeginner: 'Evita apagar servicios activos como doble toque para bloquear o autocompletado (por ejemplo, Nova Launcher o Bitwarden).',
+    reasonAdvanced: 'ENABLED_ACCESSIBILITY_SERVICES / AccessibilityManager: cerrarlos deja el interruptor activo pero el servicio muerto.',
     canOverrideIndividually: true,
   },
   {
-    id: 'android.device.admin',
-    name: 'Administradores de pantalla activos',
+    id: 'role.device_admin.active',
+    name: 'Administradores de dispositivo activos',
     category: 'admin',
     reasonBeginner: 'Cuida apps con permiso para bloquear la pantalla o proteger el equipo.',
-    reasonAdvanced: 'DevicePolicyManager.activeAdmins.',
+    reasonAdvanced: 'Detectado dinámicamente en DevicePolicyManager.activeAdmins.',
     canOverrideIndividually: true,
   },
   {
-    id: 'android.ime.default',
-    name: 'Teclado activo',
+    id: 'role.ime.active',
+    name: 'Teclado activo (IME)',
     category: 'teclado',
     reasonBeginner: 'Mantiene disponible tu teclado para escribir sin cortes.',
-    reasonAdvanced: 'DEFAULT_INPUT_METHOD / InputMethodManager habilitado.',
+    reasonAdvanced: 'Detectado dinámicamente en DEFAULT_INPUT_METHOD / InputMethodManager.',
     canOverrideIndividually: true,
   },
   {
@@ -81,39 +81,39 @@ export const PROTECTED_RAM_APPS: ProtectedRamApp[] = [
     canOverrideIndividually: false,
   },
   {
-    id: 'android.vpn.active',
-    name: 'Conexión privada o filtro de red activo',
+    id: 'role.vpn.active',
+    name: 'Conexión privada o filtro de red activo (VPN)',
     category: 'vpn',
     reasonBeginner: 'Evita cortar tu protección de red o conexión privada.',
-    reasonAdvanced: 'Interfaz TRANSPORT_VPN activa.',
+    reasonAdvanced: 'TRANSPORT_VPN activo + VpnService / dumpsys connectivity.',
     canOverrideIndividually: true,
   },
   {
-    id: 'app.bank.main',
+    id: 'role.banking',
     name: 'Bancos y pagos',
     category: 'banco',
     reasonBeginner: 'Cuida tus apps bancarias para no perder sesiones abiertas.',
-    reasonAdvanced: 'Paquetes financieros protegidos en todos los niveles.',
+    reasonAdvanced: 'Apps financieras protegidas en todos los niveles.',
     canOverrideIndividually: true,
   },
   {
-    id: 'android.calls.alarms',
+    id: 'role.call_alarm',
     name: 'Llamadas, reloj y alarmas',
     category: 'llamadas_alarmas',
-    reasonBeginner: 'Evita interrumpir llamadas o apagar alarmas importantes.',
-    reasonAdvanced: 'Telecom, Dialer y DeskClock protegidos.',
+    reasonBeginner: 'Evita interrumpir llamadas en curso o apagar alarmas importantes.',
+    reasonAdvanced: 'Rol Telecom / InCallService / ACTION_DIAL / AlarmClock.',
     canOverrideIndividually: false,
   },
   {
-    id: 'app.chat.whatsapp',
-    name: 'Mensajería principal (WhatsApp / Telegram)',
+    id: 'role.messaging.default',
+    name: 'SMS predeterminado y mensajería principal',
     category: 'mensajeria',
-    reasonBeginner: 'Cuida tus chats para no perder avisos importantes.',
-    reasonAdvanced: 'Apps de mensajería protegidas por defecto.',
+    reasonBeginner: 'Cuida tus chats y SMS predeterminados para no perder avisos importantes.',
+    reasonAdvanced: 'Telephony.Sms.getDefaultSmsPackage + mensajería principal.',
     canOverrideIndividually: true,
   },
   {
-    id: 'android.system.ui',
+    id: 'role.system.core',
     name: 'Controles del sistema y barra superior',
     category: 'sistema',
     reasonBeginner: 'Mantiene viva la pantalla y los botones del teléfono.',
@@ -122,13 +122,100 @@ export const PROTECTED_RAM_APPS: ProtectedRamApp[] = [
   },
 ];
 
-export const NOVA_RECOVERY_STEPS_BEGINNER: string[] = [
-  '1. Abre Ajustes → Accesibilidad → Apps instaladas (o Servicios instalados) → Nova Launcher.',
-  '2. Aunque ya aparezca encendido, apágalo y vuélvelo a encender para que el teléfono reinicie el servicio.',
-  '3. Abre Nova Launcher para que vuelva a cargar tus gestos (como doble toque para apagar pantalla).',
-  '4. Revisa Batería → Lanzamiento de apps → Nova Launcher en modo manual / «Sin restricciones».',
-  '5. Si usas bloqueo por administrador, revisa Seguridad → Administración del dispositivo.',
+export const ACCESSIBILITY_RECOVERY_STEPS_BEGINNER: string[] = [
+  '1. Abre Ajustes → Accesibilidad → Apps instaladas (o Servicios instalados) y busca tu pantalla de inicio o app afectada (por ejemplo, Nova Launcher o Bitwarden).',
+  '2. Aunque ya aparezca encendido, apágalo y vuélvelo a encender para intentar reactivar el servicio.',
+  '3. Abre esa app para que vuelva a cargar sus gestos, bloqueo por doble toque o autocompletado.',
+  '4. Revisa Batería → Lanzamiento de apps y déjala en modo manual / «Sin restricciones».',
+  '5. Si sigue sin responder (ocurre en algunos MagicOS), reinicia el teléfono: tras el reinicio el servicio vuelve a enlazar.',
 ];
+
+// Alias backward-compatible
+export const NOVA_RECOVERY_STEPS_BEGINNER: string[] = ACCESSIBILITY_RECOVERY_STEPS_BEGINNER;
+
+export interface RoleProtectionSnapshot {
+  defaultLauncherPackage?: string | null;
+  installedLauncherPackages?: string[];
+  enabledAccessibilityPackages?: string[];
+  activeDeviceAdminPackages?: string[];
+  activeImePackages?: string[];
+  activeVpnPackages?: string[];
+  vpnCandidatePackages?: string[];
+  activeCallOrAlarmPackages?: string[];
+  ongoingCallActive?: boolean;
+  bankingPackages?: string[];
+  messagingPackages?: string[];
+}
+
+export function classifyBoostTargetByRole(
+  packageName: string,
+  level: RamCleanerLevel,
+  snapshot: RoleProtectionSnapshot,
+  unlockedPackages: string[] = [],
+  selfPackageName: string = 'com.atlascore.android',
+): { shouldAttemptStop: boolean; reason: string | null; category: BoostProtectionCategory | null } {
+  const pkg = packageName.trim();
+  const lower = pkg.toLowerCase();
+  const coreLocked =
+    lower === selfPackageName.toLowerCase() ||
+    lower === 'android' ||
+    lower === 'com.android.systemui' ||
+    lower === 'com.android.phone' ||
+    lower === 'com.android.server.telecom' ||
+    lower === 'moe.shizuku.privileged.api' ||
+    lower === 'com.rosan.dhizuku';
+
+  if (coreLocked) {
+    return { shouldAttemptStop: false, reason: 'Rol esencial o puente Shizuku/Atlas (no desbloqueable)', category: 'sistema' };
+  }
+  const unlocked = new Set(unlockedPackages.map((p) => p.toLowerCase()));
+  if (unlocked.has(lower) && !snapshot.ongoingCallActive) {
+    return { shouldAttemptStop: true, reason: null, category: null };
+  }
+  const inSet = (list?: string[]) => (list ?? []).some((p) => p.toLowerCase() === lower);
+
+  if (inSet(snapshot.activeCallOrAlarmPackages)) {
+    return { shouldAttemptStop: false, reason: 'Llamada/marcador/alarma detectados por rol', category: 'llamadas_alarmas' };
+  }
+  if (snapshot.defaultLauncherPackage?.toLowerCase() === lower || inSet(snapshot.installedLauncherPackages)) {
+    return { shouldAttemptStop: false, reason: 'Launcher detectado dinámicamente (CATEGORY_HOME)', category: 'launcher' };
+  }
+  if (inSet(snapshot.enabledAccessibilityPackages)) {
+    return { shouldAttemptStop: false, reason: 'Servicio de accesibilidad habilitado', category: 'accesibilidad' };
+  }
+  if (inSet(snapshot.activeDeviceAdminPackages)) {
+    return { shouldAttemptStop: false, reason: 'Administrador de dispositivo activo', category: 'admin' };
+  }
+  if (inSet(snapshot.activeImePackages)) {
+    return { shouldAttemptStop: false, reason: 'Teclado IME activo', category: 'teclado' };
+  }
+  if (inSet(snapshot.activeVpnPackages) || inSet(snapshot.vpnCandidatePackages)) {
+    return { shouldAttemptStop: false, reason: 'VPN activa o candidata VpnService', category: 'vpn' };
+  }
+  if (inSet(snapshot.bankingPackages)) {
+    return { shouldAttemptStop: false, reason: 'App bancaria protegida', category: 'banco' };
+  }
+  if (level !== 'fuerte' && inSet(snapshot.messagingPackages)) {
+    return { shouldAttemptStop: false, reason: 'SMS predeterminado / mensajería protegida', category: 'mensajeria' };
+  }
+  return { shouldAttemptStop: true, reason: null, category: null };
+}
+
+export function buildPerAppOverrideWarning(app: ProtectedRamApp): string {
+  const detail =
+    app.category === 'launcher'
+      ? 'Forzar el cierre de tu pantalla de inicio puede detener gestos (como doble toque para apagar) aunque el interruptor siga encendido.'
+      : app.category === 'accesibilidad'
+        ? 'Forzar el cierre de una app con accesibilidad habilitada puede dejar el servicio muerto en segundo plano aunque siga marcado como activo.'
+        : app.category === 'admin'
+          ? 'Forzar el cierre de un administrador de dispositivo activo puede afectar el bloqueo o seguridad de pantalla.'
+          : app.category === 'teclado'
+            ? 'Forzar el cierre de tu teclado activo puede impedir escribir hasta que Android lo recargue.'
+            : app.category === 'vpn'
+              ? 'Forzar el cierre de tu VPN o filtro de red puede dejarte sin conexión o sin protección.'
+              : app.reasonBeginner;
+  return `${detail} Advertencia: en algunos teléfonos (como MagicOS/Android) puede requerir reiniciar el teléfono para recuperar gestos o accesibilidad.`;
+}
 
 export interface RamBoostAppPreview {
   packageName: string;

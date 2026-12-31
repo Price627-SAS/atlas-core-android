@@ -2900,15 +2900,25 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshBoostProtectedPreview(level: RamCleanLevel) {
         viewModelScope.launch(Dispatchers.IO) {
-            _boostProtectedPreview.value = AtlasRamBooster.previewProtectedApps(getApplication(), level)
+            val sz = runCatching { shizukuBridge.queryStatus() }.getOrNull()
+            val szOk = sz != null && sz.binderAlive && sz.permissionGranted
+            _boostProtectedPreview.value = AtlasRamBooster.previewProtectedApps(
+                context = getApplication(),
+                level = level,
+                shizukuAvailable = szOk,
+                execShizukuOutput = if (szOk) { argv ->
+                    val res = shizukuBridge.executeValidatedCommand(argv, 6L)
+                    if (res.exitCode == 0) res.stdout else null
+                } else null
+            )
         }
     }
 
     fun openAccessibilitySettingsForRecovery() {
         if (!AtlasRamBooster.openAccessibilitySettings(getApplication())) {
-            _statusMessage.value = "Abre Ajustes → Accesibilidad para reactivar el servicio de tu launcher."
+            _statusMessage.value = "Abre Ajustes → Accesibilidad para reactivar el servicio de la app afectada."
         } else {
-            _statusMessage.value = "Se abrió Accesibilidad. Apaga y vuelve a encender tu launcher o servicio si dejó de responder."
+            _statusMessage.value = "Se abrió Accesibilidad. Apaga y vuelve a encender la app afectada; si no responde, reinicia el teléfono."
         }
     }
 
@@ -5524,21 +5534,33 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     val beforeMb = report.beforeAvailBytes / (1024L * 1024L)
                     val afterMb = report.afterAvailBytes / (1024L * 1024L)
                     val readBackDetail = report.readBack?.honestSummary ?: "Sin read-back"
+                    val hasServiceLoss = report.readBack?.hasServiceLossAlert == true
+                    val hasIndividualOverride = explicitlyUnlockedProtectedPackages.isNotEmpty()
+                    val journalStatus = when {
+                        hasServiceLoss -> JournalStatus.FAILED_VERIFICATION
+                        hasIndividualOverride -> JournalStatus.RISK_OVERRIDE
+                        else -> JournalStatus.OK
+                    }
+                    val journalProbe = if (hasServiceLoss) StorageProbeStatus.PROBE_FAILED else StorageProbeStatus.VERIFIED_WITH_PROBE
+                    val protectedNamesSample = report.protectedApps.take(8).joinToString(", ") { it.packageName }
+                    val unlockedNote = if (hasIndividualOverride) {
+                        " | Desbloqueadas manualmente: ${explicitlyUnlockedProtectedPackages.joinToString(", ")}"
+                    } else ""
                     val entry = JournalEntry(
                         id = "tx_${UUID.randomUUID().toString().take(8)}",
                         seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
                         timestampIso = Instant.now().toString(),
                         action = "Boost RAM (${level.label}) · ${report.closedApps.size} cerrada(s), ${report.protectedApps.size} protegida(s), ${report.nonClosableApps.size} no cerrable(s)",
                         moduleId = "atlas.ram_booster",
-                        command = "boost:${level.name.lowercase()} bridge=${report.bridgeUsed.name}",
-                        risk = if (level == RamCleanLevel.MAXIMA) RiskLevel.RIESGO else RiskLevel.NORMAL,
-                        status = JournalStatus.OK,
-                        probeStatus = StorageProbeStatus.VERIFIED_WITH_PROBE,
+                        command = "boost:${level.name.lowercase()} bridge=${report.bridgeUsed.name} unlocked=${explicitlyUnlockedProtectedPackages.size}",
+                        risk = if (level == RamCleanLevel.MAXIMA || hasIndividualOverride) RiskLevel.RIESGO else RiskLevel.NORMAL,
+                        status = journalStatus,
+                        probeStatus = journalProbe,
                         reversible = false,
                         keyPath = "ram.boost.${level.name.lowercase()}",
                         beforeValue = "$beforeMb MB libres",
                         afterValue = "$afterMb MB libres (${AtlasRamBooster.formatRamDelta(report.reclaimedBytes)})",
-                        diagnosticDetail = "${report.cacheTrimResult} | $readBackDetail | Protegidas: ${report.protectedApps.size} | No cerrables: ${report.nonClosableApps.size}",
+                        diagnosticDetail = "${report.cacheTrimResult} | $readBackDetail | Protegidas (${report.protectedApps.size}): $protectedNamesSample$unlockedNote | No cerrables: ${report.nonClosableApps.size}",
                         steps = emptyList(),
                         prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
                         hash = ""

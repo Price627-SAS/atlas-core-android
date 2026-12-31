@@ -2456,6 +2456,8 @@ private fun LimpiarScreen(
     var confirmMaximaCheck by remember { mutableStateOf(false) }
     var includeGamesInMaxima by remember { mutableStateOf(false) }
     var unlockedProtectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingOverrideEntry by remember { mutableStateOf<com.atlascore.android.core.system.BoostProtectionEntry?>(null) }
+    var pendingOverrideConfirmed by remember { mutableStateOf(false) }
     var showProtectedPreview by remember { mutableStateOf(false) }
     var showNovaRecoveryGuide by remember { mutableStateOf(false) }
     var showClosedAppsList by remember { mutableStateOf(false) }
@@ -2688,7 +2690,7 @@ private fun LimpiarScreen(
                             }
                         }
                     }
-                    // Nova Launcher / accessibility recovery guide card
+                    // Generic launcher / accessibility recovery guide card
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = ac.warnSoft,
@@ -2704,7 +2706,7 @@ private fun LimpiarScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "¿Dejó de funcionar el doble toque en Nova Launcher?",
+                                    "¿Dejó de funcionar un gesto o servicio de accesibilidad?",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = ac.warn
@@ -2716,11 +2718,11 @@ private fun LimpiarScreen(
                                 )
                             }
                             if (showNovaRecoveryGuide) {
-                                AtlasRamBooster.NOVA_RECOVERY_STEPS_BEGINNER.forEach { step ->
+                                AtlasRamBooster.ACCESSIBILITY_RECOVERY_STEPS_BEGINNER.forEach { step ->
                                     Text(step, style = MaterialTheme.typography.labelSmall, color = ac.ink)
                                 }
                                 Text(
-                                    "Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; debes hacerlo manualmente.",
+                                    "Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; si tras volver a activarla no responde, reinicia el teléfono.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ac.inkMuted
                                 )
@@ -2798,21 +2800,22 @@ private fun LimpiarScreen(
                             color = ac.ink
                         )
                         rep.readBack?.let { rb ->
+                            val readBackOk = !rb.hasServiceLossAlert
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.okSoft else ac.dangerSoft,
+                                color = if (readBackOk) ac.okSoft else ac.dangerSoft,
                                 border = BorderStroke(
                                     1.dp,
-                                    (if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.ok else ac.danger).copy(alpha = 0.45f)
+                                    (if (readBackOk) ac.ok else ac.danger).copy(alpha = 0.45f)
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        "Comprobación posterior real (read-back)",
+                                        "Comprobación posterior de servicios vivos (read-back)",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.ok else ac.danger
+                                        color = if (readBackOk) ac.ok else ac.danger
                                     )
                                     Text(rb.honestSummary, style = MaterialTheme.typography.labelSmall, color = ac.ink)
                                     rep.recoveryHint?.let { hint ->
@@ -3436,7 +3439,7 @@ private fun LimpiarScreen(
 
     if (confirmMaximaDialog) {
         val overridable = remember(boostProtectedPreview) {
-            boostProtectedPreview.filter { it.canOverrideIndividually }.take(12)
+            boostProtectedPreview.filter { it.canOverrideIndividually }.take(20)
         }
         AlertDialog(
             containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
@@ -3448,12 +3451,12 @@ private fun LimpiarScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Intentará cerrar apps de usuario y sistema cerrables. Se MANTIENEN PROTEGIDAS ${boostProtectedPreview.size} app(s) esenciales (pantalla de inicio/gestos como Nova, accesibilidad, teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas Core).",
+                        "Intentará cerrar apps de usuario y sistema cerrables. Se MANTIENEN PROTEGIDAS ${boostProtectedPreview.size} app(s) detectadas dinámicamente por rol (pantalla de inicio predeterminada/instaladas, accesibilidad habilitada, administrador de dispositivo, teclado IME, Shizuku, VPN activa, bancos, llamadas/alarmas y Atlas Core).",
                         color = ac.ink,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        "Por seguridad se omite `am kill-all` cuando hay launcher o accesibilidad activos, para no romper gestos como doble toque para apagar.",
+                        "Por seguridad se omite `am kill-all` cuando existen launchers, accesibilidad, IME, VPN o llamadas activas.",
                         color = ac.ok,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3468,7 +3471,7 @@ private fun LimpiarScreen(
                     if (overridable.isNotEmpty()) {
                         HorizontalDivider(color = ac.border)
                         Text(
-                            "Desbloqueo individual opcional (todo apagado por defecto):",
+                            "Desbloqueo individual opcional (exige confirmación separada por app):",
                             color = ac.warn,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold
@@ -3479,10 +3482,11 @@ private fun LimpiarScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        unlockedProtectedPackages = if (unlocked) {
-                                            unlockedProtectedPackages - entry.packageName
+                                        if (unlocked) {
+                                            unlockedProtectedPackages = unlockedProtectedPackages - entry.packageName
                                         } else {
-                                            unlockedProtectedPackages + entry.packageName
+                                            pendingOverrideConfirmed = false
+                                            pendingOverrideEntry = entry
                                         }
                                     },
                                 verticalAlignment = Alignment.CenterVertically
@@ -3490,10 +3494,11 @@ private fun LimpiarScreen(
                                 Checkbox(
                                     checked = unlocked,
                                     onCheckedChange = { chk ->
-                                        unlockedProtectedPackages = if (chk) {
-                                            unlockedProtectedPackages + entry.packageName
+                                        if (!chk) {
+                                            unlockedProtectedPackages = unlockedProtectedPackages - entry.packageName
                                         } else {
-                                            unlockedProtectedPackages - entry.packageName
+                                            pendingOverrideConfirmed = false
+                                            pendingOverrideEntry = entry
                                         }
                                     }
                                 )
@@ -3532,6 +3537,57 @@ private fun LimpiarScreen(
         )
     }
 
+    pendingOverrideEntry?.let { entry ->
+        AlertDialog(
+            containerColor = ac.surface,
+            titleContentColor = ac.danger,
+            textContentColor = ac.ink,
+            onDismissRequest = { pendingOverrideEntry = null },
+            title = { Text("¿Permitir cerrar «${entry.label}»?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Rol protegido: ${entry.category.labelBeginner}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ac.warn
+                    )
+                    Text(
+                        AtlasRamBooster.buildPerAppOverrideWarning(entry),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.ink
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = pendingOverrideConfirmed,
+                            onCheckedChange = { pendingOverrideConfirmed = it }
+                        )
+                        Text(
+                            "Entiendo que cerrar esta app puede requerir reiniciar el teléfono para recuperar gestos o accesibilidad.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ac.ink
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pendingOverrideConfirmed,
+                    colors = ButtonDefaults.buttonColors(containerColor = ac.danger, contentColor = Color.White),
+                    onClick = {
+                        unlockedProtectedPackages = unlockedProtectedPackages + entry.packageName
+                        pendingOverrideEntry = null
+                    }
+                ) { Text("Desbloquear solo esta app") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingOverrideEntry = null }) {
+                    Text("Mantener protegida", color = ac.ok)
+                }
+            }
+        )
+    }
+
     if (confirmStandardBoostDialog) {
         AlertDialog(
             containerColor = ac.surface,
@@ -3540,15 +3596,22 @@ private fun LimpiarScreen(
             onDismissRequest = { confirmStandardBoostDialog = false },
             title = { Text("Confirmar Boost (${selectedRamLevel.label})") },
             text = {
-                Text(
-                    if (selectedRamLevel == RamCleanLevel.FUERTE) {
-                        "Se intentará cerrar apps de usuario no esenciales y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso."
-                    } else {
-                        "Se intentará cerrar apps inactivas en segundo plano respetando apps esenciales y juegos. Sin tu confirmación no se cierra ningún proceso."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ac.inkMuted
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (selectedRamLevel == RamCleanLevel.FUERTE) {
+                            "Se intentará cerrar apps de usuario no protegidas y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso."
+                        } else {
+                            "Se intentará cerrar apps inactivas en segundo plano respetando todas tus apps protegidas y juegos. Sin tu confirmación no se cierra ningún proceso."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ac.inkMuted
+                    )
+                    Text(
+                        "Se mantienen protegidas ${boostProtectedPreview.size} app(s) por rol (pantalla de inicio, accesibilidad, teclado IME, administrador de dispositivo, VPN, Shizuku, bancos, llamadas/alarmas y Atlas Core).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ac.ok
+                    )
+                }
             },
             confirmButton = {
                 Button(
