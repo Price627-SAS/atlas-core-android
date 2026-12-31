@@ -193,7 +193,7 @@ export const UNIFIED_THEME_CATALOG: UnifiedThemeEntry[] = [
   {
     id: 'preset.amoled',
     name: 'AMOLED Puro',
-    subtitle: 'Negro puro #000000 para ahorro en pantallas OLED',
+    subtitle: 'Negro puro para ahorrar energía en pantallas compatibles',
     category: 'amoled',
     categoryLabel: 'AMOLED',
     isDark: true,

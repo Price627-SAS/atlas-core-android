@@ -101,7 +101,26 @@ object ThermalGuard {
     }
 
     /**
-     * Precaución (39–41 °C) and Crítico (≥42 °C) block heavy local AI inference.
+     * Single canonical thermal guard state shared across Home, Benchmark, Cleaner, and Sessions.
+     */
+    fun evaluateGuardState(tempCelsius: Float?): com.atlascore.android.core.system.UnifiedThermalTruth =
+        com.atlascore.android.core.system.TruthEngine.deriveThermalTruth(tempCelsius)
+
+    /**
+     * Ensures a persisted pause flag never falsely blocks tasks at 29 °C when Normal is ≤38 °C.
+     */
+    fun resolveEffectiveThermalPause(
+        tempCelsius: Float?,
+        persistedPausedByThermal: Boolean,
+        manualUserPause: Boolean = false
+    ): Boolean = com.atlascore.android.core.system.TruthEngine.resolveEffectiveThermalPause(
+        tempCelsius = tempCelsius,
+        persistedPausedByThermal = persistedPausedByThermal,
+        manualUserPause = manualUserPause
+    )
+
+    /**
+     * Precaución (38.1–41.9 °C) and Crítico (≥42 °C) block heavy local processing.
      */
     fun checkHeavyAiAllowed(tempCelsius: Float): GuardDecision {
         val zone = classify(tempCelsius)
@@ -109,13 +128,13 @@ object ThermalGuard {
             GuardDecision(
                 allowed = false,
                 zone = zone,
-                reason = "Inferencia local pesada en pausa (${String.format(Locale.US, "%.1f", tempCelsius)} °C · zona $zone; exige ≤38 °C)."
+                reason = "Tareas pesadas en pausa (${String.format(Locale.US, "%.1f", tempCelsius)} °C · zona $zone; exige ≤38 °C)."
             )
         } else {
             GuardDecision(
                 allowed = true,
                 zone = zone,
-                reason = "Inferencia local pesada permitida en zona normal (≤38 °C)."
+                reason = "Tareas pesadas permitidas en zona normal (≤38 °C)."
             )
         }
     }

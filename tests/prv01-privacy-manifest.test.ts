@@ -23,7 +23,7 @@ test('PRV-01: PRIVACY.md documents every permission declared in AndroidManifest.
     }
   }
   assert.deepEqual(missing, [], `Permissions missing from PRIVACY.md: ${missing.join(', ')}`);
-  assert.match(privacy, /v4\.3\.0/);
+  assert.match(privacy, /v4\.4\.0/);
   assert.match(privacy, /sin inicio de sesión con Google/i);
   assert.match(privacy, /raw\.githubusercontent\.com/);
   assert.match(privacy, /api\.github\.com/);

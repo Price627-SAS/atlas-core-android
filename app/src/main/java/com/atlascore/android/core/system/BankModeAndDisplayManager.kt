@@ -133,6 +133,20 @@ object BankModeAndDisplayManager {
         return round(minSide * 160.0 / safeSw).toInt().coerceIn(SAFE_DPI_MIN, SAFE_DPI_MAX)
     }
 
+    fun describeDisplayCoherence(
+        widthPx: Int,
+        heightPx: Int,
+        dpi: Int,
+        resolutionOverride: String? = null,
+        dpiOverride: Int? = null
+    ): UnifiedDisplayTruth = TruthEngine.deriveDisplayTruth(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        dpi = dpi,
+        resolutionOverride = resolutionOverride,
+        dpiOverride = dpiOverride
+    )
+
     fun createBankSession(
         snapshot: BankModeSnapshot,
         durationMinutes: Int,

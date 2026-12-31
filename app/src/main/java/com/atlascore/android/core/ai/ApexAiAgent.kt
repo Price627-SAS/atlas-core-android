@@ -7,8 +7,8 @@ import com.atlascore.android.core.model.DeviceSnapshot
 import com.atlascore.android.core.security.AllowlistExecutor
 
 /**
- * Orchestrates the 3-tier autonomous AI agent (Copiloto Seguro, Piloto Inteligente, Guardian AI)
- * combining offline semantic tool calling with optional cloud LLM guidance.
+ * Orchestrates the 3-tier local deterministic safety coordinator (Copiloto Seguro, Piloto Inteligente, Guardia térmica)
+ * running 100% offline with zero external cloud models.
  */
 object ApexAiAgent {
 
@@ -42,7 +42,7 @@ object ApexAiAgent {
     }
 
     /**
-     * Reactive Guardian AI check invoked every 15s during active game sessions.
+     * Reactive thermal guard check invoked every 15s during active game sessions.
      */
     fun evaluateGuardianTick(
         tempCelsius: Float,
@@ -50,20 +50,20 @@ object ApexAiAgent {
         targetFps: Int
     ): AgentToolCall? {
         return when {
-            tempCelsius >= 43.5f -> AgentToolCall(
+            tempCelsius >= com.atlascore.android.core.security.ThermalGuard.APEX_ROLLBACK_MIN_CELSIUS -> AgentToolCall(
                 toolName = "apply_profile",
                 args = mapOf("profileId" to "ahorro"),
-                summary = "Guardian AI: temperatura crítica (${tempCelsius} °C), degradando a Ahorro."
+                summary = "Guardia térmica: temperatura crítica (${tempCelsius} °C), cambiando a Ahorro."
             )
-            tempCelsius >= 41.0f -> AgentToolCall(
+            tempCelsius >= com.atlascore.android.core.security.ThermalGuard.APEX_DEGRADE_MIN_CELSIUS -> AgentToolCall(
                 toolName = "set_refresh_rate",
                 args = mapOf("hz" to "60"),
-                summary = "Guardian AI: alerta térmica (${tempCelsius} °C), bajando tasa a 60 Hz."
+                summary = "Guardia térmica: alerta térmica (${tempCelsius} °C), bajando tasa a 60 Hz."
             )
             targetFps >= 90 && currentFps in 1f..42f -> AgentToolCall(
                 toolName = "get_device_telemetry",
                 args = emptyMap(),
-                summary = "Guardian AI: caída sostenida de FPS (${currentFps.toInt()}/$targetFps); evaluando alivio térmico."
+                summary = "Guardia térmica: caída sostenida de fluidez (${currentFps.toInt()}/$targetFps); evaluando alivio."
             )
             else -> null
         }

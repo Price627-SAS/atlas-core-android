@@ -1,1328 +1,520 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Activity,
   BatteryCharging,
   Blocks,
   BookLock,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  ExternalLink,
   Gamepad2,
-  Gauge,
   MemoryStick,
   Monitor,
-  Moon,
-  PauseCircle,
-  PlayCircle,
-  Plus,
+  RefreshCw,
   RotateCcw,
-  Settings,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sun,
   Thermometer,
   Trash2,
+  Wifi,
 } from 'lucide-react';
-import { useAtlas, resolveUseDark } from '../core/AtlasContext';
-import { computeHealthScore } from '../core/allowlist';
-import { OEM_COMPAT_MATRIX, THEME_PRESETS, V4_PALETTES, resolveTodoListoTarget } from '../core/defaults';
-import { FUNCTION_DIRECTORY_CATEGORIES } from '../core/functionCatalog';
-import { humanizeForBeginners, humanizeProfile } from '../core/antiJargon';
+import { useAtlas } from '../core/AtlasContext';
+import { pickDailyPhrase, pickNextRandomPhrase } from '../core/dailyPhrases';
 import {
-  compareBenchmarkRuns,
-  evaluateThermalGuard,
   getCheckStatusMeta,
-  RealBenchmarkRun,
   runRealSystemChecks,
-  runRepeatableBenchmark,
   summarizePanelChecks,
   SystemCheckItem,
 } from '../core/diagnosticsAndBench';
-import { AtlasProfile, AtlasRoute, DarkModePreference, NavSection, PrivilegeMode, V4ThemePalette } from '../types/atlas';
 import {
-  applyLilithAdaptiveDecision,
-  clearLilithAdaptiveLearning,
-  createInitialLilithAdaptiveState,
-  disableLilithAdaptiveProfile,
-  evaluateLastLilithOutcome,
-  evaluateLilithAdaptiveProfile,
-  LILITH_AI_PROFILE_ID,
-  LilithProfileSignals,
-} from '../core/lilithAdaptiveProfile';
+  deriveBatteryTruth,
+  deriveThermalTruth,
+  getGreetingByHour,
+  resolveEffectiveThermalPause,
+  TRAFFIC_LIGHT_META,
+  TrafficLightStatus,
+} from '../core/truthEngine';
+import { humanizeForBeginners, humanizeProfile } from '../core/antiJargon';
+import { AtlasRoute, NavSection } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
 interface InicioViewProps {
   onNavigate: (target: NavSection | AtlasRoute) => void;
 }
 
-const BENCH_STORAGE_KEY = 'atlas_core_real_bench_v1';
+function StatusRing({
+  percent,
+  label,
+  sublabel,
+  trafficLight,
+}: {
+  percent: number | null;
+  label: string;
+  sublabel: string;
+  trafficLight: TrafficLightStatus;
+}) {
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = percent === null ? 0 : Math.max(0, Math.min(100, percent));
+  const offset = circumference - (clamped / 100) * circumference;
+  const meta = TRAFFIC_LIGHT_META[trafficLight];
 
-function loadBenchHistory(): RealBenchmarkRun[] {
-  try {
-    const raw = window.localStorage.getItem(BENCH_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
-  } catch {
-    return [];
-  }
+  return (
+    <div className="relative w-36 h-36 sm:w-40 sm:h-40 shrink-0 flex items-center justify-center">
+      <svg className="w-full h-full -rotate-90" viewBox="0 0 128 128" aria-hidden="true">
+        <circle
+          cx="64"
+          cy="64"
+          r={radius}
+          stroke="var(--ac-surface-2)"
+          strokeWidth="10"
+          fill="none"
+        />
+        <circle
+          cx="64"
+          cy="64"
+          r={radius}
+          stroke={percent === null ? 'var(--ac-border-strong)' : meta.colorVar}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={percent === null ? circumference * 0.72 : offset}
+          fill="none"
+          className="transition-all duration-500"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+        <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums leading-none text-[var(--ac-ink)]">
+          {label}
+        </span>
+        <span className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-tight">{sublabel}</span>
+      </div>
+    </div>
+  );
 }
 
 export function InicioView({ onNavigate }: InicioViewProps) {
-  const { state, setState, executePsevj, applyProfile, exitActiveProfile, pushToast } = useAtlas();
-  const [todoMsg, setTodoMsg] = useState<string | null>(null);
-  const [runningTodo, setRunningTodo] = useState(false);
-  const [checkProgress, setCheckProgress] = useState<{ done: number; total: number; current: string } | null>(null);
-  const [checkItems, setCheckItems] = useState<SystemCheckItem[]>([]);
-  const [showCheckTech, setShowCheckTech] = useState(false);
-
-  const [runningBench, setRunningBench] = useState(false);
-  const [benchHistory, setBenchHistory] = useState<RealBenchmarkRun[]>(() =>
-    typeof window !== 'undefined' ? loadBenchHistory() : [],
-  );
-
-  const [showTechDetails, setShowTechDetails] = useState(false);
-  const [showAdbGuide, setShowAdbGuide] = useState(false);
-  const [showNewProfile, setShowNewProfile] = useState(false);
-  const [showLilithAuthModal, setShowLilithAuthModal] = useState(false);
-  const [newProfileName, setNewProfileName] = useState('');
-  const [newProfileDesc, setNewProfileDesc] = useState('');
-
+  const { state, applyProfile, lastReversibleAction, rollbackEntry } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
-  const useDark = resolveUseDark(state.darkModePreference);
-  const thermalGuard = evaluateThermalGuard(state.telemetry.tempC);
-  const todoTargetScale = resolveTodoListoTarget(state);
-  const heavyPaused = Boolean(state.heavyTasksPausedByThermal) || thermalGuard.shouldPauseHeavyTasks;
 
-  const cpuCores =
-    typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0
-      ? navigator.hardwareConcurrency
-      : null;
+  const [phraseSeed, setPhraseSeed] = useState<number>(() => {
+    const now = new Date();
+    return now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  });
+  const [phrase, setPhrase] = useState(() => pickDailyPhrase('inicio', phraseSeed));
 
-  const health = useMemo(
-    () =>
-      computeHealthScore({
-        tempC: state.telemetry.tempC,
-        batteryPct: state.telemetry.batteryPct,
-        charging: state.telemetry.charging,
-        ramUsedGb: state.telemetry.ramUsedGb,
-        ramTotalGb: state.telemetry.ramTotalGb,
-        storageUsedGb: state.telemetry.storageUsedGb,
-        storageTotalGb: state.telemetry.storageTotalGb,
-        privilegeMode: state.privilegeMode,
-      }),
-    [state],
+  const [runningCheck, setRunningCheck] = useState(false);
+  const [checkItems, setCheckItems] = useState<SystemCheckItem[]>([]);
+  const [checkHeadline, setCheckHeadline] = useState<string | null>(null);
+  const [allClearVerified, setAllClearVerified] = useState(false);
+  const [pendingProfileId, setPendingProfileId] = useState<string | null>(null);
+
+  const greeting = useMemo(() => getGreetingByHour(new Date().getHours()), []);
+
+  // Single source of truth derivations (zero contradictions!)
+  const batteryTruth = deriveBatteryTruth({
+    percent: state.telemetry.batteryPct,
+    charging: state.telemetry.charging,
+  });
+  const thermalTruth = deriveThermalTruth(state.telemetry.tempC);
+  const effectiveThermalPause = resolveEffectiveThermalPause(
+    state.telemetry.tempC,
+    Boolean(state.heavyTasksPausedByThermal),
   );
 
-  // Pause heavy tasks when the measured temperature crosses a caution threshold.
-  useEffect(() => {
-    if (thermalGuard.shouldPauseHeavyTasks && !state.heavyTasksPausedByThermal) {
-      const alertText =
-        thermalGuard.level === 'critical'
-          ? 'Aviso de calor alto: pausamos tareas pesadas automáticamente para cuidar tu teléfono.'
-          : 'Aviso de temperatura: el equipo se está calentando y pausamos tareas pesadas por precaución.';
-      setState((prev) => ({
-        ...prev,
-        heavyTasksPausedByThermal: true,
-        aiMessages: [
-          ...prev.aiMessages,
-          {
-            id: `rule_thermal_${Date.now()}`,
-            role: 'local',
-            text: alertText,
-            at: new Date().toISOString(),
-            model: 'Reglas locales de Atlas Core',
-          },
-        ],
-      }));
-      pushToast(alertText, thermalGuard.level === 'critical' ? 'danger' : 'warn');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thermalGuard.level, thermalGuard.shouldPauseHeavyTasks]);
+  const ringPercent = batteryTruth.percent;
+  const ringLabel = ringPercent !== null ? `${ringPercent}%` : '—';
+  const ringSublabel = ringPercent !== null ? batteryTruth.statusLabel : 'Sin lectura';
+  const ringLight: TrafficLightStatus =
+    batteryTruth.percent === null
+      ? 'UNAVAILABLE_GRAY'
+      : batteryTruth.percent < 20 && batteryTruth.state === 'DISCHARGING'
+        ? 'FAILED_RED'
+        : 'VERIFIED_GREEN';
 
-  const handleToggleThermalPause = async () => {
-    const nextPaused = !state.heavyTasksPausedByThermal;
-    if (!nextPaused && thermalGuard.shouldPauseHeavyTasks) {
-      pushToast('No conviene reanudar tareas pesadas mientras la temperatura siga alta.', 'warn');
-      return;
-    }
-    setState((prev) => ({
-      ...prev,
-      heavyTasksPausedByThermal: nextPaused,
-      aiMessages: [
-        ...prev.aiMessages,
-        {
-          id: `rule_pause_${Date.now()}`,
-          role: 'local',
-          text: nextPaused
-            ? 'Entendido: pausé las pruebas y tareas exigentes para proteger tu equipo.'
-            : 'Tareas pesadas reanudadas. Seguiré vigilando la temperatura.',
-          at: new Date().toISOString(),
-          model: 'Reglas locales de Atlas Core',
-        },
-      ],
-    }));
-    await executePsevj({
-      action: nextPaused
-        ? 'Protección térmica: tareas pesadas en pausa'
-        : 'Protección térmica: tareas pesadas reanudadas',
-      moduleId: 'atlas.thermal_guard',
-      command: nextPaused ? 'thermal pause' : 'thermal resume',
-      risk: 'Seguro',
-      skipAllowlist: true,
-      reversible: true,
-      probeStatus: state.telemetry.tempC !== null && !state.telemetry.isSimulatedTemp ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
-      apply: (s) => ({ ...s, heavyTasksPausedByThermal: nextPaused }),
-    });
+  const handleNextPhrase = () => {
+    const nextSeed = phraseSeed + 17;
+    setPhraseSeed(nextSeed);
+    setPhrase(pickNextRandomPhrase(phrase.id));
   };
 
-  const handleTodo = async () => {
-    setRunningTodo(true);
-    setCheckItems([]);
-    setShowCheckTech(false);
-    setCheckProgress({ done: 0, total: 12, current: 'Iniciando comprobaciones…' });
-
-    const items = await runRealSystemChecks(state, (doneItems, currentLabel, done, total) => {
-      setCheckItems(doneItems);
-      setCheckProgress({ done, total, current: currentLabel });
-    });
-
+  const handleRunDiagnostic = async () => {
+    setRunningCheck(true);
+    setCheckHeadline(null);
+    const items = await runRealSystemChecks(state);
     const summary = summarizePanelChecks(items);
-    setTodoMsg(summary.headline);
-    setCheckProgress(null);
-    setRunningTodo(false);
-
-    await executePsevj({
-      action: 'Comprobación general de 12 elementos',
-      moduleId: 'atlas.panel_checks',
-      command: 'panel check-all',
-      risk: 'Seguro',
-      skipAllowlist: true,
-      reversible: false,
-      probeStatus: summary.verifiedCount > 0 ? 'VERIFIED_WITH_PROBE' : 'APPLIED_NO_PROBE',
-      apply: (s) => s,
-    });
+    setCheckItems(items);
+    setCheckHeadline(summary.headline);
+    setAllClearVerified(summary.allClear);
+    setRunningCheck(false);
   };
 
-  const handleRunBenchmark = async () => {
-    if (heavyPaused) {
-      pushToast('Prueba en pausa por protección térmica. Espera a que el equipo enfríe o reanuda el control térmico.', 'warn');
-      return;
-    }
-    setRunningBench(true);
-    try {
-      const run = await runRepeatableBenchmark();
-      setBenchHistory((prev) => {
-        const next = [run, ...prev].slice(0, 5);
-        try {
-          window.localStorage.setItem(BENCH_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore storage quota errors
-        }
-        return next;
-      });
-      pushToast('Prueba real completada sin puntuaciones inventadas.', 'ok');
-    } catch {
-      pushToast('No se pudo completar la prueba en este navegador.', 'danger');
-    } finally {
-      setRunningBench(false);
-    }
-  };
+  // Honest web preview: browser APIs (deviceMemory / storage.estimate) are NOT Android phone RAM/storage.
+  // Never display seeded numbers as real phone metrics.
+  const ramValue = 'Solo en la app';
+  const ramLight: TrafficLightStatus = 'UNAVAILABLE_GRAY';
 
-  const handleSelectMode = (pref: DarkModePreference) => {
-    const beforeSnapshot = {
-      darkModePreference: state.darkModePreference,
-      v4Palette: state.v4Palette,
-      useV4ExpressiveTheme: state.useV4ExpressiveTheme,
-      activeCustomThemeId: state.activeCustomThemeId,
-      oledBlackEnabled: state.oledBlackEnabled,
-      theme: state.theme,
-    };
-    const label = pref === 'dark' ? 'Tema Oscuro' : pref === 'light' ? 'Tema Claro' : 'Tema Automático';
-    executePsevj({
-      action: `Cambiar modo visual a ${label}`,
-      moduleId: 'atlas.theme',
-      command: `theme mode ${pref}`,
-      risk: 'Seguro',
-      skipAllowlist: true,
-      reversible: true,
-      keyPath: 'theme.snapshot',
-      beforeValue: beforeSnapshot,
-      afterValue: { ...beforeSnapshot, darkModePreference: pref },
-      apply: (prev) => ({ ...prev, darkModePreference: pref }),
-    });
-  };
+  const storageValue = 'Escaneo manual';
+  const storageLight: TrafficLightStatus = 'UNAVAILABLE_GRAY';
 
-  const handleSelectPalette = (paletteId: V4ThemePalette) => {
-    const beforeSnapshot = {
-      darkModePreference: state.darkModePreference,
-      v4Palette: state.v4Palette,
-      useV4ExpressiveTheme: state.useV4ExpressiveTheme,
-      activeCustomThemeId: state.activeCustomThemeId,
-      oledBlackEnabled: state.oledBlackEnabled,
-      theme: state.theme,
-    };
-    const found = V4_PALETTES.find((p) => p.id === paletteId);
-    executePsevj({
-      action: `Estilo «${found?.name ?? paletteId}» activado`,
-      moduleId: 'atlas.theme',
-      command: `theme palette ${paletteId}`,
-      risk: 'Seguro',
-      skipAllowlist: true,
-      reversible: true,
-      keyPath: 'theme.snapshot',
-      beforeValue: beforeSnapshot,
-      afterValue: { ...beforeSnapshot, v4Palette: paletteId, useV4ExpressiveTheme: true, activeCustomThemeId: null },
-      apply: (prev) => ({
-        ...prev,
-        v4Palette: paletteId,
-        useV4ExpressiveTheme: true,
-        activeCustomThemeId: null,
-      }),
-    });
-  };
+  const installedGamesCount = state.games.filter((g) => g.installed).length;
+  const dnsProtected = state.settings.privateDnsProtected && Boolean(state.settings.privateDnsHost.trim());
+  const pendingProfile = pendingProfileId ? state.profiles.find((p) => p.id === pendingProfileId) ?? null : null;
 
-  const handleRestoreFactoryTheme = () => {
-    const beforeSnapshot = {
-      darkModePreference: state.darkModePreference,
-      v4Palette: state.v4Palette,
-      useV4ExpressiveTheme: state.useV4ExpressiveTheme,
-      activeCustomThemeId: state.activeCustomThemeId,
-      oledBlackEnabled: state.oledBlackEnabled,
-      theme: state.theme,
-    };
-    executePsevj({
-      action: 'Restaurar tema de fábrica (Carbono oscuro)',
-      moduleId: 'atlas.theme',
-      command: 'theme reset factory',
-      risk: 'Seguro',
-      skipAllowlist: true,
-      reversible: true,
-      keyPath: 'theme.snapshot',
-      beforeValue: beforeSnapshot,
-      afterValue: {
-        darkModePreference: 'dark' as DarkModePreference,
-        v4Palette: 'apex_cyber' as V4ThemePalette,
-        useV4ExpressiveTheme: true,
-        activeCustomThemeId: null,
-        oledBlackEnabled: false,
-        theme: THEME_PRESETS[0],
-      },
-      apply: (prev) => ({
-        ...prev,
-        darkModePreference: 'dark',
-        v4Palette: 'apex_cyber',
-        useV4ExpressiveTheme: true,
-        activeCustomThemeId: null,
-        oledBlackEnabled: false,
-        theme: THEME_PRESETS[0],
-      }),
-    });
-  };
-
-  const handleSetPrivilege = (mode: PrivilegeMode) => {
-    setState((prev) => ({ ...prev, privilegeMode: mode }));
-    const label =
-      mode === 'none'
-        ? 'Modo solo lectura activo.'
-        : mode === 'shizuku'
-          ? 'Asistente de permisos Shizuku seleccionado.'
-          : 'Permiso de ajustes protegidos seleccionado.';
-    pushToast(isBeginner ? label : `Modo de privilegio: ${mode}`, 'info');
-  };
-
-  const handleCreateProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newProfileName.trim()) return;
-    const custom: AtlasProfile = {
-      id: `custom_${Date.now()}`,
-      name: newProfileName.trim(),
-      description: newProfileDesc.trim() || 'Perfil personalizado con tus ajustes actuales.',
-      isBuiltIn: false,
-      target: {
-        animationScale: state.settings.animationScale,
-        refreshMode: state.settings.refreshMode,
-        wifiScanThrottling: state.settings.wifiScanThrottling,
-        warmLight: state.settings.warmLight,
-      },
-    };
-    setState((prev) => ({ ...prev, profiles: [...prev.profiles, custom] }));
-    setNewProfileName('');
-    setNewProfileDesc('');
-    setShowNewProfile(false);
-    pushToast(`Perfil «${custom.name}» guardado.`, 'ok');
-  };
-
-  const activePaletteId: V4ThemePalette | null =
-    state.useV4ExpressiveTheme !== false && !state.activeCustomThemeId ? (state.v4Palette ?? null) : null;
-
-  const latestBench = benchHistory[0] ?? null;
-  const previousBench = benchHistory[1] ?? null;
-  const benchComparison = latestBench ? compareBenchmarkRuns(latestBench, previousBench) : null;
-  const onlineModulesCount = state.modules.filter((m) => m.enabled).length;
-  const hudOn = state.apexConfig.overlayLiveVisible || state.activeGameSession?.overlayActive === true;
-
-  const statusToneStyle = (tone: 'ok' | 'warn' | 'muted' | 'danger'): React.CSSProperties => {
-    if (tone === 'ok') return { color: 'var(--ac-ok)', borderColor: 'var(--ac-ok)' };
-    if (tone === 'warn') return { color: 'var(--ac-warn)', borderColor: 'var(--ac-warn)' };
-    if (tone === 'danger') return { color: 'var(--ac-danger)', borderColor: 'var(--ac-danger)' };
-    return { color: 'var(--ac-ink-muted)', borderColor: 'var(--ac-border)' };
-  };
+  const bentoCards: {
+    id: string;
+    title: string;
+    value: string;
+    detail: string;
+    light: TrafficLightStatus;
+    colorVar: string;
+    softBgVar: string;
+    icon: React.ComponentType<{ className?: string }>;
+    action: () => void;
+  }[] = [
+    {
+      id: 'liberar',
+      title: 'Liberar',
+      value: ramValue,
+      detail: 'En el teléfono libera apps de fondo con confirmación',
+      light: ramLight,
+      colorVar: 'var(--ac-area-ram)',
+      softBgVar: 'var(--ac-area-ram-soft)',
+      icon: MemoryStick,
+      action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }),
+    },
+    {
+      id: 'limpiar',
+      title: 'Limpiar',
+      value: storageValue,
+      detail: 'Elige una carpeta para revisar archivos y papelera',
+      light: storageLight,
+      colorVar: 'var(--ac-area-clean)',
+      softBgVar: 'var(--ac-area-clean-soft)',
+      icon: Trash2,
+      action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }),
+    },
+    {
+      id: 'juegos',
+      title: 'Juegos',
+      value: installedGamesCount > 0 ? `${installedGamesCount} en esta vista` : `Catálogo (${state.games.length})`,
+      detail:
+        installedGamesCount > 0
+          ? 'Añadidos manualmente en esta vista'
+          : 'Solo en la app detecta juegos instalados',
+      light: installedGamesCount > 0 ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
+      colorVar: 'var(--ac-area-games)',
+      softBgVar: 'var(--ac-area-games-soft)',
+      icon: Gamepad2,
+      action: () => onNavigate({ section: 'juegos' }),
+    },
+    {
+      id: 'pantalla',
+      title: 'Pantalla',
+      value: isBeginner ? 'Solo en la app' : `${state.settings.animationScale}x (vista previa)`,
+      detail: 'Brillo, fluidez y tamaño se ajustan en el teléfono',
+      light: 'UNAVAILABLE_GRAY',
+      colorVar: 'var(--ac-area-display)',
+      softBgVar: 'var(--ac-area-display-soft)',
+      icon: Monitor,
+      action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }),
+    },
+    {
+      id: 'red',
+      title: 'Red',
+      value: dnsProtected ? 'Configurado (web)' : 'Solo en la app',
+      detail: dnsProtected ? 'Guardado en vista previa, sin filtro real web' : 'Filtro de red local disponible en la app',
+      light: dnsProtected ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
+      colorVar: 'var(--ac-area-net)',
+      softBgVar: 'var(--ac-area-net-soft)',
+      icon: Wifi,
+      action: () => onNavigate({ section: 'herramientas', category: 'avanzado' }),
+    },
+    {
+      id: 'diario',
+      title: 'Diario',
+      value: state.journal.length === 0 ? 'Vacío' : `${state.journal.length} registro(s)`,
+      detail: state.journal.length === 0 ? 'Aún sin cambios en esta sesión' : 'Registros locales de esta sesión',
+      light: state.journal.length > 0 ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
+      colorVar: 'var(--ac-area-journal)',
+      softBgVar: 'var(--ac-area-journal-soft)',
+      icon: BookLock,
+      action: () => onNavigate({ section: 'diario' }),
+    },
+  ];
 
   return (
-    <div className="space-y-5">
-      {/* 0. Accesos rápidos arriba del Panel (visible sin scroll, compacto, sin repetir Comprobar todo) */}
-      <section className="space-y-2" aria-label="Accesos rápidos">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-sm font-bold text-[var(--ac-ink)]">Accesos rápidos</h2>
-          <span className="text-[11px] text-[var(--ac-ink-muted)]">Desliza para ver más</span>
-        </div>
-        <div className="flex overflow-x-auto gap-2 pb-1 lg:grid lg:grid-cols-9 lg:overflow-visible">
-          {[
-            { id: 'limpiar', label: 'Limpiar', icon: Trash2, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }) },
-            { id: 'pantalla', label: 'Pantalla', icon: Monitor, action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }) },
-            { id: 'memoria', label: 'Memoria', icon: MemoryStick, action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }) },
-            { id: 'banco', label: 'Modo Banco', icon: ShieldCheck, action: () => onNavigate({ section: 'herramientas', category: 'apps' }) },
-            { id: 'desarrollador', label: 'Desarrollador', icon: SlidersHorizontal, action: () => onNavigate('desarrollador') },
-            { id: 'diario', label: 'Diario', icon: BookLock, action: () => onNavigate({ section: 'diario' }) },
-            { id: 'juegos', label: 'Juegos', icon: Gamepad2, action: () => onNavigate({ section: 'juegos' }) },
-            { id: 'modulos', label: 'Catálogo', icon: Blocks, action: () => onNavigate({ section: 'modulos' }) },
-            { id: 'sistema', label: 'Sistema', icon: Settings, action: () => onNavigate({ section: 'sistema' }) },
-          ].map((qa) => {
-            const Icon = qa.icon;
-            return (
-              <button
-                key={qa.id}
-                type="button"
-                onClick={qa.action}
-                className="shrink-0 min-w-[82px] lg:min-w-0 min-h-[48px] px-2.5 py-2 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] flex flex-col items-center justify-center gap-1 transition-colors ac-focus"
-              >
-                <Icon className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-                <span className="text-[11px] font-semibold text-[var(--ac-ink)] whitespace-nowrap leading-none">{qa.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
+    <div className="space-y-6">
+      {/* Dynamic Hero: Greeting + Phrase + Otra + Real State Ring + Primary Diagnostic CTA */}
       <section className="ac-hero-glow p-5 sm:p-7">
-        <p className="text-xs font-semibold text-[var(--ac-accent)]">Atlas Core</p>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ac-ink)] text-balance mt-2">
-          Tu teléfono, de un vistazo
-        </h1>
-        <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed max-w-2xl mt-2">
-          Revisa el estado del equipo, elige un perfil o busca una herramienta. Los cambios se aplican solo con tu permiso.
-        </p>
-      </section>
-
-      {/* 2. Tarjeta «Todo listo» con CPU / RAM / Batería + Botón «Comprobar todo» paso a paso */}
-      <section className="ac-card-expressive p-6 sm:p-7 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight">Todo listo</h2>
-            <p className="text-xs sm:text-sm text-[var(--ac-ink-muted)] mt-0.5">
-              {health.score !== null
-                ? `Lecturas disponibles en rango (${health.knownFactors} dato${health.knownFactors === 1 ? '' : 's'} real${health.knownFactors === 1 ? '' : 'es'}).`
-                : 'En el navegador solo mostramos los datos reales disponibles; nunca inventamos lecturas.'}
-            </p>
-          </div>
-          {!isBeginner && (
-            <span className="text-xs font-medium text-[var(--ac-ink-muted)] tabular-nums">
-              Escala objetivo: {todoTargetScale}x
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-[18px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[var(--ac-ink-muted)]">
-              <span className="text-xs font-medium">CPU</span>
-              <Cpu className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="space-y-3 flex-1 min-w-0">
+            <div className="space-y-1">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--ac-ink)]">
+                {greeting}
+              </h1>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--ac-ink-muted)] leading-relaxed">
+                <span className="max-w-xl">{phrase.text}</span>
+                <button
+                  type="button"
+                  onClick={handleNextPhrase}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] inline-flex items-center gap-1 min-h-[32px] ac-focus"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Otra</span>
+                </button>
+              </div>
             </div>
-            <p className="font-display text-2xl font-bold tabular-nums">
-              {cpuCores !== null ? `${cpuCores} núcleos` : 'No disponible'}
-            </p>
-            <p className="text-xs text-[var(--ac-ink-muted)]">
-              {cpuCores !== null ? 'Dato real del navegador' : 'No expuesto en esta vista'}
-            </p>
-          </div>
 
-          <div className="p-4 rounded-[18px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[var(--ac-ink-muted)]">
-              <span className="text-xs font-medium">RAM</span>
-              <MemoryStick className="w-4 h-4 text-[var(--ac-accent-secondary,var(--ac-ok))] shrink-0" />
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleRunDiagnostic}
+                disabled={runningCheck}
+                className="ac-btn-primary px-5 py-3 text-sm font-bold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{runningCheck ? 'Comprobando…' : allClearVerified ? 'Todo listo' : 'Comprobar estado'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate({ section: 'modulos' })}
+                className="ac-btn-secondary px-4 py-3 text-sm font-semibold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
+              >
+                <Blocks className="w-4 h-4 shrink-0" />
+                <span>Catálogo</span>
+              </button>
             </div>
-            <p className="font-display text-2xl font-bold tabular-nums">
-              {state.telemetry.ramTotalGb !== null
-                ? state.telemetry.ramUsedGb !== null
-                  ? `${state.telemetry.ramUsedGb}/${state.telemetry.ramTotalGb} GB`
-                  : `~${state.telemetry.ramTotalGb} GB`
-                : 'No disponible'}
-            </p>
-            <p className="text-xs text-[var(--ac-ink-muted)]">
-              {state.telemetry.ramTotalGb !== null ? 'Memoria reportada' : 'Solo visible en la app Android'}
-            </p>
+
+            {checkHeadline && (
+              <p className="text-xs font-medium text-[var(--ac-ink)] pt-1" role="status">
+                {checkHeadline}
+              </p>
+            )}
           </div>
 
-          <div className="p-4 rounded-[18px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[var(--ac-ink-muted)]">
-              <span className="text-xs font-medium">Batería</span>
-              <BatteryCharging className="w-4 h-4 text-[var(--ac-ok)] shrink-0" />
-            </div>
-            <p className="font-display text-2xl font-bold tabular-nums">
-              {state.telemetry.batteryPct !== null ? `${state.telemetry.batteryPct}%` : 'No disponible'}
-            </p>
-            <p className="text-xs text-[var(--ac-ink-muted)]">
-              {state.telemetry.batteryPct !== null
-                ? state.telemetry.charging
-                  ? 'Cargando ahora'
-                  : 'En uso normal'
-                : 'No expuesta por el navegador'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <button
-            type="button"
-            onClick={handleTodo}
-            disabled={runningTodo}
-            className="ac-btn-gradient w-full sm:w-auto sm:min-w-[260px] px-7 py-4 text-base font-bold min-h-[54px] inline-flex items-center justify-center gap-2.5 ac-focus"
-          >
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
-            <span>{runningTodo ? 'Comprobando…' : 'Comprobar todo'}</span>
-          </button>
-          {todoMsg && (
-            <p className="text-sm font-medium text-[var(--ac-accent)]" role="status">
-              {todoMsg}
-            </p>
-          )}
-        </div>
-
-        {/* Per-step progress bar */}
-        {checkProgress && (
-          <div className="space-y-2" aria-live="polite">
-            <div className="flex items-center justify-between text-xs text-[var(--ac-ink-muted)]">
-              <span>Revisando: {checkProgress.current}</span>
-              <span className="tabular-nums">
-                {checkProgress.done}/{checkProgress.total}
+          <div className="flex flex-col items-center gap-2">
+            <StatusRing
+              percent={ringPercent}
+              label={ringLabel}
+              sublabel={ringSublabel}
+              trafficLight={ringLight}
+            />
+            <div className="flex items-center gap-2 text-xs text-[var(--ac-ink-muted)]">
+              <Thermometer className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {thermalTruth.tempCelsius !== null ? `${thermalTruth.tempCelsius} °C` : 'Temp N/D'} ·{' '}
+                {effectiveThermalPause ? 'Pausa térmica' : thermalTruth.label}
               </span>
             </div>
-            <div className="h-2 rounded-full bg-[var(--ac-surface-2)] overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-200"
-                style={{
-                  width: `${Math.round((checkProgress.done / Math.max(1, checkProgress.total)) * 100)}%`,
-                  background: 'linear-gradient(90deg, #00E5FF, #34D399)',
-                }}
-              />
-            </div>
           </div>
-        )}
+        </div>
 
-        {/* Structured honest 12-item check results with what-was-checked + actionable button */}
-        {checkItems.length > 0 && (
-          <div className="space-y-3 pt-2 border-t border-[var(--ac-border)]">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {checkItems.map((item) => {
-                const meta = getCheckStatusMeta(item.status);
-                return (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-[16px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] flex flex-col justify-between gap-2"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[var(--ac-ink)]">{item.label}</span>
-                        <span
-                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0"
-                          style={statusToneStyle(meta.tone)}
-                        >
-                          {isBeginner ? meta.labelBeginner : meta.labelAdvanced}
-                        </span>
-                      </div>
-                      <p className="text-sm font-display font-semibold tabular-nums text-[var(--ac-ink)]">
-                        {item.valueText}
-                      </p>
-                      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
-                        <span className="font-medium text-[var(--ac-ink)]/80">Qué revisó: </span>
-                        {isBeginner ? humanizeForBeginners(item.checkedWhat, true) : item.checkedWhat}
-                      </p>
-                      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
-                        {isBeginner ? humanizeForBeginners(item.plainSummary, true) : item.plainSummary}
-                      </p>
-                      {!isBeginner && showCheckTech && (
-                        <p className="text-[10px] font-mono-tabular text-[var(--ac-ink-muted)] pt-1 border-t border-[var(--ac-border)] break-all">
-                          {item.techDetail}
-                        </p>
-                      )}
-                    </div>
-
-                    {item.fixActionLabel && item.fixRoute && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(item.fixRoute!)}
-                        className="mt-1 w-fit px-2.5 py-1.5 text-[11px] font-semibold rounded-[10px] border border-[var(--ac-border-strong)] bg-[var(--ac-surface)] text-[var(--ac-accent)] hover:border-[var(--ac-accent)] transition-colors ac-focus"
-                      >
-                        {item.fixActionLabel} →
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {!isBeginner && (
-              <button
-                type="button"
-                onClick={() => setShowCheckTech((v) => !v)}
-                className="text-xs font-medium text-[var(--ac-accent)] hover:underline inline-flex items-center gap-1 ac-focus"
-              >
-                {showCheckTech ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                <span>{showCheckTech ? 'Ocultar detalle técnico' : 'Ver detalle técnico'}</span>
-              </button>
-            )}
+        {/* Last reversible change directly on Home */}
+        {lastReversibleAction && (
+          <div className="mt-5 pt-4 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--ac-ink-muted)]">
+              Último cambio: <strong className="text-[var(--ac-ink)]">{lastReversibleAction.label}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => rollbackEntry(lastReversibleAction.entryId)}
+              className="px-3 py-1.5 rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1.5 min-h-[36px] ac-focus"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Deshacer</span>
+            </button>
           </div>
         )}
       </section>
 
-      {/* 3. Perfiles — un solo Activo, sin Hz ni 0.2x en Principiante */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-xl font-bold">Perfiles</h2>
-            <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-              Elige cómo quieres usar tu teléfono hoy. Solo un perfil permanece activo.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {state.exitProfileSnapshot && (
-              <button
-                type="button"
-                onClick={exitActiveProfile}
-                className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Restaurar anterior
-              </button>
-            )}
-            {state.activeProfileId !== 'equilibrado' && (
-              <button
-                type="button"
-                onClick={() => applyProfile('equilibrado')}
-                className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
-              >
-                Restaurar de fábrica
-              </button>
-            )}
+      {/* Bento Grid — 6 live area-tinted cards with honest traffic-light status */}
+      <section aria-label="Áreas principales" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {bentoCards.map((card) => {
+          const Icon = card.icon;
+          const lightMeta = TRAFFIC_LIGHT_META[card.light];
+          return (
             <button
+              key={card.id}
               type="button"
-              onClick={() => setShowNewProfile((v) => !v)}
-              className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
+              onClick={card.action}
+              className="text-left p-5 rounded-[24px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-border-strong)] transition-all flex flex-col justify-between gap-4 min-h-[144px] ac-focus"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Nuevo perfil
+              <div className="flex items-start justify-between gap-3">
+                <div
+                  className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: card.softBgVar, color: card.colorVar }}
+                >
+                  <Icon className="w-5 h-5" />
+                </div>
+                <span
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
+                  style={{ backgroundColor: lightMeta.softBgVar, color: lightMeta.colorVar }}
+                >
+                  {isBeginner ? lightMeta.beginnerLabel : lightMeta.advancedLabel.split(' ')[0]}
+                </span>
+              </div>
+
+              <div>
+                <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">{card.title}</h2>
+                <p className="font-display text-xl font-bold tabular-nums text-[var(--ac-ink)] mt-0.5">
+                  {card.value}
+                </p>
+                <p className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-snug">{card.detail}</p>
+              </div>
             </button>
+          );
+        })}
+      </section>
+
+      {/* Quick truth summary row: Battery & Thermal */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="p-4 rounded-[20px] border border-[var(--ac-border)] bg-[var(--ac-surface)] flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
+            <BatteryCharging className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--ac-ink)]">
+              Batería: {batteryTruth.percent !== null ? `${batteryTruth.percent}%` : 'No disponible'}
+            </p>
+            <p className="text-xs text-[var(--ac-ink-muted)]">{batteryTruth.statusLabel}</p>
           </div>
         </div>
 
-        {showNewProfile && (
-          <form onSubmit={handleCreateProfile} className="ac-card-expressive p-5 flex flex-col sm:flex-row gap-3 items-end">
-            <div className="flex-1 w-full">
-              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Nombre del perfil</label>
-              <input
-                type="text"
-                value={newProfileName}
-                onChange={(e) => setNewProfileName(e.target.value)}
-                placeholder="Ej. Lectura nocturna"
-                className="w-full px-3 py-2.5 text-sm rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-bg)] text-[var(--ac-ink)] ac-focus"
-                required
-              />
-            </div>
-            <div className="flex-1 w-full">
-              <label className="block text-xs text-[var(--ac-ink-muted)] mb-1">Descripción</label>
-              <input
-                type="text"
-                value={newProfileDesc}
-                onChange={(e) => setNewProfileDesc(e.target.value)}
-                placeholder="Guarda tus ajustes actuales"
-                className="w-full px-3 py-2.5 text-sm rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-bg)] text-[var(--ac-ink)] ac-focus"
-              />
-            </div>
-            <button
-              type="submit"
-              className="ac-btn-gradient px-5 py-2.5 text-sm font-bold min-h-[42px] whitespace-nowrap ac-focus"
-            >
-              Guardar
-            </button>
-          </form>
-        )}
+        <div className="p-4 rounded-[20px] border border-[var(--ac-border)] bg-[var(--ac-surface)] flex items-center gap-3.5">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].softBgVar,
+              color: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].colorVar,
+            }}
+          >
+            <Thermometer className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--ac-ink)]">
+              Temperatura: {thermalTruth.tempCelsius !== null ? `${thermalTruth.tempCelsius} °C` : 'No disponible'}
+            </p>
+            <p className="text-xs text-[var(--ac-ink-muted)]">{thermalTruth.plainAdvice}</p>
+          </div>
+        </div>
+      </section>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {state.profiles.map((p) => {
+      {/* Real diagnostic result grid (shown only after user taps Comprobar estado) */}
+      {checkItems.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">Resultado de la comprobación</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {checkItems.map((item) => {
+              const meta = getCheckStatusMeta(item.status);
+              const badgeColor =
+                meta.tone === 'ok'
+                  ? 'var(--ac-ok)'
+                  : meta.tone === 'warn'
+                    ? 'var(--ac-warn)'
+                    : meta.tone === 'danger'
+                      ? 'var(--ac-danger)'
+                      : 'var(--ac-ink-muted)';
+              const badgeBg =
+                meta.tone === 'ok'
+                  ? 'var(--ac-ok-soft)'
+                  : meta.tone === 'warn'
+                    ? 'var(--ac-warn-soft)'
+                    : meta.tone === 'danger'
+                      ? 'var(--ac-danger-soft)'
+                      : 'var(--ac-surface-2)';
+              return (
+                <div
+                  key={item.id}
+                  className="p-4 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface)] space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-semibold text-[var(--ac-ink)]">{item.label}</span>
+                    <span
+                      className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0"
+                      style={{ color: badgeColor, backgroundColor: badgeBg }}
+                    >
+                      {isBeginner ? meta.labelBeginner : meta.labelAdvanced}
+                    </span>
+                  </div>
+                  <p className="font-display text-base font-bold tabular-nums text-[var(--ac-ink)]">{item.valueText}</p>
+                  <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">
+                    {isBeginner ? humanizeForBeginners(item.plainSummary, true) : item.plainSummary}
+                  </p>
+                  {item.fixActionLabel && item.fixRoute && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(item.fixRoute!)}
+                      className="pt-1 text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
+                    >
+                      {item.fixActionLabel} →
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Compact Profiles row (wrapped cleanly, zero truncated names) */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">Perfiles rápidos</h2>
+          <button
+            type="button"
+            onClick={() => onNavigate({ section: 'sistema', sistemaTab: 'temas' })}
+            className="text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
+          >
+            Apariencia y temas →
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {state.profiles.slice(0, 4).map((p) => {
             const active = state.activeProfileId === p.id;
             const info = humanizeProfile(p, isBeginner);
             return (
               <button
                 key={p.id}
                 type="button"
-                onClick={() => {
-                  const aiProf = state.lilithAdaptiveProfile ?? createInitialLilithAdaptiveState();
-                  if (p.id === LILITH_AI_PROFILE_ID && !aiProf.authorizedByUser) {
-                    setShowLilithAuthModal(true);
-                  } else {
-                    applyProfile(p.id);
-                  }
-                }}
-                className={`p-4 rounded-[20px] border text-left flex flex-col justify-between min-h-[110px] transition-all ac-focus ${
+                onClick={() => setPendingProfileId(p.id)}
+                className={`p-4 rounded-[20px] border text-left flex flex-col justify-between min-h-[104px] transition-all ac-focus ${
                   active
                     ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
                     : 'border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-border-strong)]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="font-display font-semibold text-base text-[var(--ac-ink)]">{p.name}</span>
-                  {active ? (
-                    <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
-                      Activo
-                    </span>
-                  ) : (
-                    <span className={`text-[11px] text-[var(--ac-ink-muted)] shrink-0 ${isBeginner ? '' : 'font-mono-tabular'}`}>
-                      {info.badge}
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-display text-base font-semibold text-[var(--ac-ink)]">{p.name}</span>
+                  {active && (
+                    <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--ac-surface-2)] border border-[var(--ac-border-strong)] text-[var(--ac-ink)] shrink-0">
+                      Selección local
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[var(--ac-ink-muted)] mt-2 leading-snug">{info.description}</p>
+                <p className="text-xs text-[var(--ac-ink-muted)] mt-1.5 leading-snug">{info.description}</p>
               </button>
             );
           })}
         </div>
-
-        {(() => {
-          const aiProf = state.lilithAdaptiveProfile ?? createInitialLilithAdaptiveState();
-          if (!aiProf.enabled || state.activeProfileId !== LILITH_AI_PROFILE_ID) return null;
-          const readWebSignals = (): LilithProfileSignals => ({
-            tempC: state.telemetry.tempC,
-            ramUsedPct:
-              state.telemetry.ramTotalGb && state.telemetry.ramUsedGb !== null
-                ? Math.round((state.telemetry.ramUsedGb / state.telemetry.ramTotalGb) * 100)
-                : null,
-            cpuLoadPct: null,
-            batteryPct: state.telemetry.batteryPct,
-            charging: state.telemetry.charging,
-            batteryDrainPerHourPct: null,
-            networkLabel:
-              state.telemetry.networkLabel && state.telemetry.networkLabel !== 'Desconocido'
-                ? state.telemetry.networkLabel
-                : null,
-            usagePattern: null,
-          });
-          const handleEval = () => {
-            const signals = readWebSignals();
-            const pendingEval = aiProf.history.some((h) => h.outcome === 'pending')
-              ? evaluateLastLilithOutcome(aiProf, signals)
-              : null;
-            const baseProf = pendingEval ? pendingEval.updatedState : aiProf;
-            const dec = evaluateLilithAdaptiveProfile(baseProf, signals);
-            const next = dec.shouldAdjust
-              ? applyLilithAdaptiveDecision(baseProf, dec, signals)
-              : {
-                  ...baseProf,
-                  lastReason: pendingEval ? pendingEval.summary : dec.reason,
-                  unavailableSensors: dec.unavailableSignals,
-                };
-            setState((prev) => ({
-              ...prev,
-              lilithAdaptiveProfile: next,
-              settings: dec.shouldAdjust
-                ? { ...prev.settings, animationScale: dec.targetScale, refreshMode: dec.targetHz, warmLight: dec.targetWarmLight }
-                : prev.settings,
-            }));
-            pushToast(next.lastReason, 'info');
-          };
-          const handleDisable = () => {
-            const prevId = aiProf.previousProfileId || 'equilibrado';
-            const disabled = disableLilithAdaptiveProfile(aiProf);
-            setState((prev) => ({ ...prev, lilithAdaptiveProfile: disabled }));
-            applyProfile(prevId);
-            pushToast(`Ajuste automático detenido. Perfil «${prevId}» restaurado.`, 'ok');
-          };
-          const handleRevertLast = () => {
-            const last = aiProf.history[0];
-            if (!last) return;
-            const nextHistory = aiProf.history.map((rec, idx) =>
-              idx === 0 ? { ...rec, outcome: 'reverted_manual' as const, outcomeDetail: 'Revertido manualmente por el usuario.' } : rec,
-            );
-            setState((prev) => ({
-              ...prev,
-              lilithAdaptiveProfile: {
-                ...aiProf,
-                currentScale: last.previousScale,
-                currentHz: last.previousHz,
-                lastReason: `Último ajuste revertido manualmente (${last.previousScale}x · ${last.previousHz} Hz).`,
-                history: nextHistory,
-              },
-              settings: { ...prev.settings, animationScale: last.previousScale, refreshMode: last.previousHz },
-            }));
-            pushToast('Último ajuste automático revertido.', 'ok');
-          };
-          const handleClearLearning = () => {
-            const cleared = clearLilithAdaptiveLearning(aiProf);
-            setState((prev) => ({ ...prev, lilithAdaptiveProfile: cleared }));
-            pushToast('Historial local reiniciado.', 'ok');
-          };
-
-          return (
-            <div className="ac-card-expressive p-5 border border-[var(--ac-accent)]/50 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-accent)]">
-                    Ajuste automático activo
-                  </h3>
-                  <p className="text-xs text-[var(--ac-ink)] mt-0.5">{aiProf.lastReason}</p>
-                </div>
-                <span className="px-2.5 py-1 text-xs font-mono-tabular font-semibold rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)]">
-                  {aiProf.currentScale}x · {aiProf.currentHz} Hz
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed">
-                Límites seguros: escalas {aiProf.bounds.allowedAnimationScales.join(' / ')}x · {aiProf.bounds.allowedRefreshRatesHz.join(' / ')} Hz.
-                Fuera de estos límites o con riesgo alto, siempre te pide confirmación.
-              </p>
-              <p className="text-[11px] text-[var(--ac-warn)] leading-relaxed">
-                En navegador faltan sensores nativos (temperatura real, carga CPU, drenaje por hora y escritura real de Hz). Aquí solo usa lecturas reales disponibles.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleDisable}
-                  className="px-3.5 py-2 rounded-[12px] bg-[var(--ac-danger)] text-white text-xs font-semibold ac-focus"
-                >
-                  Apagar y restaurar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleEval}
-                  className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold ac-focus"
-                >
-                  Evaluar ahora
-                </button>
-                <button
-                  type="button"
-                  disabled={aiProf.history.length === 0}
-                  onClick={handleRevertLast}
-                  className="ac-btn-secondary px-3.5 py-2 text-xs font-medium disabled:opacity-50 ac-focus"
-                >
-                  Revertir último
-                </button>
-                <button
-                  type="button"
-                  disabled={aiProf.history.length === 0 && Object.keys(aiProf.localRuleWeights).length === 0}
-                  onClick={handleClearLearning}
-                  className="ac-btn-secondary px-3.5 py-2 text-xs font-medium disabled:opacity-50 ac-focus"
-                >
-                  Reiniciar historial
-                </button>
-              </div>
-              {aiProf.history.length > 0 && (
-                <div className="pt-2 border-t border-[var(--ac-border)] space-y-1">
-                  {aiProf.history.slice(0, 3).map((rec) => (
-                    <p key={rec.id} className="text-[11px] text-[var(--ac-ink-muted)]">
-                      • {rec.appliedScale}x / {rec.appliedHz} Hz: {rec.outcomeDetail}
-                    </p>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })()}
       </section>
-
-      {/* 4. Guardas térmicas, HUD gaming, Benchmark real y Módulos en línea */}
-      <section className="space-y-4">
-        <h2 className="font-display text-xl font-bold">Protección y rendimiento</h2>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Guardas térmicas accionables */}
-          <div className="ac-card-expressive p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[14px] bg-[var(--ac-accent-soft)] flex items-center justify-center shrink-0">
-                  <Thermometer className="w-5 h-5 text-[var(--ac-accent)]" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Guardas térmicas</h3>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    {state.telemetry.tempC !== null
-                      ? `${state.telemetry.tempC} °C${state.telemetry.isSimulatedTemp ? ' (prueba)' : ''} · ${thermalGuard.label}`
-                      : 'Temperatura no disponible en web'}
-                  </p>
-                </div>
-              </div>
-              <span
-                className="text-[11px] font-semibold px-2.5 py-1 rounded-full border shrink-0"
-                style={statusToneStyle(
-                  thermalGuard.level === 'critical'
-                    ? 'danger'
-                    : thermalGuard.level === 'caution' || heavyPaused
-                      ? 'warn'
-                      : thermalGuard.level === 'normal'
-                        ? 'ok'
-                        : 'muted',
-                )}
-              >
-                {heavyPaused ? 'En pausa' : thermalGuard.label}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 text-[11px] text-center">
-              <div className="p-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                <span className="font-semibold text-[var(--ac-ok)] block">≤38 °C</span>
-                <span className="text-[var(--ac-ink-muted)]">Normal</span>
-              </div>
-              <div className="p-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                <span className="font-semibold text-[var(--ac-warn)] block">39–41 °C</span>
-                <span className="text-[var(--ac-ink-muted)]">Precaución</span>
-              </div>
-              <div className="p-2 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                <span className="font-semibold text-[var(--ac-danger)] block">≥42 °C</span>
-                <span className="text-[var(--ac-ink-muted)]">Crítico</span>
-              </div>
-            </div>
-
-            <p className="text-xs text-[var(--ac-ink-muted)] leading-snug">{thermalGuard.plainAdvice}</p>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleToggleThermalPause}
-                className="ac-btn-secondary px-4 py-2 text-xs font-semibold min-h-[40px] inline-flex items-center gap-2 ac-focus"
-              >
-                {state.heavyTasksPausedByThermal ? (
-                  <>
-                    <PlayCircle className="w-4 h-4 text-[var(--ac-ok)]" />
-                    <span>Reanudar tareas pesadas</span>
-                  </>
-                ) : (
-                  <>
-                    <PauseCircle className="w-4 h-4 text-[var(--ac-warn)]" />
-                    <span>Pausar tareas pesadas</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ section: 'herramientas', category: 'rendimiento' })}
-                className="text-xs font-medium text-[var(--ac-accent)] hover:underline px-2 py-2 ac-focus"
-              >
-                Pantalla y rendimiento →
-              </button>
-            </div>
-          </div>
-
-          {/* Test de rendimiento real con comparador Actual vs Anterior vs Óptimo/Esperado */}
-          <div className="ac-card-expressive p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[14px] bg-[var(--ac-accent-soft)] flex items-center justify-center shrink-0">
-                  <Gauge className="w-5 h-5 text-[var(--ac-accent)]" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Test de rendimiento</h3>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Comparación real: Actual vs. Anterior vs. Óptimo esperado.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleRunBenchmark}
-                disabled={runningBench || heavyPaused}
-                className="ac-btn-gradient px-4 py-2 text-xs font-bold min-h-[40px] shrink-0 ac-focus"
-              >
-                {runningBench ? 'Midiendo…' : latestBench ? 'Repetir test' : 'Ejecutar test'}
-              </button>
-            </div>
-
-            {latestBench && benchComparison ? (
-              <div className="space-y-3">
-                <div className="overflow-x-auto rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[var(--ac-border)] text-[var(--ac-ink-muted)]">
-                        <th className="py-2 px-3 font-medium">Medición</th>
-                        <th className="py-2 px-3 font-medium">Actual</th>
-                        <th className="py-2 px-3 font-medium">Anterior</th>
-                        <th className="py-2 px-3 font-medium">Óptimo</th>
-                        <th className="py-2 px-3 font-medium">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--ac-border)] font-mono-tabular">
-                      {benchComparison.rows.map((row) => (
-                        <tr key={row.metric}>
-                          <td className="py-2 px-3 font-sans font-medium text-[var(--ac-ink)]">{row.metric}</td>
-                          <td className="py-2 px-3 font-semibold text-[var(--ac-ink)]">{row.currentText}</td>
-                          <td className="py-2 px-3 text-[var(--ac-ink-muted)]">{row.previousText}</td>
-                          <td className="py-2 px-3 text-[var(--ac-accent)]">{row.optimalText}</td>
-                          <td className="py-2 px-3 font-sans">
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                row.verdict === 'mejor'
-                                  ? 'bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]'
-                                  : row.verdict === 'peor'
-                                    ? 'bg-[var(--ac-warn-soft)] text-[var(--ac-warn)]'
-                                    : 'bg-[var(--ac-surface)] text-[var(--ac-ink-muted)]'
-                              }`}
-                            >
-                              {row.verdict === 'mejor'
-                                ? 'Mejoró'
-                                : row.verdict === 'peor'
-                                  ? 'Bajó'
-                                  : row.verdict === 'igual'
-                                    ? 'Estable'
-                                    : 'Primera'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="p-3 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-1 text-xs">
-                  <p className="font-semibold text-[var(--ac-ink)]">Qué y cómo mejorar</p>
-                  <ul className="list-disc list-inside text-[var(--ac-ink-muted)] space-y-0.5">
-                    {benchComparison.summaryAdvice.map((tip) => (
-                      <li key={tip}>{tip}</li>
-                    ))}
-                  </ul>
-                  <p className="text-[11px] text-[var(--ac-ink-muted)] pt-1">
-                    Historial guardado: {benchHistory.length} prueba(s) real(es). {latestBench.sourceNote}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-[var(--ac-ink-muted)] p-3 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-                Aún no has ejecutado un test de rendimiento. Pulsa «Ejecutar test» para medir procesador, memoria, almacenamiento y fluidez y compararlos en futuras pruebas.
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* HUD gaming */}
-          <div className="ac-card-expressive p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[14px] bg-[var(--ac-ok-soft)] flex items-center justify-center shrink-0">
-                  <Gamepad2 className="w-5 h-5 text-[var(--ac-ok)]" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">HUD gaming</h3>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Compacto, arrastrable y sin tapar botones ni barras.
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-medium text-[var(--ac-ink-muted)]">{hudOn ? 'Activo' : 'Apagado'}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setState((prev) => ({
-                    ...prev,
-                    apexConfig: {
-                      ...prev.apexConfig,
-                      overlayLiveVisible: !hudOn,
-                      overlayCollapsed: true,
-                    },
-                  }))
-                }
-                className="ac-btn-secondary px-4 py-2 text-xs font-semibold min-h-[40px] ac-focus"
-              >
-                {hudOn ? 'Ocultar HUD' : 'Abrir vista previa HUD'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('juegos')}
-                className="text-xs font-medium text-[var(--ac-accent)] hover:underline px-2 py-2 ac-focus"
-              >
-                Configurar juegos →
-              </button>
-            </div>
-          </div>
-
-          {/* Catálogo único */}
-          <button
-            type="button"
-            onClick={() => onNavigate('modulos')}
-            className="ac-card-expressive p-5 text-left flex flex-col justify-between gap-3 ac-focus"
-          >
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-[14px] bg-[var(--ac-ok-soft)] flex items-center justify-center shrink-0">
-                  <Blocks className="w-5 h-5 text-[var(--ac-ok)]" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base font-semibold text-[var(--ac-ink)]">Catálogo único</h3>
-                  <p className="text-xs text-[var(--ac-ink-muted)]">
-                    Módulos integrados, reglas base y packs verificados sin descargas obligatorias.
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-mono-tabular text-[var(--ac-ink-muted)]">
-                {10 + state.modules.length + 48} total ({onlineModulesCount} base activos)
-              </span>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* 5. Directorio organizado por categoría (todos los temas viven en Ajustes › Apariencia y temas) */}
-      <section className="ac-card-expressive p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-xl font-bold">Funciones por categoría</h2>
-            <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-              Todo ordenado en {FUNCTION_DIRECTORY_CATEGORIES.length} áreas claras para encontrar cada función sin perderte.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate({ section: 'sistema', sistemaTab: 'temas' })}
-            className="text-xs font-semibold text-[var(--ac-accent)] hover:underline ac-focus w-fit"
-          >
-            Abrir Apariencia y temas →
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {FUNCTION_DIRECTORY_CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onNavigate(cat.route)}
-              className="p-4 rounded-[var(--ac-radius)] border border-[var(--ac-border)] bg-[var(--ac-surface-2)]/55 hover:border-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)]/50 text-left transition-all ac-focus"
-            >
-              <p className="text-sm font-semibold text-[var(--ac-ink)]">{cat.title}</p>
-              <p className="text-[11px] text-[var(--ac-ink-muted)] mt-1 leading-snug">{cat.subtitle}</p>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* 6. Detalle técnico colapsable SOLO en modo Avanzado */}
-      {!isBeginner && (
-        <section className="ac-card-expressive overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowTechDetails((v) => !v)}
-            className="w-full px-6 py-4 flex items-center justify-between gap-3 text-left ac-focus"
-          >
-            <div>
-              <h2 className="font-display text-base font-semibold">Ver detalle técnico</h2>
-              <p className="text-xs text-[var(--ac-ink-muted)]">
-                Privilegios Shizuku/UID 2000, simulador térmico web, estado de verificación y matriz OEM.
-              </p>
-            </div>
-            {showTechDetails ? (
-              <ChevronUp className="w-5 h-5 text-[var(--ac-accent)] shrink-0" />
-            ) : (
-              <ChevronDown className="w-5 h-5 text-[var(--ac-accent)] shrink-0" />
-            )}
-          </button>
-
-          {showTechDetails && (
-            <div className="px-6 pb-6 pt-2 border-t border-[var(--ac-border)] space-y-6">
-              <div className="space-y-3">
-                <p className="text-sm font-semibold">Modo de privilegios (UID 2000 / sin root)</p>
-                <div className="flex flex-wrap gap-2 p-1 ac-surface-muted w-fit">
-                  {([
-                    { id: 'shizuku', label: 'Shizuku' },
-                    { id: 'wss', label: 'WRITE_SECURE_SETTINGS' },
-                    { id: 'none', label: 'Solo lectura' },
-                  ] as { id: PrivilegeMode; label: string }[]).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSetPrivilege(opt.id)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-[10px] min-h-[36px] ac-focus ${
-                        state.privilegeMode === opt.id
-                          ? 'bg-[var(--ac-surface)] text-[var(--ac-ink)] shadow-sm'
-                          : 'text-[var(--ac-ink-muted)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <a
-                    href="https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="ac-btn-secondary px-3 py-2 inline-flex items-center gap-1.5 ac-focus"
-                  >
-                    Shizuku Play Store
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdbGuide((v) => !v)}
-                    className="text-[var(--ac-accent)] hover:underline ac-focus"
-                  >
-                    Guía ADB inalámbrico
-                  </button>
-                </div>
-                {showAdbGuide && (
-                  <ol className="p-4 ac-surface-muted space-y-1.5 text-xs list-decimal list-inside">
-                    <li>Activa Opciones de desarrollador y Depuración inalámbrica.</li>
-                    <li>En Shizuku, elige Emparejar e introduce el código de 6 dígitos.</li>
-                    <li>Inicia el servicio Shizuku y autoriza UID 2000 en Atlas Core.</li>
-                  </ol>
-                )}
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-sm font-semibold">Simulador térmico web (solo pruebas)</p>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setState((prev) => ({
-                        ...prev,
-                        heavyTasksPausedByThermal: false,
-                        telemetry: { ...prev.telemetry, tempC: null, isSimulatedTemp: false },
-                      }))
-                    }
-                    className={`py-2 px-2 text-xs rounded-[12px] border min-h-[40px] ac-focus ${
-                      state.telemetry.tempC === null
-                        ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
-                        : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
-                    }`}
-                  >
-                    Real (N/D)
-                  </button>
-                  {[
-                    { label: 'Normal', temp: 34 },
-                    { label: 'Precaución', temp: 40 },
-                    { label: 'Degradar', temp: 41.5 },
-                    { label: 'Crítico', temp: 44.5 },
-                  ].map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() =>
-                        setState((prev) => ({
-                          ...prev,
-                          heavyTasksPausedByThermal: preset.temp >= 39,
-                          telemetry: { ...prev.telemetry, tempC: preset.temp, isSimulatedTemp: true },
-                        }))
-                      }
-                      className={`py-2 px-2 text-xs rounded-[12px] border min-h-[40px] ac-focus ${
-                        state.telemetry.tempC !== null && Math.abs(state.telemetry.tempC - preset.temp) < 0.6
-                          ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
-                          : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)]'
-                      }`}
-                    >
-                      {preset.label} · {preset.temp}° (prueba)
-                    </button>
-                  ))}
-                </div>
-                <label className="flex items-center justify-between gap-3 cursor-pointer text-xs text-[var(--ac-ink-muted)] pt-2">
-                  <span>Probar fallo de verificación P-S-E-V-J (FAILED_VERIFICATION + rollback)</span>
-                  <input
-                    type="checkbox"
-                    checked={state.simulateVerifyFailure}
-                    onChange={(e) => setState((prev) => ({ ...prev, simulateVerifyFailure: e.target.checked }))}
-                    className="h-4 w-4 accent-[var(--ac-accent)]"
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-2">
-                <p className="text-sm font-semibold">Compatibilidad OEM honesta</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {OEM_COMPAT_MATRIX.map((row) => (
-                    <div key={row.oem} className="p-3 rounded-[14px] bg-[var(--ac-surface-2)] space-y-1">
-                      <p className="text-xs font-semibold">{row.oem}</p>
-                      <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">{row.note}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Identidad del producto */}
-      <footer className="pt-4 border-t border-[var(--ac-border)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--ac-ink-muted)]">
-        <p>
-          Espejo web honesto: los sensores y ajustes exclusivos del teléfono solo se ejecutan en la app Android.
-        </p>
-        <p className="font-medium text-[var(--ac-ink)]">
-          Atlas Core · Price627-SAS
-        </p>
-      </footer>
 
       <ConfirmModal
-        open={showLilithAuthModal}
-        title="Autorizar el ajuste automático"
-        description="Permite que Atlas Core aplique reglas locales a este perfil dentro de límites seguros y con opción de revertir."
-        warning="Solo usa datos disponibles en el dispositivo. En el navegador algunos sensores no están disponibles."
-        confirmLabel="Autorizar y activar"
-        onClose={() => setShowLilithAuthModal(false)}
-        onConfirm={async () => {
-          setShowLilithAuthModal(false);
-          const cur = state.lilithAdaptiveProfile ?? createInitialLilithAdaptiveState();
-          const prevProfileId = state.activeProfileId !== LILITH_AI_PROFILE_ID ? state.activeProfileId : 'equilibrado';
-          const signals: LilithProfileSignals = {
-            tempC: state.telemetry.tempC,
-            ramUsedPct:
-              state.telemetry.ramTotalGb && state.telemetry.ramUsedGb !== null
-                ? Math.round((state.telemetry.ramUsedGb / state.telemetry.ramTotalGb) * 100)
-                : null,
-            cpuLoadPct: null,
-            batteryPct: state.telemetry.batteryPct,
-            charging: state.telemetry.charging,
-            batteryDrainPerHourPct: null,
-            networkLabel:
-              state.telemetry.networkLabel && state.telemetry.networkLabel !== 'Desconocido'
-                ? state.telemetry.networkLabel
-                : null,
-            usagePattern: null,
-          };
-          const enabledState = {
-            ...cur,
-            enabled: true,
-            authorizedByUser: true,
-            previousProfileId: prevProfileId,
-            currentScale: state.settings.animationScale,
-            currentHz: state.settings.refreshMode,
-          };
-          const dec = evaluateLilithAdaptiveProfile(enabledState, signals);
-          const next = dec.shouldAdjust
-            ? applyLilithAdaptiveDecision(enabledState, dec, signals)
-            : { ...enabledState, lastReason: dec.reason, unavailableSensors: dec.unavailableSignals };
-          await executePsevj({
-            action: 'Activar ajuste automático',
-            moduleId: 'atlas.profiles',
-            command: 'atlas profile apply modo_ia_lilith',
-            risk: 'Seguro',
-            reversible: true,
-            probeStatus: 'APPLIED_NO_PROBE',
-            apply: (s) => ({
-              ...s,
-              activeProfileId: LILITH_AI_PROFILE_ID,
-              lilithAdaptiveProfile: next,
-              settings: dec.shouldAdjust
-                ? { ...s.settings, animationScale: dec.targetScale, refreshMode: dec.targetHz, warmLight: dec.targetWarmLight }
-                : s.settings,
-            }),
-          });
+        open={Boolean(pendingProfile)}
+        title={pendingProfile ? `Confirmar perfil «${pendingProfile.name}»` : 'Confirmar perfil'}
+        description={
+          pendingProfile
+            ? `En el teléfono este perfil propone ajustes reversibles (en vista previa web solo guarda tu selección local, sin cambiar tu equipo).`
+            : ''
+        }
+        warning={
+          pendingProfile
+            ? `Velocidad de animaciones: ${pendingProfile.target.animationScale}x · Luz cálida: ${pendingProfile.target.warmLight ? 'Sí' : 'No'} · Siempre puedes pulsar Deshacer.`
+            : undefined
+        }
+        confirmLabel="Confirmar selección"
+        onClose={() => setPendingProfileId(null)}
+        onConfirm={() => {
+          if (pendingProfile) {
+            applyProfile(pendingProfile.id);
+          }
+          setPendingProfileId(null);
         }}
       />
     </div>

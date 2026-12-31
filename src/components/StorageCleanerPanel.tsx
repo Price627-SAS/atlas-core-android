@@ -537,27 +537,33 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
             type="button"
             disabled={Boolean(scanProgress?.active)}
             onClick={handleDirectoryPicker}
-            className="ac-btn-primary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
+            className="ac-btn-primary px-4 py-2.5 text-xs font-semibold rounded-full min-h-[44px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
           >
-            <FolderOpen className="w-3.5 h-3.5" />
-            {isBeginner ? 'Analizar carpeta' : 'Elegir carpeta (SAF Web)'}
+            <FolderOpen className="w-4 h-4" />
+            {permissionState === 'scanned'
+              ? 'Elegir otra carpeta'
+              : isBeginner
+                ? 'Analizar carpeta'
+                : 'Elegir carpeta (SAF Web)'}
           </button>
-          <button
-            type="button"
-            disabled={Boolean(scanProgress?.active)}
-            onClick={() => fileInputRef.current?.click()}
-            className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
-          >
-            <FolderSearch className="w-3.5 h-3.5" />
-            {isBeginner ? 'Elegir archivos' : 'Archivos sueltos'}
-          </button>
+          {permissionState !== 'scanned' && (
+            <button
+              type="button"
+              disabled={Boolean(scanProgress?.active)}
+              onClick={() => fileInputRef.current?.click()}
+              className="ac-btn-secondary px-4 py-2.5 text-xs font-semibold rounded-full min-h-[44px] inline-flex items-center gap-1.5 disabled:opacity-50 ac-focus"
+            >
+              <FolderSearch className="w-4 h-4" />
+              {isBeginner ? 'Elegir archivos' : 'Archivos sueltos'}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Explicit permission / scope state pill bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[14px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-xs">
         <span className="text-[var(--ac-ink-muted)]">
-          Estado del permiso:{' '}
+          Estado del acceso:{' '}
           <strong className="text-[var(--ac-ink)]">
             {permissionState === 'idle'
               ? isBeginner
@@ -567,31 +573,31 @@ export function StorageCleanerPanel({ initialSubTab = 'limpiar', onOpenPermissio
                 ? 'Permiso parcial o interrumpido'
                 : permissionState === 'denied'
                   ? 'Acceso denegado por el sistema'
-                  : `Acceso concedido · ${files.length} archivo(s) analizado(s)`}
+                  : `Carpeta lista · ${files.length} archivo(s) analizado(s)`}
           </strong>
         </span>
         {!isBeginner && (
           <span className="text-[var(--ac-ink-muted)]">
-            Android: App-specific sin permiso · Android/data y obb según SAF/Shizuku
+            Android: App-specific sin permiso · Android/data y obb según selector/Shizuku
           </span>
         )}
       </div>
 
       {/* Honest Android/data & Android/obb explanation card */}
-      <div className="p-3.5 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2 text-[11px]">
+      <div className="p-3.5 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold text-[var(--ac-ink)] flex items-center gap-1.5">
-            <Shield className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
-            Acceso a Android/data y Android/obb (Android 11+ y Honor/MagicOS)
+            <Shield className="w-4 h-4 text-[var(--ac-accent)]" />
+            Acceso a carpetas protegidas de otras apps
           </span>
-          <span className="px-2 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] font-semibold text-[10px]">
+          <span className="px-2.5 py-0.5 rounded-full bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] font-semibold text-xs">
             Restringido por el sistema
           </span>
         </div>
         <p className="text-[var(--ac-ink-muted)] leading-relaxed">
           {isBeginner
-            ? 'Por privacidad, Android y MagicOS bloquean la lectura directa de carpetas de otras apps (incluso con acceso a todos los archivos). En el teléfono tienes botones directos para elegir Android/data o Android/obb con el selector del sistema, usar lectura asistida por Shizuku o abrir Almacenamiento del sistema.'
-            : 'Scoped Storage + MagicOS devuelven null en File.listFiles() sobre Android/data y Android/obb. El APK ofrece Intent ACTION_OPEN_DOCUMENT_TREE con EXTRA_INITIAL_URI (primary:Android%2Fdata y obb), listado solo lectura vía Shizuku (ls -1) y enlace a Almacenamiento del sistema.'}
+            ? 'Por privacidad, tu teléfono protege las carpetas internas de otras aplicaciones. Si autorizas una carpeta desde el selector, se analiza al momento y puedes detenerlo cuando quieras.'
+            : 'Scoped Storage + MagicOS devuelven null en File.listFiles() sobre Android/data y Android/obb. El APK ofrece selector de carpeta (ACTION_OPEN_DOCUMENT_TREE), listado solo lectura vía Shizuku (ls -1) y enlace a Almacenamiento del sistema.'}
         </p>
       </div>
 

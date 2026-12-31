@@ -54,7 +54,7 @@ class V427JohnAdjustmentsTest {
     fun preservesSchema29AndCatalog428AndIncludesAdaptiveProfile() {
         val st = AtlasPersistedState()
         assertEquals(29, st.schemaVersion)
-        assertEquals("4.3.0", st.lastCatalogVersion)
+        assertEquals("4.4.0", st.lastCatalogVersion)
         assertTrue(AtlasDefaults.builtInProfiles.any { it.id == LILITH_AI_PROFILE_ID })
     }
 

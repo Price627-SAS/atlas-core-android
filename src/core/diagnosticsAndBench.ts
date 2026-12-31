@@ -4,6 +4,7 @@
  */
 
 import { AtlasRoute, AtlasState } from '../types/atlas';
+import { deriveThermalTruth } from './truthEngine';
 
 export type CheckStatus =
   | 'VERIFIED_WITH_PROBE'
@@ -63,35 +64,12 @@ export function evaluateThermalGuard(tempC: number | null): {
   shouldPauseHeavyTasks: boolean;
   plainAdvice: string;
 } {
-  if (tempC === null || !Number.isFinite(tempC)) {
-    return {
-      level: 'unavailable',
-      label: 'No disponible',
-      shouldPauseHeavyTasks: false,
-      plainAdvice: 'El navegador no expone la temperatura real del teléfono. La app Android sí la lee.',
-    };
-  }
-  if (tempC >= 42) {
-    return {
-      level: 'critical',
-      label: 'Crítico (≥42 °C)',
-      shouldPauseHeavyTasks: true,
-      plainAdvice: 'El equipo está muy caliente. Pausamos tareas pesadas para proteger tu batería y pantalla.',
-    };
-  }
-  if (tempC >= 39) {
-    return {
-      level: 'caution',
-      label: 'Precaución (39–41 °C)',
-      shouldPauseHeavyTasks: true,
-      plainAdvice: 'La temperatura está subiendo. Conviene pausar pruebas y tareas exigentes unos minutos.',
-    };
-  }
+  const truth = deriveThermalTruth(tempC);
   return {
-    level: 'normal',
-    label: 'Normal (≤38 °C)',
-    shouldPauseHeavyTasks: false,
-    plainAdvice: 'Temperatura fresca y segura para usar tu equipo con normalidad.',
+    level: truth.level,
+    label: truth.label,
+    shouldPauseHeavyTasks: truth.shouldPauseHeavyTasks,
+    plainAdvice: truth.plainAdvice,
   };
 }
 

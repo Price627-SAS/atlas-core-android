@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BatteryCharging,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  Code2,
   Copy,
   Download,
   ExternalLink,
+  Gauge,
   Languages,
+  Monitor,
+  Palette,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -14,6 +20,7 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  Wifi,
 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { OEM_COMPAT_MATRIX, OSS_SBOM, THEME_PRESETS, UPDATE_CHANGELOG } from '../core/defaults';
@@ -44,14 +51,17 @@ import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
 import { AUDITED_ANDROID_PERMISSIONS } from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
 
+import { AtlasRoute, NavSection } from '../types/atlas';
+
 interface SistemaViewProps {
   initialTab?: SistemaSubTab;
   onTabChange?: (tab: SistemaSubTab) => void;
+  onNavigate?: (target: NavSection | AtlasRoute) => void;
 }
 
-export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) {
+export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaViewProps = {}) {
   const { state, setState, resetState, executePsevj, pushToast } = useAtlas();
-  const [tab, setTab] = useState<SistemaSubTab>(initialTab ?? 'temas');
+  const [tab, setTab] = useState<SistemaSubTab>(initialTab ?? 'indice');
   const [themeCategory, setThemeCategory] = useState<ThemeCategoryId>('all');
   const [updateState, setUpdateState] = useState<WebUpdateCheckResult | { status: 'idle' } | { status: 'checking' }>({ status: 'idle' });
 
@@ -297,18 +307,33 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Sistema</h1>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+            {tab === 'indice'
+              ? 'Sistema'
+              : tab === 'temas'
+                ? 'Apariencia y temas'
+                : tab === 'permisos'
+                  ? 'Permisos y puentes'
+                  : tab === 'idioma'
+                    ? 'Idiomas'
+                    : tab === 'respaldo'
+                      ? 'Respaldo'
+                      : 'Créditos'}
+          </h1>
           <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            {state.uxMode === 'principiante'
-              ? 'Personaliza el estilo visual, gestiona respaldos seguros y consulta los créditos oficiales de Atlas Core.'
-              : '4 paletas Apex Singularity (v4.0), negro puro OLED, 9 presets clásicos, QR, permisos y respaldos.'}
+            {tab === 'indice'
+              ? 'Explora ajustes por categoría. En la vista previa web solo cambian preferencias visuales locales; los ajustes del teléfono requieren la app Android.'
+              : state.uxMode === 'principiante'
+                ? 'Configura esta categoría en lenguaje claro. Todo cambio local es reversible.'
+                : 'Configuración detallada de esta categoría con lectura honesta de estado.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
           {([
-            { id: 'temas', label: 'Apariencia y temas' },
-            { id: 'permisos', label: state.uxMode === 'principiante' ? 'Permisos del sistema' : 'Permisos y Compat' },
+            { id: 'indice', label: 'Categorías' },
+            { id: 'temas', label: 'Apariencia' },
+            { id: 'permisos', label: state.uxMode === 'principiante' ? 'Permisos' : 'Permisos y puentes' },
             { id: 'idioma', label: 'Idiomas' },
             { id: 'respaldo', label: 'Respaldo' },
             { id: 'creditos', label: 'Créditos' },
@@ -317,8 +342,8 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
               key={t.id}
               type="button"
               onClick={() => handleTabSelect(t.id)}
-              className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] whitespace-nowrap ac-focus ${
-                tab === t.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+              className={`px-3 py-2 text-xs font-medium rounded-full min-h-[44px] whitespace-nowrap ac-focus ${
+                tab === t.id ? 'bg-[var(--ac-surface)] text-[var(--ac-ink)] font-semibold shadow-sm' : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
               }`}
             >
               {t.label}
@@ -326,6 +351,270 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
           ))}
         </div>
       </div>
+
+      {tab === 'indice' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Apariencia (real en web con persistencia local) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center shrink-0">
+                    <Palette className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Apariencia y temas</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Temas claro/oscuro, escala, alto contraste e icono alternativo.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
+                  Local web
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: <strong className="text-[var(--ac-ink)]">{state.darkModePreference === 'dark' ? 'Oscuro' : state.darkModePreference === 'light' ? 'Claro' : 'Automático'}</strong> · Normal: Automático · Óptimo: Alto contraste si lees al sol.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-contrast"
+                checked={Boolean(state.highContrastEnabled)}
+                onChange={(checked) => setState((prev) => ({ ...prev, highContrastEnabled: checked }))}
+                label="Alto contraste"
+                description="Refuerza bordes y lectura en pantallas claras y oscuras."
+              />
+              <button
+                type="button"
+                onClick={() => handleTabSelect('temas')}
+                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+              >
+                <span>Abrir temas, icono y escala</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Privacidad y experiencia (real en web con persistencia local) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-journal-soft)] text-[var(--ac-area-journal)] flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Privacidad y claridad</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Sin rastreo, sin cuentas y lenguaje simple por defecto.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
+                  Local web
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: <strong className="text-[var(--ac-ink)]">{state.uxMode === 'principiante' ? 'Principiante' : 'Avanzado'}</strong> · Normal: Principiante · Óptimo: Frases activas o según gusto.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-phrases"
+                checked={state.dailyPhrasesEnabled ?? true}
+                onChange={(checked) => setState((prev) => ({ ...prev, dailyPhrasesEnabled: checked }))}
+                label="Frases diarias en Inicio"
+                description="Mensajes locales cortos sin usar internet."
+              />
+              <button
+                type="button"
+                onClick={() => setState((prev) => ({ ...prev, uxMode: prev.uxMode === 'principiante' ? 'avanzado' : 'principiante' }))}
+                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+              >
+                <span>Cambiar a modo {state.uxMode === 'principiante' ? 'Avanzado' : 'Principiante'}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Rendimiento (solo en la app) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-ram-soft)] text-[var(--ac-area-ram)] flex items-center justify-center shrink-0">
+                    <Gauge className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Rendimiento</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Protección térmica y cierre manual de apps de fondo con confirmación.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Solo en la app
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Sin comprobar en web · Normal: Equilibrado · Óptimo: Revisar solo si el equipo se siente lento.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-perf"
+                checked={false}
+                disabled
+                onChange={() => {}}
+                label="Modo de alto rendimiento fijo"
+                description="No disponible en web; disponible en la app Android."
+              />
+            </div>
+
+            {/* Pantalla (solo en la app) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-display-soft)] text-[var(--ac-area-display)] flex items-center justify-center shrink-0">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Pantalla</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Velocidad de animaciones, fluidez y tamaño de elementos del teléfono.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Solo en la app
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Sin comprobar en web · Normal: Automático · Óptimo: Ajustar con reversión rápida.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-display"
+                checked={false}
+                disabled
+                onChange={() => {}}
+                label="Ajustar fluidez del sistema"
+                description="No disponible en web; disponible en la app Android."
+              />
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ section: 'herramientas', category: 'pantalla' })}
+                  className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                >
+                  <span>Explorar opciones de pantalla</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Red (solo en la app) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-net-soft)] text-[var(--ac-area-net)] flex items-center justify-center shrink-0">
+                    <Wifi className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Red y filtro local</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Bloqueo local de apps secundarias y configuración segura de conexión.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Solo en la app
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Sin configurar · Normal: Red estándar · Óptimo: Filtro activo solo si lo necesitas.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-net"
+                checked={false}
+                disabled
+                onChange={() => {}}
+                label="Filtro de red en segundo plano"
+                description="No disponible en web; disponible en la app Android."
+              />
+            </div>
+
+            {/* Batería (solo en la app) */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
+                    <BatteryCharging className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Batería</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Ahorro de energía y permiso para que Android no cierre tus perfiles.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Solo en la app
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Sin comprobar en web · Normal: Adaptativo · Óptimo: Sin restricciones para Atlas Core.
+              </p>
+              <AtlasSwitch
+                id="idx-sw-battery"
+                checked={false}
+                disabled
+                onChange={() => {}}
+                label="Ahorro de batería del sistema"
+                description="No disponible en web; disponible en la app Android."
+              />
+            </div>
+
+            {/* Desarrollador */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-surface-2)] text-[var(--ac-ink)] flex items-center justify-center shrink-0">
+                    <Code2 className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Opciones avanzadas</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Controles por áreas para usuarios con experiencia y lectura previa.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Solo en la app
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Protegido · Normal: Valores de fábrica · Óptimo: Cambiar solo con confirmación.
+              </p>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate({ section: 'desarrollador' })}
+                  className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                >
+                  <span>Abrir opciones avanzadas</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Permisos y puentes */}
+            <div className="ac-surface p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Permisos y puentes</h2>
+                    <p className="text-xs text-[var(--ac-ink-muted)]">Guía de autorización sin root, respaldos cifrados y actualizaciones.</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                  Guía
+                </span>
+              </div>
+              <p className="text-xs text-[var(--ac-ink-muted)]">
+                Actual: Sin conexión al teléfono en web · Normal: Solo lectura · Óptimo: Autorizar en la app Android.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleTabSelect('permisos')}
+                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+              >
+                <span>Ver permisos, respaldo y créditos</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === 'temas' && (
         <div className="space-y-6">
@@ -542,7 +831,7 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
                   }))
                 }
                 label={state.uxMode === 'principiante' ? 'Negro profundo' : 'Negro puro OLED'}
-                description="#000000 real para ahorrar energía en OLED."
+                description="Negro puro para ahorrar energía en pantallas compatibles."
               />
               <AtlasSwitch
                 id="sw-adaptive"
@@ -660,7 +949,7 @@ export function SistemaView({ initialTab, onTabChange }: SistemaViewProps = {}) 
                 <div>
                   <p className="text-xs font-semibold text-[var(--ac-ink)]">Icono de Atlas Core</p>
                   <p className="text-[11px] text-[var(--ac-ink-muted)]">
-                    En el APK Android cambia el icono real del lanzador mediante <span className="font-mono-tabular">activity-alias</span>. En la vista previa web actualiza el emblema del encabezado y el favicon de la pestaña.
+                    En la app Android cambia el icono alternativo en la pantalla de inicio. En la vista previa web actualiza el emblema del encabezado y la pestaña.
                   </p>
                 </div>
                 <button

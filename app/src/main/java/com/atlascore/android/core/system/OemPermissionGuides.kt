@@ -302,11 +302,7 @@ object OemPermissionGuides {
         )
     }
 
-    data class RedirectResult(
-        val opened: Boolean,
-        val routeLabel: String,
-        val explanation: String
-    )
+
 
     private fun tryLaunchCandidates(
         context: Context,
@@ -471,71 +467,65 @@ object OemPermissionGuides {
     fun openPermissionSettings(context: Context, permissionId: CriticalPermissionId): Boolean =
         openPermissionSettingsWithDetail(context, permissionId).opened
 
+    data class RedirectResult(
+        val opened: Boolean,
+        val routeLabel: String,
+        val explanation: String,
+        val isExactDestination: Boolean = opened
+    )
+
+    private fun specToIntent(spec: RedirectIntentSpec): Intent {
+        val intent = if (!spec.action.isNullOrBlank()) {
+            if (!spec.dataUri.isNullOrBlank()) Intent(spec.action, Uri.parse(spec.dataUri))
+            else Intent(spec.action)
+        } else {
+            Intent()
+        }
+        if (!spec.packageName.isNullOrBlank() && !spec.className.isNullOrBlank()) {
+            intent.component = ComponentName(spec.packageName, spec.className)
+        }
+        spec.extras.forEach { (k, v) -> intent.putExtra(k, v) }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return intent
+    }
+
     /**
-     * Opens Android's Running Services inspector supporting AOSP/MagicOS SubSettings fragments
-     * and honest fallback explanations (never a silent toast without opening a screen).
+     * Opens any verified Settings destination using TruthEngine's OEM-aware contract table.
+     * NEVER pretends an alternative/fallback screen is the exact requested tab.
      */
-    fun openRunningServicesWithDetail(context: Context): RedirectResult {
-        val pkgUri = Uri.parse("package:${context.packageName}")
-        val candidates = listOf(
-            Triple(
-                Intent().apply {
-                    component = ComponentName("com.android.settings", "com.android.settings.SubSettings")
-                    putExtra(":settings:show_fragment", "com.android.settings.applications.RunningServices")
-                },
-                "Servicios en ejecución",
-                "Se abrió la lista real de Servicios en ejecución del sistema."
-            ),
-            Triple(
-                Intent().apply {
-                    component = ComponentName("com.android.settings", "com.android.settings.Settings\$RunningServicesActivity")
-                },
-                "Servicios en ejecución",
-                "Se abrió Servicios en ejecución."
-            ),
-            Triple(
-                Intent().apply {
-                    component = ComponentName("com.android.settings", "com.android.settings.applications.RunningServicesActivity")
-                },
-                "Servicios en ejecución",
-                "Se abrió Servicios en ejecución."
-            ),
-            Triple(
-                Intent().apply {
-                    component = ComponentName("com.android.settings", "com.android.settings.RunningServices")
-                },
-                "Servicios en ejecución",
-                "Se abrió Servicios en ejecución."
-            ),
-            Triple(
-                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-                "Opciones de desarrollador",
-                "Este fabricante restringe el acceso directo a Servicios en ejecución. Dentro de Opciones de desarrollador toca «Servicios en ejecución»."
-            ),
-            Triple(
-                Intent().apply {
-                    component = ComponentName("com.android.settings", "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity")
-                },
-                "Opciones de desarrollador",
-                "Se abrió Opciones de desarrollador. Entra en «Servicios en ejecución»."
-            ),
-            Triple(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri),
-                "Información de la aplicación",
-                "Se abrió Información de Atlas Core como alternativa porque Servicios en ejecución está oculto en este equipo."
-            ),
-            Triple(
-                Intent(Settings.ACTION_SETTINGS),
-                "Ajustes del sistema",
-                "Se abrió Ajustes. Ve a Sistema → Opciones de desarrollador → Servicios en ejecución."
-            )
-        )
-        return tryLaunchCandidates(
-            context,
-            candidates,
-            "No se encontró Servicios en ejecución. Activa Opciones de desarrollador en Ajustes → Acerca del teléfono."
+    fun openDestinationWithDetail(context: Context, destination: RedirectDestination): RedirectResult {
+        val oem = OemCompatibility.detectCurrent()
+        val specs = TruthEngine.buildRedirectIntentSpecs(destination, oem.vendor, context.packageName)
+        val pm = context.packageManager
+        for (spec in specs) {
+            val intent = specToIntent(spec)
+            val resolved = runCatching { intent.resolveActivity(pm) }.getOrNull()
+            if (resolved != null) {
+                val started = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+                if (started) {
+                    return RedirectResult(
+                        opened = true,
+                        routeLabel = spec.routeLabel,
+                        explanation = spec.honestExplanation,
+                        isExactDestination = spec.isExactDestination
+                    )
+                }
+            }
+        }
+        return RedirectResult(
+            opened = false,
+            routeLabel = "Bloqueado por fabricante",
+            explanation = "No se pudo abrir «${destination.label}» en ${oem.vendor} (${oem.skin}). Ábrelo manualmente desde Ajustes del sistema.",
+            isExactDestination = false
         )
     }
+
+    /**
+     * Opens Android's Running Services inspector with Honor/MagicOS-safe ordering
+     * (never silently traps the user on the wrong SubSettings tab).
+     */
+    fun openRunningServicesWithDetail(context: Context): RedirectResult =
+        openDestinationWithDetail(context, RedirectDestination.RUNNING_SERVICES)
 
     fun openRunningServices(context: Context): Boolean = openRunningServicesWithDetail(context).opened
 

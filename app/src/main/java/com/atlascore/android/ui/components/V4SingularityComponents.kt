@@ -241,8 +241,8 @@ fun ThemeSelectorCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Negro puro OLED (#000000)", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
-                Text("Apaga píxeles en pantallas AMOLED/OLED en modo oscuro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                Text("Negro puro para ahorro", style = MaterialTheme.typography.bodyMedium, color = ac.ink)
+                Text("Apaga píxeles negros en pantallas compatibles en modo oscuro.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
             }
             AtlasSwitch(checked = oledBlack, onCheckedChange = onToggleOled)
         }
@@ -322,7 +322,7 @@ fun ThemeSelectorCard(
 
         HorizontalDivider(color = ac.border)
 
-        // Launcher Icon variants (real activity-alias switching, reversible to original)
+        // Launcher Icon variants (reversible to original)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -331,7 +331,7 @@ fun ThemeSelectorCard(
             Column(Modifier.weight(1f)) {
                 Text("Icono de Atlas Core", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ac.ink)
                 Text(
-                    "Cambia el icono en el lanzador (activity-alias) y vuelve al original cuando quieras.",
+                    "Cambia el icono en la pantalla de inicio y vuelve al original cuando quieras.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ac.inkMuted
                 )

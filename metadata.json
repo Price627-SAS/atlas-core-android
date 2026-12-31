@@ -1,6 +1,6 @@
 {
   "name": "Atlas Core",
-  "description": "Atlas Core v4.3.0: herramientas de mantenimiento Android, verificación firmada, limpieza SAF segura, cortafuegos VPN local dual-stack, privacidad offline y cambios reversibles.",
+  "description": "Atlas Core v4.4.0: rediseño Atlas Vivo, verdad del motor, escáner cancelable real, redirecciones OEM verificadas, fuente única de verdad y cambios reversibles.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

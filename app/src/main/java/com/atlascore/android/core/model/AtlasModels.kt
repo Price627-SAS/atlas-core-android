@@ -89,8 +89,8 @@ enum class AgentAutonomyMode(
         description = "Ejecuta acciones seguras y reversibles automáticamente; confirma las avanzadas."
     ),
     GUARDIAN_AI(
-        label = "Guardian AI",
-        description = "Supervisión reactiva cada 15 s durante partidas (térmica, FPS y enfriamiento)."
+        label = "Guardia térmica",
+        description = "Supervisión reactiva cada 15 s durante partidas (térmica, fluidez y enfriamiento)."
     )
 }
 
@@ -798,7 +798,7 @@ data class AtlasPersistedState(
     val cleanerSafTreeUris: List<String> = emptyList(),
     val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
     val lastCatalogSyncIso: String = "",
-    val lastCatalogVersion: String = "4.3.0",
+    val lastCatalogVersion: String = "4.4.0",
     val uiScale: Float = 1.0f,
     val launcherIconId: String = "default",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),

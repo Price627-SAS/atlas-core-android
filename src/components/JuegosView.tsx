@@ -8,7 +8,9 @@ export function JuegosView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
   const isBeginner = state.uxMode === 'principiante';
   const [query, setQuery] = useState('');
-  const [showNotInstalled, setShowNotInstalled] = useState(false);
+  const [showNotInstalled, setShowNotInstalled] = useState(
+    () => state.games.filter((g) => g.installed).length === 0,
+  );
   const [selectedId, setSelectedId] = useState<string>(
     state.games.find((g) => g.installed)?.id ?? state.games[0]?.id ?? '',
   );
@@ -477,17 +479,33 @@ export function JuegosView() {
         />
       </div>
 
-      {/* Instalados en este equipo (accionables) */}
+      {/* Lista honesta: en web no podemos detectar juegos instalados */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 ac-surface overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--ac-border)] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[var(--ac-border)] flex items-center justify-between gap-2">
             <h2 className="font-display text-sm font-semibold">
-              Instalados en este equipo ({installedGames.length})
+              {installedGames.length > 0
+                ? `Añadidos en esta vista (${installedGames.length})`
+                : 'Detección de juegos (solo en la app)'}
             </h2>
-            <span className="text-[11px] text-[var(--ac-ok)] font-medium">Accionables</span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] font-medium shrink-0">
+              {installedGames.length > 0 ? 'Referencia local' : 'No disponible en web'}
+            </span>
           </div>
           {installedGames.length === 0 ? (
-            <p className="p-6 text-sm text-[var(--ac-ink-muted)]">No hay juegos instalados que coincidan.</p>
+            <div className="p-6 space-y-3 text-sm text-[var(--ac-ink-muted)]">
+              <p>
+                El navegador no puede leer qué juegos tienes instalados en tu teléfono. En la app Android se detectan
+                automáticamente; aquí puedes consultar el catálogo de referencia abajo.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowNotInstalled(true)}
+                className="ac-btn-secondary px-4 py-2.5 text-xs font-semibold rounded-full min-h-[44px] ac-focus"
+              >
+                Ver catálogo de referencia ({notInstalledGames.length})
+              </button>
+            </div>
           ) : (
             <ul className="divide-y divide-[var(--ac-border)]">
               {installedGames.map((g) => {
@@ -833,10 +851,10 @@ export function JuegosView() {
           >
             <div>
               <h2 className="font-display text-base font-semibold">
-                Ver catálogo no instalado ({notInstalledGames.length}) — desactivado
+                Catálogo de referencia ({notInstalledGames.length}) — solo lectura en web
               </h2>
               <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
-                Igual que en el APK nativo, los juegos no detectados como instalados permanecen deshabilitados sin acciones falsas.
+                La vista previa web no detecta instalaciones reales. En la app Android solo se habilitan los juegos realmente instalados en tu teléfono.
               </p>
             </div>
             {showNotInstalled ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
@@ -845,13 +863,15 @@ export function JuegosView() {
           {showNotInstalled && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-[var(--ac-border)]">
               {notInstalledGames.map((g) => (
-                <div key={g.id} className="ac-surface-muted p-4 opacity-70">
+                <div key={g.id} className="ac-surface-muted p-4">
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-sm font-medium">{g.name}</p>
-                    <span className="text-[11px] font-mono-tabular text-[var(--ac-ink-muted)]">No instalado</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--ac-surface)] border border-[var(--ac-border)] text-[var(--ac-ink-muted)] shrink-0">
+                      Solo en la app
+                    </span>
                   </div>
-                  <p className="font-mono-tabular text-[11px] text-[var(--ac-ink-muted)] mt-1 break-all">
-                    {isBeginner ? g.region : `${g.packageName} · ${g.region}`}
+                  <p className="font-mono-tabular text-xs text-[var(--ac-ink-muted)] mt-1 break-all">
+                    {isBeginner ? `${g.category} · ${g.region}` : `${g.packageName} · ${g.region}`}
                   </p>
                 </div>
               ))}

@@ -16,6 +16,7 @@ import { PARITY_MATRIX } from '../core/defaults';
 import { downloadTextFile, parityMatrixToCsv, parityMatrixToMarkdown } from '../core/parityExport';
 import { beginnerJournalStatusLabel, formatStorageTrimStatus, humanizeForBeginners } from '../core/antiJargon';
 import { evaluateJournalGuidance, stripTechnicalNoise } from '../core/journalHonesty';
+import { OEM_COMPAT_MATRIX_V44, TRAFFIC_LIGHT_META } from '../core/truthEngine';
 import { JournalEntry, JournalStatus } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -87,7 +88,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.3.0',
+        app: 'Atlas Core v4.4.0',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -213,15 +214,15 @@ export function DiarioView() {
       return;
     }
     if (format === 'md') {
-      const header = `# Atlas Core v4.3.0 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
-      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.3.0')}`, state.settings.privateDnsHost);
+      const header = `# Atlas Core v4.4.0 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.4.0')}`, state.settings.privateDnsHost);
       downloadTextFile(`atlas-core-diagnostico-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
       pushToast('Informe Markdown exportado (redactado).', 'ok');
       return;
     }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.3.0',
+        app: 'Atlas Core v4.4.0',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -590,6 +591,45 @@ export function DiarioView() {
           })}
         </div>
       )}
+
+      {/* Matriz de compatibilidad OEM v4.4.0 */}
+      <section className="ac-surface p-5 space-y-4">
+        <div>
+          <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">Compatibilidad por fabricante</h2>
+          <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
+            Estado honesto y alternativa recomendada para cada marca (Honor, Samsung, Xiaomi, Pixel y Motorola).
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {OEM_COMPAT_MATRIX_V44.map((oem) => (
+            <div key={oem.id} className="p-4 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-sm font-bold text-[var(--ac-ink)]">{oem.vendor}</span>
+                <span className="text-xs text-[var(--ac-ink-muted)]">{oem.skin}</span>
+              </div>
+              <div className="space-y-2">
+                {oem.features.map((f) => {
+                  const meta = TRAFFIC_LIGHT_META[f.status];
+                  return (
+                    <div key={f.feature} className="text-xs space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--ac-ink)]">{f.feature}</span>
+                        <span
+                          className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0"
+                          style={{ color: meta.colorVar, backgroundColor: meta.softBgVar }}
+                        >
+                          {meta.beginnerLabel}
+                        </span>
+                      </div>
+                      <p className="text-[var(--ac-ink-muted)] leading-snug">{f.note} Alternativa: {f.alternative}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <ConfirmModal
         open={showClearModal}

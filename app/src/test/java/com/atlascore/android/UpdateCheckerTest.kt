@@ -10,10 +10,10 @@ class UpdateCheckerTest {
 
     @Test
     fun releaseSelectionHonorsPreviewChannels() {
-        assertTrue(UpdateChecker.isEligibleForChannel("v4.3.0-canary.1", "", true, UpdateChannel.CANARY))
-        assertTrue(UpdateChecker.isEligibleForChannel("v4.3.0-alpha.1", "", true, UpdateChannel.ALFA))
-        assertFalse(UpdateChecker.isEligibleForChannel("v4.3.0-alpha.1", "", true, UpdateChannel.ESTABLE))
-        assertTrue(UpdateChecker.isEligibleForChannel("v4.3.0-beta.1", "", true, UpdateChannel.BETA))
+        assertTrue(UpdateChecker.isEligibleForChannel("v4.4.0-canary.1", "", true, UpdateChannel.CANARY))
+        assertTrue(UpdateChecker.isEligibleForChannel("v4.4.0-alpha.1", "", true, UpdateChannel.ALFA))
+        assertFalse(UpdateChecker.isEligibleForChannel("v4.4.0-alpha.1", "", true, UpdateChannel.ESTABLE))
+        assertTrue(UpdateChecker.isEligibleForChannel("v4.4.0-beta.1", "", true, UpdateChannel.BETA))
         assertTrue(UpdateChecker.isEligibleForChannel("v4.2.0", "", false, UpdateChannel.ESTABLE))
         assertFalse(UpdateChecker.isEligibleForChannel("v4.2.0-rc.1", "", true, UpdateChannel.ESTABLE))
     }

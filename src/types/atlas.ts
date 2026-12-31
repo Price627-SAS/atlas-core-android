@@ -11,7 +11,7 @@ export type NavSection =
 
 export type HerramientasCategory = 'pantalla' | 'rendimiento' | 'apps' | 'avanzado';
 export type LimpiarSubTab = 'memoria' | 'archivos' | 'restos';
-export type SistemaSubTab = 'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos';
+export type SistemaSubTab = 'indice' | 'temas' | 'permisos' | 'idioma' | 'respaldo' | 'creditos';
 export type LauncherIconId = 'default' | 'obsidian' | 'cyber' | 'mono' | 'solar' | 'classic';
 
 export interface AtlasRoute {

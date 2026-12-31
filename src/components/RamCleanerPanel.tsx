@@ -74,12 +74,12 @@ export function RamCleanerPanel() {
           </div>
           <div>
             <h2 className="font-display text-base font-semibold">
-              {isBeginner ? 'Boost agresivo de memoria' : 'Boost agresivo de RAM y cachés (Suave / Fuerte / Máxima)'}
+              {isBeginner ? 'Liberar memoria de apps en segundo plano' : 'Liberación profunda de RAM y cachés (Suave / Fuerte / Máxima)'}
             </h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
               {isBeginner
-                ? 'En el teléfono cierra apps según el nivel que elijas y te muestra cuáles sí se cerraron y cuáles Android bloqueó.'
-                : 'Intenta cerrar apps de usuario y sistema según nivel (Shizuku am force-stop + API estándar + trim-caches), midiendo MemoryInfo real.'}
+                ? 'En el teléfono te pide confirmar antes de cerrar apps y te muestra cuáles sí se cerraron y cuáles Android protegió.'
+                : 'Cierra apps de usuario/sistema según nivel con confirmación previa, midiendo memoria libre antes y después.'}
             </p>
           </div>
         </div>
@@ -108,7 +108,11 @@ export function RamCleanerPanel() {
       <div className="p-3.5 rounded-[14px] bg-[var(--ac-warn-soft)] border border-[var(--ac-warn)]/40 text-xs text-[var(--ac-ink)] flex items-start gap-2.5 leading-relaxed">
         <AlertTriangle className="w-4 h-4 text-[var(--ac-warn)] shrink-0 mt-0.5" />
         <div>
-          <strong className="text-[var(--ac-warn)]">Solo simulación de interfaz en navegador:</strong> el cierre real de procesos de usuario/sistema y la medición de RAM antes/después ocurren exclusivamente en el APK Android (vía Shizuku UID 2000 o <code className="font-mono-tabular">ActivityManager</code>). Aquí no se inventan MB liberados. Atlas Core <strong>nunca inyecta código en juegos</strong>.
+          <strong className="text-[var(--ac-warn)]">Vista previa sin aplicar en el teléfono:</strong>{' '}
+          {isBeginner
+            ? 'liberar memoria de apps en segundo plano y medir el espacio real solo funciona dentro de la app Android. Aquí no se inventan cifras.'
+            : 'el cierre real de procesos y la medición de memoria antes/después ocurren únicamente en la app Android.'}{' '}
+          Atlas Core <strong>nunca modifica juegos</strong>.
         </div>
       </div>
 

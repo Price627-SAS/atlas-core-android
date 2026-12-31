@@ -722,25 +722,31 @@ object AtlasStorageCleaner {
 
         for (uriStr in persistedSafUris) {
             if (scanStopped()) return partialReport()
-            emitProgress("Revisando carpeta autorizada", "SAF", 72, forceItems = true)
+            val treeLabelHint = runCatching {
+                val treeUri = Uri.parse(uriStr)
+                DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Carpeta autorizada"
+            }.getOrDefault("Carpeta autorizada")
+            emitProgress("Leyendo carpeta autorizada", treeLabelHint, 72, forceItems = true)
             runCatching {
                 val treeUri = Uri.parse(uriStr)
                 val docRoot = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching
-                val safDeadlineMs = System.currentTimeMillis() + 20_000L
+                val safDeadlineMs = System.currentTimeMillis() + 14_000L
                 walkSafTree(
                     docRoot, depth = 0, maxDepth = 3, items = items,
                     installedPackages = installedPackages,
-                    treeLabel = docRoot.name ?: "Carpeta SAF",
+                    treeLabel = docRoot.name ?: treeLabelHint,
                     isCancelled = ::scanStopped,
                     deadlineMs = minOf(safDeadlineMs, scanStartedAtMs + SCAN_TIMEOUT_MS),
-                    onSafProgress = {
+                    folderTimeoutMs = 8_000L,
+                    onSafProgress = { activeFolder ->
                         filesScanned = items.size
                         totalFoundBytes = items.values.sumOf { it.sizeBytes }
-                        emitProgress("Revisando carpeta autorizada", docRoot.name ?: "Carpeta SAF", 76, forceItems = true)
+                        val dynamicPct = (72 + ((items.size.coerceAtMost(200)) * 7) / 200).coerceIn(72, 79)
+                        emitProgress("Leyendo carpeta", activeFolder, dynamicPct, forceItems = true)
                     }
                 )
                 if (!scanStopped() && System.currentTimeMillis() > safDeadlineMs) {
-                    warnings += "Carpeta autorizada muy lenta: SAF se detuvo a los 20 s y se conservaron los resultados parciales."
+                    warnings += "Carpeta «$treeLabelHint» muy lenta: se detuvo a los 14 s y se conservaron los resultados parciales."
                 }
                 totalFoundBytes = items.values.sumOf { it.sizeBytes }
                 filesScanned = items.size

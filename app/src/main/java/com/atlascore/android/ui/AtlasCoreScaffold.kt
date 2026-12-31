@@ -329,7 +329,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
     val currentTab = currentRoute.tab
     val canGoBack = navIndex > 0
     val canGoForward = navIndex < navHistory.lastIndex
-    val isPrimaryRoot = currentTab in setOf(AtlasTab.INICIO, AtlasTab.JUEGOS, AtlasTab.LIMPIAR)
+    val isPrimaryRoot = currentTab in setOf(AtlasTab.INICIO, AtlasTab.JUEGOS, AtlasTab.LIMPIAR, AtlasTab.SISTEMA)
 
     fun navigateTo(route: AtlasRoute) {
         val current = navHistory[navIndex]
@@ -532,7 +532,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 .background(ac.bg)
                 .padding(padding)
         ) {
-            if (!isPrimaryRoot || canGoBack || canGoForward) {
+            if (!isPrimaryRoot) {
                 Surface(
                     color = ac.surface2,
                     border = BorderStroke(1.dp, ac.border),
@@ -1339,7 +1339,7 @@ private fun InicioScreen(
                     AtlasMetricTile(
                         label = "Batería",
                         value = "${snap.batteryPct}%",
-                        subtext = if (snap.charging) "Cargando" else "En uso",
+                        subtext = com.atlascore.android.core.system.TruthEngine.deriveBatteryTruth(snap.batteryPct, snap.charging).statusLabel,
                         icon = if (snap.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
                         subtextColor = if (snap.batteryPct <= 20 && !snap.charging) ac.warn else ac.ok,
                         modifier = Modifier.weight(1f)
@@ -1519,7 +1519,7 @@ private fun InicioScreen(
                     AtlasMetricTile(
                         label = "Batería",
                         value = "${snap.batteryPct}%",
-                        subtext = if (snap.charging) "Cargando" else "En descarga",
+                        subtext = com.atlascore.android.core.system.TruthEngine.deriveBatteryTruth(snap.batteryPct, snap.charging).statusLabel,
                         icon = if (snap.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
                         subtextColor = if (snap.batteryPct <= 20 && !snap.charging) ac.warn else ac.ok,
                         modifier = Modifier.weight(1f)
@@ -1668,7 +1668,13 @@ private fun InicioScreen(
                         else if (sz.binderAlive) "El servicio está encendido, pero falta tu autorización."
                         else "Modo seguro solo lectura: activa el asistente cuando quieras aplicar cambios avanzados."
                     } else {
-                        "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"} · UserService: ${if (sz.userServiceBound) "AIDL OK" else "Standby"} · Shizuku: ${if (snap.shizukuInstalled) "Sí" else "No"}"
+                        val szTruth = com.atlascore.android.core.system.TruthEngine.deriveShizukuTruth(
+                            installed = snap.shizukuInstalled || sz.binderAlive,
+                            binderAlive = sz.binderAlive,
+                            permissionGranted = sz.permissionGranted,
+                            uid = sz.uid
+                        )
+                        "Binder: ${if (sz.binderAlive) "Activo" else "Detenido"} · API_V23: ${if (sz.permissionGranted) "UID ${sz.uid}" else "Pendiente"} · UserService: ${if (sz.userServiceBound) "AIDL OK" else "Standby"} · Shizuku: ${if (szTruth.ready || sz.binderAlive || snap.shizukuInstalled) "Sí" else "No"}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = ac.inkMuted
@@ -1807,14 +1813,18 @@ private fun InicioScreen(
                         }
                     }
                 }
+                val effectiveThermalPausedUi = com.atlascore.android.core.security.ThermalGuard.resolveEffectiveThermalPause(
+                    tempCelsius = snap.tempCelsius.takeIf { it > 0f },
+                    persistedPausedByThermal = state.heavyTasksPausedByThermal
+                )
                 OutlinedButton(
                     onClick = { vm.toggleThermalPause() },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
-                        text = if (state.heavyTasksPausedByThermal) "Reanudar tareas pesadas" else "Pausar tareas pesadas",
-                        color = if (state.heavyTasksPausedByThermal) ac.ok else ac.warn,
+                        text = if (effectiveThermalPausedUi) "Reanudar tareas pesadas" else "Pausar tareas pesadas",
+                        color = if (effectiveThermalPausedUi) ac.ok else ac.warn,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1823,6 +1833,10 @@ private fun InicioScreen(
 
         // 5b. Test de rendimiento real con historial (actual vs anterior vs óptimo) y recomendaciones
         item {
+            val effectiveThermalPausedBench = com.atlascore.android.core.security.ThermalGuard.resolveEffectiveThermalPause(
+                tempCelsius = snap.tempCelsius.takeIf { it > 0f },
+                persistedPausedByThermal = state.heavyTasksPausedByThermal
+            )
             AtlasCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1839,7 +1853,7 @@ private fun InicioScreen(
                     }
                     Button(
                         onClick = { vm.runRealDeviceBenchmark() },
-                        enabled = !benchRunning && !state.heavyTasksPausedByThermal,
+                        enabled = !benchRunning && !effectiveThermalPausedBench,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
                     ) {
@@ -1854,7 +1868,7 @@ private fun InicioScreen(
                         )
                     }
                 }
-                if (state.heavyTasksPausedByThermal) {
+                if (effectiveThermalPausedBench) {
                     Text(
                         "Pausado por protección térmica (${String.format(Locale.US, "%.1f", snap.tempCelsius)} °C). Espera a que baje para medir con seguridad.",
                         style = MaterialTheme.typography.labelSmall,
@@ -2540,7 +2554,7 @@ private fun LimpiarScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            if (isBeginner) "Boost de memoria" else "Boost agresivo de RAM y cachés",
+                            if (isBeginner) "Liberar memoria de fondo" else "Liberación profunda de RAM y cachés",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = ac.ink
@@ -2576,7 +2590,11 @@ private fun LimpiarScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Honestidad real: Atlas Core nunca inyecta código en juegos. La RAM antes/después se mide con ActivityManager y se reporta qué apps cerró el sistema y cuáles impidió cerrar con el motivo exacto.",
+                            if (isBeginner) {
+                                "Atlas Core nunca modifica juegos. Solo cierra apps tras tu confirmación y te muestra cuáles sí se cerraron y cuáles Android protegió."
+                            } else {
+                                "Honestidad real: Atlas Core nunca inyecta código en juegos. La RAM antes/después se mide en tiempo real y se reporta qué apps cerró el sistema y cuáles impidió cerrar con el motivo exacto."
+                            },
                             modifier = Modifier.padding(10.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = ac.inkMuted

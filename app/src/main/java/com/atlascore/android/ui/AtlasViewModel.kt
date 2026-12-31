@@ -1891,10 +1891,14 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             _panelCheckItems.value = results.toList()
             _panelCheckProgress.value = results.size to total
 
-            // 4. Temperatura y guardas térmicas
+            // 4. Temperatura y guardas térmicas (fuente única: nunca pausar a 29 °C)
             val thermal = RealDeviceBenchmark.evaluateThermalGuard(snap.tempCelsius.takeIf { it > 0f })
-            if (thermal.shouldPauseHeavyTasks && !st.heavyTasksPausedByThermal) {
-                repository.update { it.copy(heavyTasksPausedByThermal = true) }
+            val effectiveThermalPause = com.atlascore.android.core.security.ThermalGuard.resolveEffectiveThermalPause(
+                tempCelsius = snap.tempCelsius.takeIf { it > 0f },
+                persistedPausedByThermal = st.heavyTasksPausedByThermal
+            )
+            if (effectiveThermalPause != st.heavyTasksPausedByThermal) {
+                repository.update { it.copy(heavyTasksPausedByThermal = effectiveThermalPause) }
             }
             val guardOk = st.thermalGuardConfig.systemThermalGuardEnabled && st.thermalGuardConfig.batteryGuardEnabled
             results += when {
@@ -2098,9 +2102,15 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val snap = inspector.captureSnapshotSafe(sz).snapshot
             _snapshot.value = snap
             val thermal = RealDeviceBenchmark.evaluateThermalGuard(snap.tempCelsius.takeIf { it > 0f })
-            if (persistedState.value.heavyTasksPausedByThermal || thermal.shouldPauseHeavyTasks) {
-                repository.update { it.copy(heavyTasksPausedByThermal = true) }
-                _statusMessage.value = "Prueba en pausa por protección térmica. Espera a que el equipo enfríe."
+            val effectivePause = com.atlascore.android.core.security.ThermalGuard.resolveEffectiveThermalPause(
+                tempCelsius = snap.tempCelsius.takeIf { it > 0f },
+                persistedPausedByThermal = persistedState.value.heavyTasksPausedByThermal
+            )
+            if (effectivePause != persistedState.value.heavyTasksPausedByThermal) {
+                repository.update { it.copy(heavyTasksPausedByThermal = effectivePause) }
+            }
+            if (effectivePause || thermal.shouldPauseHeavyTasks) {
+                _statusMessage.value = "Prueba en pausa por protección térmica (${snap.tempCelsius} °C). Espera a que el equipo enfríe (≤38 °C)."
                 return@launch
             }
             _realBenchmarkRunning.value = true
@@ -4729,7 +4739,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun setOledBlack(enabled: Boolean) {
         viewModelScope.launch {
             repository.update { it.copy(oledBlackEnabled = enabled) }
-            _statusMessage.value = if (enabled) "Negro puro OLED (#000000) activado." else "Negro puro OLED desactivado."
+            _statusMessage.value = if (enabled) "Negro puro activado." else "Negro puro desactivado."
         }
     }
 
@@ -5142,8 +5152,17 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 else -> "Revisión fallida · Puedes volver a intentarlo"
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
+            val partial = _cleanerScanProgressDetail.value?.partialItems.orEmpty()
+            if (partial.isNotEmpty()) {
+                _cleanerItems.value = partial
+            }
             _cleanerScanStatus.value = StorageScanStatus.CANCELLED
-            _cleanerScanProgress.value = "Revisión cancelada"
+            _cleanerScanProgress.value = if (partial.isNotEmpty()) {
+                "Revisión cancelada · ${partial.size} resultado(s) parciales listos"
+            } else {
+                "Revisión cancelada"
+            }
+            _statusMessage.value = "Revisión detenida al instante. ${partial.size} resultado(s) parciales conservados."
             throw e
         } catch (e: Exception) {
             val err = "No se pudo completar el análisis (${e.javaClass.simpleName})."
@@ -5162,7 +5181,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelHonorStorageScan() {
         storageScanCancelFlag.set(true)
-        _cleanerScanProgress.value = "Deteniendo revisión…"
+        val partial = _cleanerScanProgressDetail.value?.partialItems.orEmpty()
+        if (partial.isNotEmpty()) {
+            _cleanerItems.value = partial
+        }
+        storageScanJob?.cancel()
+        _cleanerScanning.value = false
+        _cleanerScanStatus.value = StorageScanStatus.CANCELLED
+        _cleanerScanProgress.value = if (partial.isNotEmpty()) {
+            "Cancelado · ${partial.size} resultado(s) parciales guardados"
+        } else {
+            "Revisión cancelada"
+        }
     }
 
     fun scanCleanerDirectories() {

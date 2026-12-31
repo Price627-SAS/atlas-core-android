@@ -117,10 +117,12 @@ export function ConfirmModal({
               onConfirm();
               onClose();
             }}
-            className="px-4 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap rounded-[var(--ac-radius-sm)] transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ac-focus"
+            className={`px-4 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap rounded-full transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ac-focus ${
+              danger ? 'text-white' : ''
+            }`}
             style={{
               backgroundColor: danger ? 'var(--ac-danger)' : 'var(--ac-accent)',
-              color: danger ? '#FFFFFF' : 'var(--ac-accent-ink)',
+              color: danger ? undefined : 'var(--ac-accent-ink)',
             }}
           >
             {confirmLabel}

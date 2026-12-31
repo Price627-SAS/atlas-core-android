@@ -30,7 +30,7 @@ export function normalizeRoute(input: NavSection | AtlasRoute): AtlasRoute {
   if (raw.section === 'sistema') {
     return {
       section: 'sistema',
-      sistemaTab: raw.sistemaTab ?? 'temas',
+      sistemaTab: raw.sistemaTab ?? 'indice',
     };
   }
   if (raw.section === 'desarrollador') {
@@ -112,8 +112,9 @@ const LIMPIAR_SUB_LABELS: Record<LimpiarSubTab, string> = {
 };
 
 const SISTEMA_SUB_LABELS: Record<SistemaSubTab, string> = {
+  indice: 'Categorías',
   temas: 'Apariencia y temas',
-  permisos: 'Permisos',
+  permisos: 'Permisos y puentes',
   idioma: 'Idiomas',
   respaldo: 'Respaldo',
   creditos: 'Créditos',
@@ -153,8 +154,10 @@ export function getRouteBreadcrumbItems(route: AtlasRoute): BreadcrumbItem[] {
     case 'sistema':
       return [
         home,
-        { label: 'Ajustes', route: { section: 'sistema', sistemaTab: 'temas' } },
-        ...(route.sistemaTab ? [{ label: SISTEMA_SUB_LABELS[route.sistemaTab], route }] : []),
+        { label: 'Sistema', route: { section: 'sistema', sistemaTab: 'indice' } },
+        ...(route.sistemaTab && route.sistemaTab !== 'indice'
+          ? [{ label: SISTEMA_SUB_LABELS[route.sistemaTab], route }]
+          : []),
       ];
     case 'diario':
       return [home, { label: 'Diario', route }];
@@ -174,13 +177,14 @@ export function isSecondaryRoute(route: AtlasRoute): boolean {
   if (
     route.section === 'modulos' ||
     route.section === 'desarrollador' ||
-    route.section === 'sistema' ||
     route.section === 'diario' ||
     route.section === 'auditoria'
   ) {
     return true;
   }
-  if (route.section === 'limpiar' && route.limpiarTab && route.limpiarTab !== 'memoria') return true;
+  if (route.section === 'sistema') {
+    return Boolean(route.sistemaTab && route.sistemaTab !== 'indice');
+  }
   return false;
 }
 

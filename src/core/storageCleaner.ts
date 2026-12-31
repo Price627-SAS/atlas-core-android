@@ -567,3 +567,110 @@ export function permanentlyDeleteTrashItem(
   return { remainingBatches: next, purgedBytes, freedBytes, blockedReason: null };
 }
 
+export const TRASH_RETENTION_DAYS = 7;
+
+export function computeTrashExpiryMs(createdAtMs: number, retentionDays: number = TRASH_RETENTION_DAYS): number {
+  return createdAtMs + Math.max(1, retentionDays) * 86_400_000;
+}
+
+export interface CancellableScanProgress {
+  currentFolder: string;
+  percent: number;
+  foldersDone: number;
+  foldersTotal: number;
+  itemsFound: number;
+  foundBytes: number;
+}
+
+export interface CancellableScanResult<T extends { sizeBytes: number }> {
+  items: T[];
+  cancelled: boolean;
+  timedOutFolders: string[];
+  cleanedUp: boolean;
+  foundBytes: number;
+}
+
+/**
+ * Atlas Core v4.4.0 — Escaneo cooperativo cancelable con AbortController,
+ * timeout por carpeta, preservación de resultados parciales y limpieza de recursos.
+ */
+export async function scanStorageCancellable<T extends { sizeBytes: number }>(
+  folders: { name: string; read: (signal: AbortSignal) => Promise<T[]> }[],
+  options: {
+    signal?: AbortSignal;
+    perFolderTimeoutMs?: number;
+    onProgress?: (progress: CancellableScanProgress) => void;
+    onCleanup?: () => void;
+  } = {},
+): Promise<CancellableScanResult<T>> {
+  const { signal, perFolderTimeoutMs = 8000, onProgress, onCleanup } = options;
+  const collected: T[] = [];
+  const timedOutFolders: string[] = [];
+  let cancelled = false;
+  let cleanedUp = false;
+  const total = Math.max(1, folders.length);
+
+  try {
+    for (let i = 0; i < folders.length; i += 1) {
+      if (signal?.aborted) {
+        cancelled = true;
+        break;
+      }
+      const folder = folders[i];
+      onProgress?.({
+        currentFolder: folder.name,
+        percent: Math.min(99, Math.round((i / total) * 100)),
+        foldersDone: i,
+        foldersTotal: folders.length,
+        itemsFound: collected.length,
+        foundBytes: collected.reduce((acc, item) => acc + item.sizeBytes, 0),
+      });
+
+      const localController = new AbortController();
+      const onParentAbort = () => localController.abort();
+      signal?.addEventListener('abort', onParentAbort, { once: true });
+
+      let timerId: ReturnType<typeof globalThis.setTimeout> | undefined;
+      let timedOut = false;
+      try {
+        const chunk = await Promise.race<T[] | null>([
+          folder.read(localController.signal),
+          new Promise<null>((resolve) => {
+            timerId = globalThis.setTimeout(() => {
+              timedOut = true;
+              localController.abort();
+              resolve(null);
+            }, perFolderTimeoutMs);
+          }),
+        ]);
+
+        if (signal?.aborted) {
+          cancelled = true;
+          if (chunk) collected.push(...chunk);
+          break;
+        }
+        if (chunk === null || timedOut) {
+          timedOutFolders.push(folder.name);
+        } else {
+          collected.push(...chunk);
+        }
+      } finally {
+        if (timerId !== undefined) globalThis.clearTimeout(timerId);
+        signal?.removeEventListener('abort', onParentAbort);
+      }
+    }
+  } finally {
+    cleanedUp = true;
+    onCleanup?.();
+  }
+
+  return {
+    items: collected,
+    cancelled,
+    timedOutFolders,
+    cleanedUp,
+    foundBytes: collected.reduce((acc, item) => acc + item.sizeBytes, 0),
+  };
+}
+
+

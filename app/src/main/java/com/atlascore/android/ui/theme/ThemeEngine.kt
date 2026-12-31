@@ -269,7 +269,7 @@ object UnifiedThemeCatalog {
         UnifiedThemeEntry(
             id = "preset.amoled",
             name = "AMOLED Puro",
-            subtitle = "Negro real #000000 para ahorro en pantallas OLED",
+            subtitle = "Negro puro para ahorro en pantallas compatibles",
             category = ThemeCategory.AMOLED,
             isDark = true,
             primaryHex = "#2DD4BF",

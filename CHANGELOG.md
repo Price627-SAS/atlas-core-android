@@ -2,6 +2,20 @@
 
 Todos los cambios relevantes del APK nativo (`com.atlascore.android`) y del espejo web.
 
+## [4.4.0] — 2026-12-31 (versionCode 4400)
+Fase 2 «Verdad del motor», rediseño total «Atlas Vivo» y 5 correcciones raíz detectadas en Honor MagicOS v4.3.0 (`schemaVersion = 29` conservado, catálogo ECDSA P-256 `4.2.3` intacto):
+- **Escáner real cancelable (`AtlasStorageCleaner` / `storageCleaner.ts`)**: corrutina cancelable real (`Job` + `ensureActive`), timeout por carpeta (`8 s`) y tope SAF (`14 s`), progreso dinámico (72–79 %) mostrando la carpeta actual, cancelación inmediata (`<1 s`), preservación de resultados parciales aprovechables, agrupación por seguridad/origen y caducidad de papelera de 7 días.
+- **Redirecciones verificadas por OEM (`TruthEngine` / `OemPermissionGuides`)**: contratos de intents por fabricante que evitan la trampa de `SubSettings` en Honor/MagicOS al abrir *Servicios en ejecución*; si no existe ruta exacta, lo informa honestamente en lugar de abrir una pestaña equivocada.
+- **Fuente única de verdad (cero contradicciones)**:
+  - `UnifiedShizukuTruth`: si el puente está activo (`UID 2000`), nunca muestra «Shizuku: No».
+  - `UnifiedBatteryTruth`: un único estado coherente (nunca «En uso» y «En descarga» a la vez).
+  - `UnifiedThermalTruth`: umbral unificado `ThermalGuard.NORMAL_MAX_CELSIUS` (`38 °C`) y limpieza automática de pausas térmicas obsoletas (a `29 °C` nunca aparece pausado).
+  - `UnifiedDisplayTruth`: resolución, DPI y ancho mínimo (`sw dp`) coherentes entre sí.
+  - Semáforo honesto (`TrafficLightStatus`: verde verificado, amarillo sin verificar, gris no disponible, rojo falló; el amarillo nunca se muestra en verde).
+- **Rediseño «Atlas Vivo» (Material 3 Expressive)**: tokens semánticos por área (claro/oscuro), barra superior mínima (logo, buscador global y chip honesto de Shizuku), sin botón *Volver* en rutas principales (*Inicio*), barra flotante inferior de **4 destinos (*Inicio / Limpiar / Juegos / Sistema*)** con riel lateral en escritorio (*Catálogo* y *Diario*), Hero con saludo dinámico, frase diaria + *Otra*, anillo de estado real y «Comprobar estado» (*Todo listo* solo si `allClearVerified`), botón *Deshacer último cambio* en Inicio y 6 tarjetas Bento con tinte por área.
+- **Cero jerga en Principiante y cero huella de IA**: etiqueta visible `Guardian AI` → `Guardia térmica`; filtro anti-jerga ampliado (`Binder`, `API_V23`, `AIDL`, `activity-alias`, `#000000`, `w-t-a`, `SubSettings`); eliminado botón duplicado de carpeta tras autorizar almacenamiento.
+- **Matriz de compatibilidad OEM v4.4 y pruebas**: `OEM_COMPAT_MATRIX_V44` (Honor, Samsung, Xiaomi, Pixel, Motorola) visible en Diario; nuevos tests unitarios JVM (`V440ScannerCancellationTest`, `V440RedirectIntentsTest`, `V440TruthAndContradictionsTest`), `androidTest` (`V440AtlasVivoSmokeTest`) y web (`tests/v440-truth-and-scanner.test.ts`).
+
 ## [4.3.0] — 2026-12-28 (versionCode 4300)
 Cierre de seguridad, estabilidad, red dual-stack y publicación (`schemaVersion = 29` conservado, catálogo ECDSA P-256 `4.2.3` intacto):
 - **Fase 0 · Gradle Wrapper y CI desacoplado**: Wrapper `8.10.2` completo y versionado (`gradlew`, `gradlew.bat`, `gradle-wrapper.properties`, `gradle-wrapper.jar`); job `ci` (PR y push a `main`) desacoplado de secretos `RELEASE_*` (`contents: read`); secretos de firma y `contents: write` restringidos a tags `v*` / `publish-release` con `make_latest: "true"`.

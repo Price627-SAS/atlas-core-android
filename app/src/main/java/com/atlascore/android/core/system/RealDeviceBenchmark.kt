@@ -86,34 +86,19 @@ data class BenchmarkComparisonReport(
 object RealDeviceBenchmark {
 
     fun evaluateThermalGuard(tempCelsius: Float?): ThermalGuardState {
-        if (tempCelsius == null || tempCelsius.isNaN() || tempCelsius <= 0f) {
-            return ThermalGuardState(
-                tier = ThermalGuardTier.UNAVAILABLE,
-                label = "No disponible",
-                shouldPauseHeavyTasks = false,
-                plainAdvice = "No se pudo leer la temperatura real del sensor en este momento."
-            )
+        val truth = TruthEngine.deriveThermalTruth(tempCelsius)
+        val tier = when {
+            truth.tempCelsius == null -> ThermalGuardTier.UNAVAILABLE
+            truth.zone == com.atlascore.android.core.model.ThermalZone.CRITICAL -> ThermalGuardTier.CRITICAL
+            truth.zone == com.atlascore.android.core.model.ThermalZone.CAUTION -> ThermalGuardTier.CAUTION
+            else -> ThermalGuardTier.NORMAL
         }
-        return when {
-            tempCelsius >= 42f -> ThermalGuardState(
-                tier = ThermalGuardTier.CRITICAL,
-                label = "Crítico (≥42 °C)",
-                shouldPauseHeavyTasks = true,
-                plainAdvice = "El equipo está muy caliente. Pausamos tareas pesadas para proteger batería y pantalla."
-            )
-            tempCelsius >= 39f -> ThermalGuardState(
-                tier = ThermalGuardTier.CAUTION,
-                label = "Precaución (39–41 °C)",
-                shouldPauseHeavyTasks = true,
-                plainAdvice = "La temperatura está subiendo. Conviene pausar pruebas y tareas exigentes unos minutos."
-            )
-            else -> ThermalGuardState(
-                tier = ThermalGuardTier.NORMAL,
-                label = "Normal (≤38 °C)",
-                shouldPauseHeavyTasks = false,
-                plainAdvice = "Temperatura fresca y segura para usar tu equipo con normalidad."
-            )
-        }
+        return ThermalGuardState(
+            tier = tier,
+            label = truth.label,
+            shouldPauseHeavyTasks = truth.shouldPauseHeavyTasks,
+            plainAdvice = truth.plainAdvice
+        )
     }
 
     /**
@@ -293,7 +278,7 @@ object RealDeviceBenchmark {
         )
 
         val recs = mutableListOf<BenchmarkRecommendation>()
-        if (tempCelsius >= 39f) {
+        if (tempCelsius > com.atlascore.android.core.security.ThermalGuard.NORMAL_MAX_CELSIUS) {
             recs += BenchmarkRecommendation(
                 id = "rec.cool",
                 title = "Enfriar el teléfono antes de exigir rendimiento",
@@ -329,7 +314,7 @@ object RealDeviceBenchmark {
                 routeKey = "PROFILE_AHORRO"
             )
         }
-        if (supportedMaxHz != null && current.refreshHz.roundToInt() < supportedMaxHz && tempCelsius < 39f) {
+        if (supportedMaxHz != null && current.refreshHz.roundToInt() < supportedMaxHz && tempCelsius <= com.atlascore.android.core.security.ThermalGuard.NORMAL_MAX_CELSIUS) {
             recs += BenchmarkRecommendation(
                 id = "rec.hz",
                 title = "Subir fluidez visual o elegir perfil Diario/Jugar",
