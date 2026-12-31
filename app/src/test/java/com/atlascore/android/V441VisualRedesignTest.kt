@@ -108,8 +108,19 @@ class V441VisualRedesignTest {
             "app/src/main/java/com/atlascore/android/ui/components/V4SingularityComponents.kt"
         ).readText()
         assertTrue(v4Components.contains("Escenario en vivo"))
-        assertTrue(v4Components.contains("AtlasOrbitalHeroGauge("))
+        assertTrue(v4Components.contains("AtlasSculptedHeroShape"))
+        assertTrue(v4Components.contains("AtlasSculptedButtonShape"))
+        assertTrue(v4Components.contains("AtlasSculptedCardShape"))
+        assertTrue(v4Components.contains("AtlasExpressiveIcon("))
         assertTrue(v4Components.contains("LauncherIconManager.variants.chunked(2)"))
         assertTrue(v4Components.contains("AtlasMark("))
+
+        val galleryStart = v4Components.indexOf("LauncherIconManager.variants.chunked(2)")
+        assertTrue("Launcher icon gallery block must exist", galleryStart >= 0)
+        val galleryEnd = v4Components.indexOf("SessionBenchmarkCard", galleryStart)
+            .let { if (it > galleryStart) it else v4Components.length }
+        val galleryBlock = v4Components.substring(galleryStart, galleryEnd)
+        assertFalse("Launcher icon gallery must not truncate names with ellipsis", galleryBlock.contains("TextOverflow.Ellipsis"))
+        assertFalse("Launcher icon gallery must not clip names or subtitles with maxLines", galleryBlock.contains("maxLines"))
     }
 }

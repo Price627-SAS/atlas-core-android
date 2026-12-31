@@ -485,14 +485,12 @@ fun ThemeSelectorCard(
                                     variant.label,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) ac.accent else ac.ink,
-                                    maxLines = 2
+                                    color = if (active) ac.accent else ac.ink
                                 )
                                 Text(
                                     variant.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ac.inkMuted,
-                                    maxLines = 2
+                                    color = ac.inkMuted
                                 )
                             }
                         }
