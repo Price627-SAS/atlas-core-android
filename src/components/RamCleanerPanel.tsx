@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Cpu, ShieldCheck, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
-import { executeRamCleanup, RamCleanResult, RamCleanerLevel } from '../core/ramCleaner';
+import {
+  executeRamCleanup,
+  NOVA_RECOVERY_STEPS_BEGINNER,
+  PROTECTED_RAM_APPS,
+  RamCleanResult,
+  RamCleanerLevel,
+} from '../core/ramCleaner';
 import { AtlasSwitch } from './AtlasSwitch';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -13,12 +19,25 @@ export function RamCleanerPanel() {
   const [confirmMaxima, setConfirmMaxima] = useState(false);
   const [confirmStandard, setConfirmStandard] = useState(false);
   const [includeGamesInMaxima, setIncludeGamesInMaxima] = useState(false);
+  const [unlockedProtectedIds, setUnlockedProtectedIds] = useState<string[]>([]);
+  const [showProtectedList, setShowProtectedList] = useState(false);
+  const [showRecoveryGuide, setShowRecoveryGuide] = useState(false);
   const [lastResult, setLastResult] = useState<RamCleanResult | null>(null);
   const [guardMessage, setGuardMessage] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(true);
-  const [showNonClosable, setShowNonClosable] = useState(true);
+  const [showProtectedReport, setShowProtectedReport] = useState(true);
+  const [showNonClosable, setShowNonClosable] = useState(false);
 
-  const runCleanup = async (targetLevel: RamCleanerLevel, confirmed: boolean, includeGames: boolean) => {
+  const toggleUnlock = (id: string) => {
+    setUnlockedProtectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  const runCleanup = async (
+    targetLevel: RamCleanerLevel,
+    confirmed: boolean,
+    includeGames: boolean,
+    unlockedIds: string[],
+  ) => {
     const telemetry = state.telemetry;
     const res = executeRamCleanup(
       targetLevel,
@@ -29,6 +48,7 @@ export function RamCleanerPanel() {
       telemetry.charging,
       confirmed,
       includeGames,
+      unlockedIds,
     );
 
     if (res.thermalBlocked || res.batteryBlocked) {
@@ -39,6 +59,7 @@ export function RamCleanerPanel() {
     }
 
     if (!confirmed) {
+      setUnlockedProtectedIds([]);
       if (targetLevel === 'maxima') {
         setConfirmMaxima(true);
       } else {
@@ -56,7 +77,7 @@ export function RamCleanerPanel() {
           ? `Boost RAM · Máxima (vista previa web; cierre real en APK)`
           : `Boost RAM · ${targetLevel === 'suave' ? 'Suave' : 'Fuerte'} (vista previa web)`,
       moduleId: 'atlas.ram_booster',
-      command: `boost:${targetLevel} games=${includeGames ? '1' : '0'} preview=web`,
+      command: `boost:${targetLevel} games=${includeGames ? '1' : '0'} unlocked=${unlockedIds.length} preview=web`,
       risk: targetLevel === 'maxima' ? 'Riesgo' : 'Normal',
       requiresUid2000: false,
       reversible: false,
@@ -64,6 +85,8 @@ export function RamCleanerPanel() {
       apply: (s) => s,
     });
   };
+
+  const overridableApps = PROTECTED_RAM_APPS.filter((item) => item.canOverrideIndividually);
 
   return (
     <div className="ac-surface p-6 space-y-5">
@@ -78,8 +101,8 @@ export function RamCleanerPanel() {
             </h2>
             <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5">
               {isBeginner
-                ? 'En el teléfono te pide confirmar antes de cerrar apps y te muestra cuáles sí se cerraron y cuáles Android protegió.'
-                : 'Cierra apps de usuario/sistema según nivel con confirmación previa, midiendo memoria libre antes y después.'}
+                ? 'En el teléfono te pide confirmar antes de cerrar apps, cuida tus gestos y accesibilidad, y te muestra el resultado real.'
+                : 'Cierra apps no protegidas según nivel con confirmación previa, omitiendo `am kill-all` cuando existen launcher o servicios de accesibilidad activos.'}
             </p>
           </div>
         </div>
@@ -116,6 +139,62 @@ export function RamCleanerPanel() {
         </div>
       </div>
 
+      {/* Protected apps card — always intact even in Máxima */}
+      <div className="p-4 rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface-2)] space-y-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-[var(--ac-ok)]">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>Protegidas en todos los niveles ({PROTECTED_RAM_APPS.length} categorías)</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowProtectedList((v) => !v)}
+            className="text-[11px] font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
+          >
+            {showProtectedList ? 'Ocultar detalle' : 'Ver qué se protege y por qué'}
+          </button>
+        </div>
+        <p className="text-[11px] text-[var(--ac-ink-muted)] leading-relaxed">
+          Incluso en <strong>Máxima</strong>, Atlas protege tu pantalla de inicio y gestos (ej. Nova Launcher), accesibilidad (doble toque para apagar), teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas Core.
+        </p>
+        {showProtectedList && (
+          <ul className="space-y-1.5 pt-2 border-t border-[var(--ac-border)]">
+            {PROTECTED_RAM_APPS.map((item) => (
+              <li key={item.id} className="text-[11px] text-[var(--ac-ink-muted)]">
+                • <strong className="text-[var(--ac-ink)]">{item.name}:</strong>{' '}
+                {isBeginner ? item.reasonBeginner : item.reasonAdvanced}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Recovery guide for users affected by v4.4.0 Nova double-tap stop */}
+      <div className="p-4 rounded-[14px] border border-[var(--ac-warn)]/40 bg-[var(--ac-warn-soft)] space-y-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-[var(--ac-warn)]">
+            ¿Dejó de funcionar el doble toque para apagar en Nova Launcher?
+          </strong>
+          <button
+            type="button"
+            onClick={() => setShowRecoveryGuide((v) => !v)}
+            className="text-[11px] font-semibold text-[var(--ac-accent)] hover:underline ac-focus"
+          >
+            {showRecoveryGuide ? 'Ocultar guía' : 'Cómo recuperarlo'}
+          </button>
+        </div>
+        {showRecoveryGuide && (
+          <div className="space-y-1.5 pt-2 border-t border-[var(--ac-warn)]/30 text-[11px] text-[var(--ac-ink)]">
+            {NOVA_RECOVERY_STEPS_BEGINNER.map((step) => (
+              <p key={step}>{step}</p>
+            ))}
+            <p className="text-[var(--ac-ink-muted)] pt-1">
+              Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; en la app Android hay un botón directo a Accesibilidad.
+            </p>
+          </div>
+        )}
+      </div>
+
       {guardMessage && (
         <p className="text-xs p-3 rounded-[var(--ac-radius-sm)] bg-[var(--ac-danger-soft)] text-[var(--ac-danger)] border border-[var(--ac-danger)]/40 leading-relaxed">
           {guardMessage}
@@ -135,12 +214,12 @@ export function RamCleanerPanel() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="p-3 rounded-[10px] bg-[var(--ac-surface)] border border-[var(--ac-border)]">
-              <p className="text-[10px] text-[var(--ac-ink-muted)]">RAM libre antes</p>
-              <p className="font-semibold font-mono-tabular text-[var(--ac-ink)] mt-0.5">N/D en navegador (en APK: MemoryInfo)</p>
+              <p className="text-[10px] text-[var(--ac-ink-muted)]">RAM libre antes / después</p>
+              <p className="font-semibold font-mono-tabular text-[var(--ac-ink)] mt-0.5">No disponible en web (en APK: MemoryInfo real)</p>
             </div>
             <div className="p-3 rounded-[10px] bg-[var(--ac-surface)] border border-[var(--ac-border)]">
-              <p className="text-[10px] text-[var(--ac-ink-muted)]">RAM libre después / diferencia</p>
-              <p className="font-semibold font-mono-tabular text-[var(--ac-ink)] mt-0.5">N/D en navegador (cero cifras inventadas)</p>
+              <p className="text-[10px] text-[var(--ac-ink-muted)]">Comprobación de launcher y accesibilidad</p>
+              <p className="font-semibold font-mono-tabular text-[var(--ac-ok)] mt-0.5">En APK: read-back real tras cada Boost</p>
             </div>
           </div>
 
@@ -152,14 +231,21 @@ export function RamCleanerPanel() {
               onClick={() => setShowClosed((v) => !v)}
               className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-ok)]"
             >
-              Objetivos a cerrar ({lastResult.closedPreview.length})
+              Objetivos ({lastResult.closedPreview.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowProtectedReport((v) => !v)}
+              className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-accent)]"
+            >
+              Protegidas ({lastResult.protectedPreview.length})
             </button>
             <button
               type="button"
               onClick={() => setShowNonClosable((v) => !v)}
               className="ac-btn-secondary px-3 py-1.5 text-[11px] font-semibold text-[var(--ac-warn)]"
             >
-              No cerrables / excluidas ({lastResult.nonClosablePreview.length})
+              No cerrables ({lastResult.nonClosablePreview.length})
             </button>
           </div>
 
@@ -168,6 +254,16 @@ export function RamCleanerPanel() {
               {lastResult.closedPreview.map((app) => (
                 <div key={app.packageName} className="text-[11px] text-[var(--ac-ok)]">
                   • <strong>{app.label}</strong>{app.isSystem ? ' [Sistema]' : ''} — {app.reason}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showProtectedReport && (
+            <div className="space-y-1 pt-2 border-t border-[var(--ac-border)]">
+              {lastResult.protectedPreview.map((app) => (
+                <div key={app.packageName} className="text-[11px] text-[var(--ac-accent)]">
+                  • <strong>{app.label}</strong> — {app.reason}
                 </div>
               ))}
             </div>
@@ -190,10 +286,10 @@ export function RamCleanerPanel() {
         <ShieldCheck className="w-4 h-4 text-[var(--ac-accent)] shrink-0 mt-0.5" />
         <p className="text-[var(--ac-ink-muted)] leading-relaxed">
           {level === 'maxima'
-            ? 'Nivel Máxima (!): intenta cerrar ABSOLUTAMENTE todas las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Refresca cachés y memoria del sistema. Requiere doble confirmación.'
+            ? 'Nivel Máxima (!): intenta cerrar apps de usuario y sistema cerrables, pero MANTIENE PROTEGIDAS tu pantalla de inicio, accesibilidad, teclado, Shizuku, VPN, bancos, alarmas y Atlas salvo desbloqueo individual. Requiere doble confirmación.'
             : level === 'fuerte'
-              ? 'Nivel Fuerte: detiene todas las apps de usuario no esenciales (force-stop vía Shizuku o API estándar) y recorta cachés internas.'
-              : 'Nivel Suave: limpieza ligera de tareas inactivas respetando banca, mensajería, juegos y apps de sistema.'}
+              ? 'Nivel Fuerte: detiene apps de usuario no protegidas y recorta cachés internas, omitiendo `am kill-all` cuando hay launcher o accesibilidad activos.'
+              : 'Nivel Suave: limpieza ligera de tareas inactivas respetando todas tus apps protegidas y juegos.'}
         </p>
       </div>
 
@@ -204,7 +300,7 @@ export function RamCleanerPanel() {
 
         <button
           type="button"
-          onClick={() => runCleanup(level, false, includeGamesInMaxima)}
+          onClick={() => runCleanup(level, false, includeGamesInMaxima, [])}
           className={`px-5 py-2.5 rounded-[var(--ac-radius-sm)] text-xs font-bold min-h-[42px] inline-flex items-center gap-2 ac-focus ${
             level === 'maxima'
               ? 'bg-[var(--ac-danger)] text-white hover:opacity-95'
@@ -220,9 +316,9 @@ export function RamCleanerPanel() {
 
       <ConfirmModal
         open={confirmMaxima}
-        title="Boost Máximo — Doble confirmación (irreversible)"
-        description="En el APK Android intentará cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Puede cerrar banca, mensajería, notificaciones o trabajo sin guardar. Atlas Core nunca inyecta en juegos."
-        warning="Las apps que el núcleo Android/OEM impida cerrar se reportarán honestamente con su motivo exacto. En navegador solo se muestra la vista previa."
+        title="Boost Máximo — Doble confirmación"
+        description="En el APK Android intentará cerrar apps de usuario y sistema cerrables, manteniendo protegidas tu pantalla de inicio (ej. Nova), accesibilidad (doble toque), teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas Core."
+        warning="Se omite `am kill-all` cuando existen servicios de accesibilidad o launcher activos. En navegador solo se muestra la vista previa."
         requireSecondCheck
         danger
         secondCheckLabel="Entiendo el riesgo, que no se puede deshacer y deseo continuar."
@@ -230,15 +326,38 @@ export function RamCleanerPanel() {
         onClose={() => setConfirmMaxima(false)}
         onConfirm={() => {
           setConfirmMaxima(false);
-          runCleanup('maxima', true, includeGamesInMaxima);
+          runCleanup('maxima', true, includeGamesInMaxima, unlockedProtectedIds);
         }}
       >
-        <div className="p-3 rounded-[10px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
-          <AtlasSwitch
-            checked={includeGamesInMaxima}
-            onChange={setIncludeGamesInMaxima}
-            label="Incluir juegos abiertos (solo cierre normal, sin inyección)"
-          />
+        <div className="space-y-3">
+          <div className="p-3 rounded-[10px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+            <AtlasSwitch
+              checked={includeGamesInMaxima}
+              onChange={setIncludeGamesInMaxima}
+              label="Incluir juegos abiertos (solo cierre normal, sin inyección)"
+            />
+          </div>
+          <div className="p-3 rounded-[10px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2">
+            <p className="text-[11px] font-semibold text-[var(--ac-warn)]">
+              Desbloqueo individual opcional (apagado por defecto):
+            </p>
+            <div className="max-h-36 overflow-y-auto space-y-1.5">
+              {overridableApps.map((app) => (
+                <label key={app.id} className="flex items-start gap-2 text-[11px] text-[var(--ac-ink)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={unlockedProtectedIds.includes(app.id)}
+                    onChange={() => toggleUnlock(app.id)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong>{app.name}</strong>
+                    <span className="block text-[var(--ac-ink-muted)]">{app.reasonBeginner}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
       </ConfirmModal>
 
@@ -247,15 +366,15 @@ export function RamCleanerPanel() {
         title={`Confirmar Boost ${level === 'fuerte' ? 'Fuerte' : 'Suave'} (vista previa)`}
         description={
           level === 'fuerte'
-            ? 'En el APK Android intentará cerrar apps de usuario no esenciales y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso.'
-            : 'En el APK Android intentará cerrar apps inactivas en segundo plano respetando apps esenciales y juegos. Sin tu confirmación no se cierra ningún proceso.'
+            ? 'En el APK Android intentará cerrar apps de usuario no protegidas y recortar cachés internas. Sin tu confirmación no se cierra ningún proceso.'
+            : 'En el APK Android intentará cerrar apps inactivas en segundo plano respetando tus apps protegidas y juegos. Sin tu confirmación no se cierra ningún proceso.'
         }
         warning="En el navegador solo se muestra la vista previa del informe, sin cerrar procesos reales ni inventar MB liberados."
         confirmLabel={`Confirmar ${level === 'fuerte' ? 'Fuerte' : 'Suave'}`}
         onClose={() => setConfirmStandard(false)}
         onConfirm={() => {
           setConfirmStandard(false);
-          runCleanup(level, true, false);
+          runCleanup(level, true, false, []);
         }}
       />
     </div>

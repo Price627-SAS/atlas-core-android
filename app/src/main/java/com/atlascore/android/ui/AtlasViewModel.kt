@@ -107,8 +107,11 @@ import com.atlascore.android.core.system.DuplicateFileGroup
 import com.atlascore.android.core.system.GpuHardwareInfo
 import com.atlascore.android.core.system.GpuInspector
 import com.atlascore.android.core.system.HwuiRendererMode
+import com.atlascore.android.core.system.BoostProtectionEntry
 import com.atlascore.android.core.system.RamBoostReport
 import com.atlascore.android.core.system.RamCleanLevel
+import com.atlascore.android.core.system.RunningServicesInspector
+import com.atlascore.android.core.system.RunningServicesSnapshot
 import com.atlascore.android.core.system.StorageOverviewReport
 import com.atlascore.android.core.system.TrashVaultBatch
 import com.atlascore.android.core.system.BenchmarkReport
@@ -385,6 +388,18 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _devOptionVerifications = MutableStateFlow<Map<String, StorageProbeStatus>>(emptyMap())
     val devOptionVerifications: StateFlow<Map<String, StorageProbeStatus>> = _devOptionVerifications.asStateFlow()
+
+    private val _runningServicesSnapshot = MutableStateFlow<RunningServicesSnapshot?>(null)
+    val runningServicesSnapshot: StateFlow<RunningServicesSnapshot?> = _runningServicesSnapshot.asStateFlow()
+
+    private val _runningServicesLoading = MutableStateFlow(false)
+    val runningServicesLoading: StateFlow<Boolean> = _runningServicesLoading.asStateFlow()
+
+    private val _runningServicesSheetOpen = MutableStateFlow(false)
+    val runningServicesSheetOpen: StateFlow<Boolean> = _runningServicesSheetOpen.asStateFlow()
+
+    private val _boostProtectedPreview = MutableStateFlow<List<BoostProtectionEntry>>(emptyList())
+    val boostProtectedPreview: StateFlow<List<BoostProtectionEntry>> = _boostProtectedPreview.asStateFlow()
 
     private val _trashBatches = MutableStateFlow<List<TrashVaultBatch>>(emptyList())
     val trashBatches: StateFlow<List<TrashVaultBatch>> = _trashBatches.asStateFlow()
@@ -1050,6 +1065,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
             val before = inspector.captureSnapshotSafe(sz).snapshot
             if (before.privilegeMode != PrivilegeMode.SHIZUKU_UID2000) {
                 _statusMessage.value = "Requiere Shizuku UID 2000 para liberar procesos en segundo plano."
+                return@launch
+            }
+            val protection = AtlasRamBooster.collectProtectionSnapshot(getApplication())
+            if (AtlasRamBooster.shouldSkipBlindKillAll(protection)) {
+                _statusMessage.value = "Omitido `am kill-all` para proteger tu launcher y accesibilidad (ej. doble toque). Usa Limpiar → Boost."
                 return@launch
             }
             val res = shizukuBridge.executeValidatedCommand(listOf("am", "kill-all"))
@@ -2845,6 +2865,51 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     fun openRunningServicesScreen() {
         val result = OemPermissionGuides.openRunningServicesWithDetail(getApplication())
         _statusMessage.value = result.explanation
+    }
+
+    fun openRunningServicesInspector() {
+        _runningServicesSheetOpen.value = true
+        refreshRunningServicesInApp()
+    }
+
+    fun dismissRunningServicesInspector() {
+        _runningServicesSheetOpen.value = false
+    }
+
+    fun refreshRunningServicesInApp() {
+        if (!_runningServicesLoading.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val sz = shizukuBridge.queryStatus()
+                val szOk = sz.binderAlive && sz.permissionGranted
+                val snap = RunningServicesInspector.inspectReal(
+                    context = getApplication(),
+                    shizukuAvailable = szOk,
+                    execShizukuOutput = { argv ->
+                        val res = shizukuBridge.executeValidatedCommand(argv, 20L)
+                        if (res.exitCode == 0) res.stdout else null
+                    }
+                )
+                _runningServicesSnapshot.value = snap
+                _statusMessage.value = snap.sourceDetail
+            } finally {
+                _runningServicesLoading.value = false
+            }
+        }
+    }
+
+    fun refreshBoostProtectedPreview(level: RamCleanLevel) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _boostProtectedPreview.value = AtlasRamBooster.previewProtectedApps(getApplication(), level)
+        }
+    }
+
+    fun openAccessibilitySettingsForRecovery() {
+        if (!AtlasRamBooster.openAccessibilitySettings(getApplication())) {
+            _statusMessage.value = "Abre Ajustes → Accesibilidad para reactivar el servicio de tu launcher."
+        } else {
+            _statusMessage.value = "Se abrió Accesibilidad. Apaga y vuelve a encender tu launcher o servicio si dejó de responder."
+        }
     }
 
     fun openDeveloperSettingsScreen() {
@@ -5417,7 +5482,8 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         level: RamCleanLevel,
         doubleConfirmed: Boolean,
         includeGamesInMaxima: Boolean = false,
-        userConfirmed: Boolean = doubleConfirmed
+        userConfirmed: Boolean = doubleConfirmed,
+        explicitlyUnlockedProtectedPackages: Set<String> = emptySet()
     ) {
         if (!_ramBoosting.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -5437,6 +5503,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     shizukuAvailable = szOk,
                     includeGamesInMaxima = includeGamesInMaxima,
                     userConfirmed = userConfirmed,
+                    explicitlyUnlockedProtectedPackages = explicitlyUnlockedProtectedPackages,
+                    execShizukuOutput = { argv ->
+                        val res = shizukuBridge.executeValidatedCommand(argv, 6L)
+                        if (res.exitCode == 0) res.stdout else null
+                    },
                     execShizuku = { argv ->
                         val res = shizukuBridge.executeValidatedCommand(argv, 8L)
                         res.exitCode == 0
@@ -5452,11 +5523,12 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                 if (report.blockedByGuardReason == null) {
                     val beforeMb = report.beforeAvailBytes / (1024L * 1024L)
                     val afterMb = report.afterAvailBytes / (1024L * 1024L)
+                    val readBackDetail = report.readBack?.honestSummary ?: "Sin read-back"
                     val entry = JournalEntry(
                         id = "tx_${UUID.randomUUID().toString().take(8)}",
                         seq = (_journal.value.maxOfOrNull { it.seq } ?: 0L) + 1L,
                         timestampIso = Instant.now().toString(),
-                        action = "Boost RAM (${level.label}) · ${report.closedApps.size} cerrada(s), ${report.nonClosableApps.size} no cerrable(s)",
+                        action = "Boost RAM (${level.label}) · ${report.closedApps.size} cerrada(s), ${report.protectedApps.size} protegida(s), ${report.nonClosableApps.size} no cerrable(s)",
                         moduleId = "atlas.ram_booster",
                         command = "boost:${level.name.lowercase()} bridge=${report.bridgeUsed.name}",
                         risk = if (level == RamCleanLevel.MAXIMA) RiskLevel.RIESGO else RiskLevel.NORMAL,
@@ -5466,7 +5538,7 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         keyPath = "ram.boost.${level.name.lowercase()}",
                         beforeValue = "$beforeMb MB libres",
                         afterValue = "$afterMb MB libres (${AtlasRamBooster.formatRamDelta(report.reclaimedBytes)})",
-                        diagnosticDetail = "${report.cacheTrimResult} | No cerrables: ${report.nonClosableApps.size}",
+                        diagnosticDetail = "${report.cacheTrimResult} | $readBackDetail | Protegidas: ${report.protectedApps.size} | No cerrables: ${report.nonClosableApps.size}",
                         steps = emptyList(),
                         prevHash = _journal.value.firstOrNull()?.hash ?: AtlasDefaults.GENESIS_HASH,
                         hash = ""

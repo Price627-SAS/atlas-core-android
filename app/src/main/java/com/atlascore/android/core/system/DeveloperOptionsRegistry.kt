@@ -327,11 +327,11 @@ object DeveloperOptionsRegistry {
             id = "dev.running_services",
             category = DevOptionCategory.DIAGNOSTICO,
             title = "Servicios en ejecución (Android)",
-            plainDescription = "Abre el monitor real de procesos y memoria en uso del sistema operativo.",
+            plainDescription = "Abre el visor integrado de RAM (Sistema / Apps / Libre), procesos y servicios reales. En Honor/MagicOS el acceso del sistema abre «Todas las aplicaciones».",
             normalValue = "intent",
             optimalValue = "intent",
             normalLabel = "Solo inspección",
-            optimalLabel = "Abrir Servicios en ejecución",
+            optimalLabel = "Ver Servicios y RAM en Atlas",
             risk = RiskLevel.SEGURO,
             riskNote = "Acceso directo seguro; si el fabricante oculta la ruta abre Opciones de desarrollador.",
             requirement = DevOptionRequirement.SYSTEM_SETTINGS_ONLY

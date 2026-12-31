@@ -8,6 +8,7 @@ import {
   Search,
   ShieldCheck,
   Sliders,
+  X,
 } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import {
@@ -79,6 +80,7 @@ export function DesarrolladorView({
     }
   }, [initialQuery]);
   const [overrides, setOverrides] = useState<Record<string, { value: string; label: string; kind: 'normal' | 'optimal' }>>({});
+  const [showRunningServicesModal, setShowRunningServicesModal] = useState(false);
   const [pendingAction, setPendingAction] = useState<{
     spec: DeveloperOptionSpec;
     targetKind: 'normal' | 'optimal' | 'revert';
@@ -99,6 +101,10 @@ export function DesarrolladorView({
   }, [selectedCategory, query]);
 
   const executeOptionChange = async (spec: DeveloperOptionSpec, targetKind: 'normal' | 'optimal' | 'revert') => {
+    if (spec.id === 'dev.running_services') {
+      setShowRunningServicesModal(true);
+      return;
+    }
     if (spec.requirement === 'Solo Ajustes de Android' || spec.requirement === 'Solo lectura / Ajustes') {
       pushToast(
         `${spec.title}: en el navegador solo es informativo; en Android abre ${spec.optimalLabel} o la ruta del sistema.`,
@@ -205,12 +211,7 @@ export function DesarrolladorView({
           </button>
           <button
             type="button"
-            onClick={() =>
-              pushToast(
-                'Ruta Android: Servicios en ejecución (RunningServices) con respaldo automático a Opciones de desarrollador.',
-                'info',
-              )
-            }
+            onClick={() => setShowRunningServicesModal(true)}
             className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
           >
             <Activity className="w-3.5 h-3.5" />
@@ -416,9 +417,60 @@ export function DesarrolladorView({
       <div className="p-4 rounded-[16px] border border-[var(--ac-border)] bg-[var(--ac-surface)] flex items-start gap-2.5 text-xs text-[var(--ac-ink-muted)]">
         <AlertTriangle className="w-4 h-4 text-[var(--ac-warn)] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          Algunas opciones dependen de la versión de Android o de políticas del fabricante (Honor MagicOS, Xiaomi HyperOS, Samsung One UI). Si una clave devuelve permiso denegado o falla la verificación posterior, Atlas Core no marcará la acción como aplicada.
+          Algunas opciones dependen de la versión de Android o de políticas del fabricante (Honor MagicOS, Xiaomi HyperOS, Samsung One UI). En Honor/MagicOS, el acceso directo del sistema a Servicios en ejecución abre «Todas las aplicaciones», por eso la app Android incluye su propio visor real de memoria (Sistema / Apps / Libre) y servicios.
         </p>
       </div>
+
+      {showRunningServicesModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="running-services-web-title"
+        >
+          <div className="ac-surface w-full max-w-md p-5 space-y-4 border border-[var(--ac-border-strong)]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 id="running-services-web-title" className="font-display text-base font-bold text-[var(--ac-ink)]">
+                  Servicios y RAM en ejecución
+                </h2>
+                <p className="text-[11px] text-[var(--ac-ink-muted)]">
+                  Visor integrado de Atlas Core (v4.4.1)
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar"
+                onClick={() => setShowRunningServicesModal(false)}
+                className="p-1.5 rounded-[10px] text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)] ac-focus"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-[12px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] space-y-2 text-xs">
+              <p className="font-semibold text-[var(--ac-ink)]">No disponible en web (sí en la app Android)</p>
+              <p className="text-[var(--ac-ink-muted)] leading-relaxed">
+                El navegador no puede leer la memoria real ni los servicios activos de Android. En el APK Android, este visor mide <strong>Sistema / Aplicaciones / Libre</strong> (vía <span className="font-mono-tabular">MemoryInfo</span> + Shizuku <span className="font-mono-tabular">dumpsys meminfo</span>) y lista cada app con RAM, procesos y servicios reales sin mostrar cifras inventadas.
+              </p>
+            </div>
+
+            <div className="p-3 rounded-[12px] bg-[var(--ac-warn-soft)] border border-[var(--ac-warn)]/40 text-[11px] text-[var(--ac-ink)] leading-relaxed">
+              <strong>Honor / MagicOS:</strong> el botón «Servicios en ejecución» del sistema redirige a la lista alfabética «Todas las aplicaciones». En el APK, Atlas prioriza este visor integrado y deja el acceso a Ajustes solo como alternativa con aviso honesto.
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowRunningServicesModal(false)}
+                className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[36px] ac-focus"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

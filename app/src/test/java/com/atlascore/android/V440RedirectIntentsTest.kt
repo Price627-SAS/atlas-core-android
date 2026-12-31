@@ -10,7 +10,7 @@ import org.junit.Test
 class V440RedirectIntentsTest {
 
     @Test
-    fun runningServicesOnHonor_avoidsSubSettingsTrapFirstAndMarksFallbackHonestly() {
+    fun runningServicesOnHonor_avoidsSubSettingsAndRunningServicesTrapHonestly() {
         val specs = TruthEngine.buildRedirectIntentSpecs(
             destination = RedirectDestination.RUNNING_SERVICES,
             vendor = "Honor",
@@ -22,14 +22,16 @@ class V440RedirectIntentsTest {
             "Honor/MagicOS must not start with SubSettings fragment trap",
             first.className == "com.android.settings.SubSettings"
         )
-        assertTrue(first.isExactDestination)
-
-        val fallback = specs.last()
         assertFalse(
-            "Developer Options fallback must be honestly marked non-exact",
-            fallback.isExactDestination
+            "Honor/MagicOS must not pretend Settings\$RunningServicesActivity opens exact screen",
+            first.className == "com.android.settings.Settings\$RunningServicesActivity" && first.isExactDestination
         )
-        assertTrue(fallback.honestExplanation.contains("MagicOS"))
+        assertFalse(
+            "Honor/MagicOS fallback must be honestly marked non-exact",
+            first.isExactDestination
+        )
+        assertTrue(first.honestExplanation.contains("MagicOS"))
+        assertTrue(first.honestExplanation.contains("Todas las aplicaciones"))
     }
 
     @Test

@@ -5,7 +5,7 @@ import com.atlascore.android.core.security.ThermalGuard
 import kotlin.math.round
 
 /**
- * Fase 2 — "Verdad del motor" (Atlas Core v4.4.0)
+ * Fase 2 — "Verdad del motor" (Atlas Core v4.4.1)
  * Contratos puros verificables en JVM: fuente única de verdad para
  * semáforo honesto, Shizuku, batería, térmica, pantalla, redirecciones OEM
  * y matriz de compatibilidad (Honor / Samsung / Xiaomi / Pixel / Motorola).
@@ -346,8 +346,9 @@ object TruthEngine {
 
         return when (destination) {
             RedirectDestination.RUNNING_SERVICES -> buildList {
-                // On Honor/MagicOS, SubSettings with :settings:show_fragment can open the wrong tab.
-                // Prefer direct RunningServicesActivity classes first; mark any broader screen as non-exact!
+                // On Honor/MagicOS, public RunningServices intents (SubSettings AND Settings$RunningServicesActivity)
+                // succeed in startActivity() but silently land on the alphabetical "All apps" list!
+                // Therefore NEVER mark them exact on Honor/MagicOS. Recommend the in-app Atlas inspector first.
                 if (!isHonor) {
                     add(
                         RedirectIntentSpec(
@@ -360,40 +361,38 @@ object TruthEngine {
                             honestExplanation = "Se abrió la lista real de Servicios en ejecución del sistema."
                         )
                     )
-                }
-                add(
-                    RedirectIntentSpec(
-                        packageName = "com.android.settings",
-                        className = "com.android.settings.Settings\$RunningServicesActivity",
-                        action = null,
-                        routeLabel = "Servicios en ejecución",
-                        isExactDestination = true,
-                        honestExplanation = "Se abrió la pantalla directa de Servicios en ejecución."
+                    add(
+                        RedirectIntentSpec(
+                            packageName = "com.android.settings",
+                            className = "com.android.settings.Settings\$DevRunningServicesActivity",
+                            action = null,
+                            routeLabel = "Servicios en ejecución",
+                            isExactDestination = true,
+                            honestExplanation = "Se abrió Servicios en ejecución (actividad de desarrollador)."
+                        )
                     )
-                )
-                add(
-                    RedirectIntentSpec(
-                        packageName = "com.android.settings",
-                        className = "com.android.settings.applications.RunningServicesActivity",
-                        action = null,
-                        routeLabel = "Servicios en ejecución",
-                        isExactDestination = true,
-                        honestExplanation = "Se abrió Servicios en ejecución."
-                    )
-                )
-                if (isHonor) {
                     add(
                         RedirectIntentSpec(
                             packageName = "com.android.settings",
                             className = "com.android.settings.Settings\$RunningServicesActivity",
-                            action = "android.settings.RUNNING_SERVICES_SETTINGS",
+                            action = null,
                             routeLabel = "Servicios en ejecución",
                             isExactDestination = true,
-                            honestExplanation = "Se abrió Servicios en ejecución (MagicOS)."
+                            honestExplanation = "Se abrió la pantalla directa de Servicios en ejecución."
+                        )
+                    )
+                    add(
+                        RedirectIntentSpec(
+                            packageName = "com.android.settings",
+                            className = "com.android.settings.applications.RunningServicesActivity",
+                            action = null,
+                            routeLabel = "Servicios en ejecución",
+                            isExactDestination = true,
+                            honestExplanation = "Se abrió Servicios en ejecución."
                         )
                     )
                 }
-                // Non-exact fallback: must explicitly tell the user MagicOS blocked the direct tab!
+                // Honest non-exact fallback for Honor/MagicOS and OEMs that block direct RunningServices entry.
                 add(
                     RedirectIntentSpec(
                         packageName = null,
@@ -402,7 +401,7 @@ object TruthEngine {
                         routeLabel = "Opciones de desarrollador (alternativa)",
                         isExactDestination = false,
                         honestExplanation = if (isHonor) {
-                            "MagicOS bloquea el salto directo a Servicios en ejecución. Dentro de Opciones de desarrollador busca «Servicios en ejecución»."
+                            "MagicOS redirige el salto directo a «Todas las aplicaciones». Dentro de Opciones de desarrollador toca «Servicios en ejecución», o usa el visor integrado de Atlas."
                         } else {
                             "Tu fabricante ocultó el acceso directo. Entra en «Servicios en ejecución» dentro de Opciones de desarrollador."
                         }
@@ -577,7 +576,7 @@ object TruthEngine {
             skin = "MagicOS",
             features = listOf(
                 OemFeatureCompat("Animaciones y escala", TrafficLightStatus.VERIFIED_GREEN, "Compatible con asistente de permisos.", "Ajuste manual en Opciones de desarrollador."),
-                OemFeatureCompat("Servicios en ejecución", TrafficLightStatus.UNVERIFIED_YELLOW, "MagicOS puede bloquear el salto directo.", "Abrir Opciones de desarrollador y entrar manualmente."),
+                OemFeatureCompat("Servicios en ejecución", TrafficLightStatus.UNVERIFIED_YELLOW, "MagicOS redirige el salto directo a «Todas las aplicaciones». Atlas incluye visor propio en vivo.", "Usa el visor de Servicios en Atlas o entra manualmente desde Opciones de desarrollador."),
                 OemFeatureCompat("Escaneo de Android/data", TrafficLightStatus.UNVERIFIED_YELLOW, "Requiere carpeta autorizada o permisos de archivos.", "Usar selector de carpeta o limpieza del sistema."),
                 OemFeatureCompat("Reinicio de barra superior", TrafficLightStatus.FAILED_RED, "Bloqueado sin root en MagicOS.", "Contraer cortina o bloquear/desbloquear pantalla.")
             )

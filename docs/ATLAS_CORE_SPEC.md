@@ -1,20 +1,24 @@
-# Atlas Core — Especificación y Manual Técnico (v4.4.0)
+# Atlas Core — Especificación y Manual Técnico (v4.4.1)
 
 - **Nombre único:** Atlas Core
 - **Paquete:** `com.atlascore.android`
 - **Repositorio:** `Price627-SAS/atlas-core-android`
-- **Versión:** `4.4.0` (`versionCode = 4400`)
+- **Versión:** `4.4.1` (`versionCode = 4410`)
 - **Créditos:** Desarrollado por John y Lilith · Price627-SAS.
 - **Frase:** «Tu equipo, en su mejor punto.»
 - **Compatibilidad:** `minSdk = 29` (Android 10), `compileSdk = 35` / `targetSdk = 35` (universal puro Kotlin/JVM compatible con `arm64-v8a`, `armeabi-v7a`, `x86_64`). *Nota CI:* AGP 8.7.3 soporta oficialmente hasta API 35; API 36 se sondea en GitHub Actions sin romper el build.
 
-## Novedades de Atlas Core v4.4.0 (Fase 2, Atlas Vivo y correcciones raíz)
+## Novedades de Atlas Core v4.4.1 (Correcciones Honor / MagicOS)
+1. **Boost protegido en todos los niveles (incluida Máxima):** detecta y protege dinámicamente launcher/gestos (p. ej. Nova Launcher), accesibilidad (doble toque para apagar), Device Admin, teclado IME, Shizuku/Dhizuku, VPN activa, bancos, llamadas/alarmas, mensajería y Atlas Core; omite `am kill-all` ciego cuando hay servicios críticos; desbloqueo individual opcional (apagado por defecto); *read-back* real y guía de recuperación para Nova Launcher.
+2. **Visor real integrado de Servicios y RAM en ejecución:** en Honor/MagicOS `Settings$RunningServicesActivity` abre «Todas las aplicaciones». Atlas ofrece un visor en vivo con barra **Sistema / Apps / Libre** (`MemoryInfo` + Shizuku `dumpsys meminfo`), procesos y servicios (`dumpsys activity services`) y redirección del sistema solo como alternativa con aviso honesto.
+
+## Base Atlas Core v4.4.0 (Fase 2, Atlas Vivo y correcciones raíz)
 1. **Escáner real cancelable:** corrutina cancelable con `Job` + `ensureActive`, timeout por carpeta (`8 s`), tope SAF (`14 s`), progreso dinámico (72–79 %), cancelación inmediata (`<1 s`), preservación de resultados parciales y retención de papelera de 7 días.
 2. **Redirecciones verificadas por OEM:** tabla de contratos en `TruthEngine.buildRedirectIntentSpecs` que evita abrir pestañas erróneas (`SubSettings` en MagicOS) y advierte honestamente cuando no existe acceso exacto.
 3. **Fuente única de verdad (cero contradicciones):** `UnifiedShizukuTruth`, `UnifiedBatteryTruth`, `UnifiedThermalTruth` (umbral `38 °C`), `UnifiedDisplayTruth`, semáforo honesto (`TrafficLightStatus`, amarillo nunca verde) y `OEM_COMPAT_MATRIX_V44`.
 4. **Atlas Vivo (Material 3 Expressive):** cabecera mínima sin *Volver* en Inicio, barra flotante de 4 destinos (*Inicio / Limpiar / Juegos / Sistema*), Hero dinámico con *Deshacer último cambio*, 6 tarjetas Bento con tinte por área y cero huella de IA (`Guardia térmica`).
 
-## Correcciones críticas Honor/MagicOS y verificación real (base v2.8.0–v4.4.0)
+## Correcciones críticas Honor/MagicOS y verificación real (base v2.8.0–v4.4.1)
 1. **Verificación de efecto real (`EffectVerifier`) — cero falsos OK por `exit=0`:**
    - **Desenfoque de ventanas («Sin blur» / «Blur»):** comprueba `settings get global disable_window_blurs` **y** el estado vivo del compositor (`WindowManager.isCrossWindowBlurEnabled`, API 31+). Si Honor/MagicOS escribe `"1"` pero mantiene blur activo (o no lo expone), se marca fallo honesto con etiqueta **«Bloqueado por OEM / Requiere root»**.
    - **Tasa de refresco (`60 / 90 / 120 Hz`):** verifica equivalencia numérica (`"120.0" == 120`), modos reales soportados por el panel (`Display.supportedModes`) y la frecuencia real activa (`Display.refreshRate` ±6 Hz), intentando además `min_refresh_rate` dentro de allowlist. Si el OEM/LTPO la ignora, indica fallo honesto y ofrece abrir **Ajustes de pantalla**.

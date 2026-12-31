@@ -798,7 +798,7 @@ data class AtlasPersistedState(
     val cleanerSafTreeUris: List<String> = emptyList(),
     val frozenAppRecords: List<FrozenAppRecord> = emptyList(),
     val lastCatalogSyncIso: String = "",
-    val lastCatalogVersion: String = "4.4.0",
+    val lastCatalogVersion: String = "4.4.1",
     val uiScale: Float = 1.0f,
     val launcherIconId: String = "default",
     val storeModuleSnapshots: Map<String, String> = emptyMap(),

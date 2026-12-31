@@ -106,8 +106,8 @@ class V429BlockDPhrasesJournalAndCiTest {
         val gradle = File(root, "app/build.gradle.kts")
         if (gradle.exists()) {
             val txt = gradle.readText()
-            assertTrue(txt.contains("versionCode = 4400"))
-            assertTrue(txt.contains("versionName = \"4.4.0\""))
+            assertTrue(txt.contains("versionCode = 4410"))
+            assertTrue(txt.contains("versionName = \"4.4.1\""))
         }
 
         val workflow = File(root, ".github/workflows/android.yml")

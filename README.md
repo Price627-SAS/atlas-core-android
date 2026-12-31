@@ -3,7 +3,7 @@
 > **Herramientas de mantenimiento, diagnóstico y ajuste Android sin root, con perfiles situacionales, Shizuku, Dhizuku, modos de juego y cambios reversibles.**
 
 [![Android CI](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml/badge.svg)](https://github.com/Price627-SAS/atlas-core-android/actions/workflows/android.yml)
-[![Versión](https://img.shields.io/badge/version-4.4.0-blue.svg)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/version-4.4.1-blue.svg)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-green.svg)](app/build.gradle.kts)
 [![Privacidad](https://img.shields.io/badge/Telemetr%C3%ADa-0%25%20(Local)-brightgreen.svg)](PRIVACY.md)
 
@@ -13,8 +13,8 @@
 
 | Parámetro | Valor |
 |---|---|
-| **Versión actual** | `4.4.0` |
-| **Código de versión (`versionCode`)** | `4400` |
+| **Versión actual** | `4.4.1` |
+| **Código de versión (`versionCode`)** | `4410` |
 | **Versión del esquema de datos (`schemaVersion`)** | `29` (retrocompatible con versiones 4.0.x y 3.x) |
 | **Identificador de paquete Android** | `com.atlascore.android` |
 | **Compatibilidad Android** | Android 10 o superior (`minSdk = 29`, `targetSdk = 35`, `compileSdk = 35`) |
@@ -81,27 +81,27 @@ Atlas Core está diseñado para funcionar **sin root**. La aplicación degrada d
 
 ### Paso 1: Descargar el paquete oficial
 Descarga el APK de release firmado y su archivo de suma de verificación desde la sección de [Releases de GitHub](https://github.com/Price627-SAS/atlas-core-android/releases):
-- `atlas-core-v4.4.0.apk`
-- `atlas-core-v4.4.0.apk.sha256`
+- `atlas-core-v4.4.1.apk`
+- `atlas-core-v4.4.1.apk.sha256`
 
 ### Paso 2: Verificar la integridad SHA-256
 En tu terminal o entorno local, comprueba que el instalador no fue alterado:
 
 ```bash
-sha256sum -c atlas-core-v4.4.0.apk.sha256
+sha256sum -c atlas-core-v4.4.1.apk.sha256
 ```
-*El resultado debe indicar `atlas-core-v4.4.0.apk: OK`.*
+*El resultado debe indicar `atlas-core-v4.4.1.apk: OK`.*
 
 ### Paso 3: Verificar la firma criptográfica (opcional pero recomendado)
 Si tienes las herramientas del Android SDK (`build-tools`):
 
 ```bash
-apksigner verify --verbose --print-certs atlas-core-v4.4.0.apk
+apksigner verify --verbose --print-certs atlas-core-v4.4.1.apk
 ```
 *Verifica que `Verifies: true` y que no reporta firma de depuración.*
 
 ### Paso 4: Instalar en el dispositivo
-1. Transfiere o abre el archivo `atlas-core-v4.4.0.apk` en tu dispositivo Android.
+1. Transfiere o abre el archivo `atlas-core-v4.4.1.apk` en tu dispositivo Android.
 2. Si el sistema lo solicita, autoriza temporalmente la instalación desde fuentes desconocidas para tu gestor de archivos o navegador.
 3. Completa la instalación y abre **Atlas Core**.
 
@@ -161,7 +161,7 @@ El proyecto se compila con **Java 17 (Temurin)** y **Gradle 8.10.2** con Android
 ./gradlew :app:assembleRelease
 ```
 
-El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wrapper versionado (`./gradlew` 8.10.2) y permisos mínimos (`contents: read` por defecto; `contents: write` solo al publicar release en tags `v*`). El job `ci` (PR y push a `main`) ejecuta pruebas unitarias JVM, `:app:lintDebug` y `:app:assembleDebug` **sin secretos `RELEASE_*`**; los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` se exigen únicamente en el job `signed-release` (tags `v*` o ejecución manual con `build_release: true`), que valida firma con `apksigner`, metadatos `versionCode = 4400` / `versionName = 4.4.0` y publica la release como **Latest** con su **SHA-256** como artefacto y en las notas. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
+El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wrapper versionado (`./gradlew` 8.10.2) y permisos mínimos (`contents: read` por defecto; `contents: write` solo al publicar release en tags `v*`). El job `ci` (PR y push a `main`) ejecuta pruebas unitarias JVM, `:app:lintDebug` y `:app:assembleDebug` **sin secretos `RELEASE_*`**; los secretos `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` y `RELEASE_KEY_PASSWORD` se exigen únicamente en el job `signed-release` (tags `v*` o ejecución manual con `build_release: true`), que valida firma con `apksigner`, metadatos `versionCode = 4410` / `versionName = 4.4.1` y publica la release como **Latest** con su **SHA-256** como artefacto y en las notas. Consulta [`docs/SIGNING_AND_RELEASE.md`](docs/SIGNING_AND_RELEASE.md).
 
 ---
 
@@ -169,20 +169,20 @@ El pipeline de GitHub Actions (`.github/workflows/android.yml`) usa el Gradle Wr
 
 Consulta el historial completo de versiones en [`CHANGELOG.md`](CHANGELOG.md).
 
-### Novedades de la versión 4.4.0 (versionCode 4400)
-- **Fase 2 — Verdad del motor:** fuente única de verdad para Shizuku, batería, temperatura (umbral unificado `38 °C`, limpia pausas obsoletas) y pantalla (`sw dp`/DPI/resolución), semáforo honesto (amarillo nunca verde) y matriz de compatibilidad OEM v4.4 (*Honor, Samsung, Xiaomi, Pixel, Motorola*).
-- **Rediseño «Atlas Vivo» (Material 3 Expressive):** barra superior mínima sin botón *Volver* en Inicio, barra flotante de 4 destinos (*Inicio / Limpiar / Juegos / Sistema*), riel lateral adaptativo en escritorio, Hero con saludo dinámico/frase/anillo real, *Deshacer último cambio* en Inicio y 6 tarjetas Bento con tinte por área.
-- **5 correcciones raíz (Honor v4.3.0):** escáner cancelable real con timeout por carpeta y resultados parciales; redirecciones verificadas por OEM (sin trampa `SubSettings` en MagicOS); cero contradicciones de estado; cero jerga en Principiante y cero huella de IA (`Guardian AI` → `Guardia térmica`); sin botones duplicados de carpeta tras autorizar.
-- **Pruebas v4.4.0:** `V440ScannerCancellationTest`, `V440RedirectIntentsTest`, `V440TruthAndContradictionsTest`, `V440AtlasVivoSmokeTest` y `tests/v440-truth-and-scanner.test.ts`.
+### Novedades de la versión 4.4.1 (versionCode 4410)
+- **Boost protegido en todos los niveles (incluida Máxima):** protege dinámicamente tu pantalla de inicio/gestos (p. ej. **Nova Launcher**), servicios de accesibilidad activos (doble toque para apagar), administradores de dispositivo, teclado IME, Shizuku/Dhizuku, VPN activa, bancos, llamadas/alarmas, mensajería y Atlas Core. Se omite `am kill-all` ciego si existen servicios críticos, se añade desbloqueo individual opcional (apagado por defecto), *read-back* real y guía de recuperación para Nova Launcher.
+- **Visor real integrado de Servicios y RAM en ejecución:** evita la redirección de Honor/MagicOS a «Todas las aplicaciones» mostrando en Atlas la barra **Sistema / Apps / Libre**, procesos y servicios reales (`MemoryInfo` + Shizuku `dumpsys meminfo`/`activity services`).
+- **Base v4.4.0 («Atlas Vivo» + Fase 2) y pruebas v4.4.1:** `schemaVersion = 29`, catálogo `4.2.3`, `V441BoostProtectionAndServicesTest` y `tests/v441-boost-and-services.test.ts`.
 
 ### Checklist de prueba en teléfono real Honor (MagicOS)
+- [ ] **Boost Máxima + Nova Launcher:** Doble toque para apagar pantalla sigue funcionando tras ejecutar Boost; *read-back* muestra launcher y accesibilidad activos.
+- [ ] **Servicios y RAM en ejecución:** Botón *Servicios* abre el visor integrado con barra Sistema/Apps/Libre y apps activas reales (no la lista alfabética *Todas las aplicaciones*).
 - [ ] **Escáner y cancelación:** Avance fluido más allá del 72 %, carpeta visible durante la lectura, Cancelar detiene en `<1 s` y conserva resultados parciales.
-- [ ] **Redirecciones MagicOS:** *Servicios en ejecución* abre la pantalla correcta o avisa honestamente si el fabricante no ofrece acceso exacto.
 - [ ] **Cero contradicciones:** Shizuku activo nunca muestra *No*, batería nunca mezcla *En uso / En descarga* y `29 °C` nunca aparece pausado por calor.
 - [ ] **Atlas Vivo y cabecera:** Barra flotante de 4 destinos, sin *Volver* en Inicio, chip Shizuku funcional y textos simples sin jerga.
 - [ ] **Limpiador, SAF y papelera:** `freedBytes = 0` al mover a papelera, caducidad de 7 días, borrado definitivo con doble confirmación y restauración a ubicación original.
 - [ ] **Cortafuegos VPN dual-stack y Safe-Guard:** Bloqueo local IPv4+IPv6 sin inyectar en juegos y reversión automática tras reinicio si no se confirma.
-- [ ] **Firma y SHA-256:** Verificación de `atlas-core-v4.4.0.apk.sha256` y `apksigner verify` tras descargar desde GitHub Releases (Latest).
+- [ ] **Firma y SHA-256:** Verificación de `atlas-core-v4.4.1.apk.sha256` y `apksigner verify` tras descargar desde GitHub Releases (Latest).
 
 *Nota honesta sobre capturas: las capturas finales del repositorio se actualizarán después de completar estas pruebas directamente en un teléfono físico Honor con MagicOS.*
 

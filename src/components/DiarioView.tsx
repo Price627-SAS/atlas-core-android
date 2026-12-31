@@ -88,7 +88,7 @@ export function DiarioView() {
   const handleExportRedacted = () => {
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.4.0',
+        app: 'Atlas Core v4.4.1',
         package: 'com.atlascore.android',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,
@@ -214,15 +214,15 @@ export function DiarioView() {
       return;
     }
     if (format === 'md') {
-      const header = `# Atlas Core v4.4.0 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
-      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.4.0')}`, state.settings.privateDnsHost);
+      const header = `# Atlas Core v4.4.1 — Informe de Diagnóstico\n\n- Exportado: ${new Date().toISOString()}\n- Perfil activo: ${state.activeProfileId}\n\n## Comprobaciones seguras\n\n| Comprobación | Estado | Antes | Después | Detalle |\n| --- | --- | --- | --- | --- |\n${diagResults.map((c) => `| ${c.label} | ${c.status} | ${c.before} | ${c.after} | ${c.detail} |`).join('\n')}\n\n`;
+      const md = redactDiagnosticText(`${header}${parityMatrixToMarkdown(PARITY_MATRIX, '4.4.1')}`, state.settings.privateDnsHost);
       downloadTextFile(`atlas-core-diagnostico-${Date.now()}.md`, md, 'text/markdown;charset=utf-8');
       pushToast('Informe Markdown exportado (redactado).', 'ok');
       return;
     }
     const raw = JSON.stringify(
       {
-        app: 'Atlas Core v4.4.0',
+        app: 'Atlas Core v4.4.1',
         type: 'prueba_diagnostico_seguro',
         exportedAt: new Date().toISOString(),
         dns: state.settings.privateDnsHost,

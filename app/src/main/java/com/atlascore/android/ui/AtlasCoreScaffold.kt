@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
@@ -155,6 +157,7 @@ import com.atlascore.android.core.system.OemPermissionGuides
 import com.atlascore.android.core.system.PanelCheckStatus
 import com.atlascore.android.core.system.RamCleanLevel
 import com.atlascore.android.core.system.RealPermissionState
+import com.atlascore.android.core.system.RunningServicesSnapshot
 import com.atlascore.android.core.system.StorageAccessLevel
 import com.atlascore.android.core.system.StorageSafetyClass
 import com.atlascore.android.core.system.StorageScanStatus
@@ -777,7 +780,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                             when (routeKey) {
                                 "ROUTE_PANTALLA" -> navigateTo(AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA))
                                 "ROUTE_DEVELOPER" -> navigateTo(AtlasRoute(AtlasTab.DESARROLLADOR))
-                                "ACTION_RUNNING_SERVICES" -> viewModel.openRunningServicesScreen()
+                                "ACTION_RUNNING_SERVICES" -> viewModel.openRunningServicesInspector()
                                 "ACTION_BATTERY_UNRESTRICTED" -> viewModel.openOemPermission(CriticalPermissionId.BATTERY)
                                 "ROUTE_LIMPIAR_STORAGE" -> navigateTo(AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1))
                                 "ROUTE_INICIO" -> navigateTo(AtlasRoute(AtlasTab.INICIO))
@@ -2441,6 +2444,7 @@ private fun LimpiarScreen(
     val ramSummary by vm.ramCleanSummary.collectAsState()
     val ramBoostReport by vm.ramBoostReport.collectAsState()
     val ramBoosting by vm.ramBoosting.collectAsState()
+    val boostProtectedPreview by vm.boostProtectedPreview.collectAsState()
     val androidDataAccess by vm.androidDataAccess.collectAsState()
 
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
@@ -2451,8 +2455,16 @@ private fun LimpiarScreen(
     var confirmStandardBoostDialog by remember { mutableStateOf(false) }
     var confirmMaximaCheck by remember { mutableStateOf(false) }
     var includeGamesInMaxima by remember { mutableStateOf(false) }
+    var unlockedProtectedPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showProtectedPreview by remember { mutableStateOf(false) }
+    var showNovaRecoveryGuide by remember { mutableStateOf(false) }
     var showClosedAppsList by remember { mutableStateOf(false) }
+    var showProtectedAppsList by remember { mutableStateOf(false) }
     var showNonClosableAppsList by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedRamLevel) {
+        vm.refreshBoostProtectedPreview(selectedRamLevel)
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var safetyFilter by remember { mutableStateOf<StorageSafetyClass?>(null) }
@@ -2618,16 +2630,114 @@ private fun LimpiarScreen(
                     }
                     Text(
                         when (selectedRamLevel) {
-                            RamCleanLevel.SUAVE -> "Suave: cierra tareas inactivas respetando banca, mensajería, juegos y sistema."
-                            RamCleanLevel.FUERTE -> "Fuerte: detiene todas las apps de usuario no esenciales (force-stop vía Shizuku o API estándar) y recorta cachés."
-                            RamCleanLevel.MAXIMA -> "Máxima (!): intenta cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Doble confirmación obligatoria."
+                            RamCleanLevel.SUAVE -> "Suave: cierra tareas inactivas respetando launcher, accesibilidad, teclado, bancos, llamadas, Shizuku y Atlas."
+                            RamCleanLevel.FUERTE -> "Fuerte: detiene apps de usuario no esenciales (force-stop vía Shizuku o API estándar) y recorta cachés. Nunca toca tus protegidas."
+                            RamCleanLevel.MAXIMA -> "Máxima (!): intenta cerrar apps de usuario y sistema cerrables, pero MANTIENE PROTEGIDAS tu pantalla de inicio (ej. Nova), accesibilidad (doble toque), teclado, Shizuku, VPN, bancos y alarmas salvo que tú desbloquees una por una. Doble confirmación obligatoria."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (selectedRamLevel == RamCleanLevel.MAXIMA) ac.danger else ac.inkMuted
                     )
+                    // Collapsible protected apps preview before Boost
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ac.surface2,
+                        border = BorderStroke(1.dp, ac.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showProtectedPreview = !showProtectedPreview },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Protegidas en todos los niveles (${boostProtectedPreview.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.ok
+                                )
+                                Text(
+                                    if (showProtectedPreview) "Ocultar" else "Ver por qué",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.accent
+                                )
+                            }
+                            Text(
+                                "Tu pantalla de inicio y gestos, accesibilidad (doble toque para apagar), teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas no se cierran solos.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted
+                            )
+                            if (showProtectedPreview) {
+                                HorizontalDivider(color = ac.border)
+                                boostProtectedPreview.take(25).forEach { entry ->
+                                    Text(
+                                        "• ${entry.label} — ${if (isBeginner) entry.reasonBeginner else entry.reasonAdvanced}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.inkMuted
+                                    )
+                                }
+                                if (boostProtectedPreview.size > 25) {
+                                    Text(
+                                        "… y ${boostProtectedPreview.size - 25} app(s) protegida(s) más.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.inkMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // Nova Launcher / accessibility recovery guide card
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ac.warnSoft,
+                        border = BorderStroke(1.dp, ac.warn.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showNovaRecoveryGuide = !showNovaRecoveryGuide },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "¿Dejó de funcionar el doble toque en Nova Launcher?",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.warn
+                                )
+                                Text(
+                                    if (showNovaRecoveryGuide) "Ocultar" else "Recuperar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.accent
+                                )
+                            }
+                            if (showNovaRecoveryGuide) {
+                                AtlasRamBooster.NOVA_RECOVERY_STEPS_BEGINNER.forEach { step ->
+                                    Text(step, style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                                }
+                                Text(
+                                    "Nota honesta: Android no permite que Atlas vuelva a activar la accesibilidad por ti; debes hacerlo manualmente.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted
+                                )
+                                OutlinedButton(
+                                    onClick = { vm.openAccessibilitySettingsForRecovery() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Abrir Accesibilidad del sistema", fontSize = 11.sp, color = ac.accent)
+                                }
+                            }
+                        }
+                    }
                     Button(
                         enabled = !ramBoosting && (selectedRamLevel == RamCleanLevel.MAXIMA || (thermalOk && batteryOk)),
                         onClick = {
+                            unlockedProtectedPackages = emptySet()
                             if (selectedRamLevel == RamCleanLevel.MAXIMA) {
                                 confirmMaximaCheck = false
                                 includeGamesInMaxima = false
@@ -2687,17 +2797,53 @@ private fun LimpiarScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = ac.ink
                         )
+                        rep.readBack?.let { rb ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.okSoft else ac.dangerSoft,
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.ok else ac.danger).copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "Comprobación posterior real (read-back)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (rb.missingAccessibilityServices.isEmpty() && rb.defaultLauncherAlive != false) ac.ok else ac.danger
+                                    )
+                                    Text(rb.honestSummary, style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                                    rep.recoveryHint?.let { hint ->
+                                        Text(hint, style = MaterialTheme.typography.labelSmall, color = ac.danger)
+                                        OutlinedButton(
+                                            onClick = { vm.openAccessibilitySettingsForRecovery() },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Abrir Accesibilidad", fontSize = 11.sp, color = ac.accent)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 onClick = { showClosedAppsList = !showClosedAppsList }
-                            ) { Text("Cerradas (${rep.closedApps.size})", fontSize = 11.sp, color = ac.ok) }
+                            ) { Text("Cerradas (${rep.closedApps.size})", fontSize = 10.sp, color = ac.ok, maxLines = 1) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { showProtectedAppsList = !showProtectedAppsList }
+                            ) { Text("Protegidas (${rep.protectedApps.size})", fontSize = 10.sp, color = ac.accent, maxLines = 1) }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 onClick = { showNonClosableAppsList = !showNonClosableAppsList }
-                            ) { Text("No cerrables (${rep.nonClosableApps.size})", fontSize = 11.sp, color = ac.warn) }
+                            ) { Text("No cerr. (${rep.nonClosableApps.size})", fontSize = 10.sp, color = ac.warn, maxLines = 1) }
                         }
                         if (showClosedAppsList) {
                             HorizontalDivider(color = ac.border)
@@ -2713,6 +2859,23 @@ private fun LimpiarScreen(
                                 }
                                 if (rep.closedApps.size > 40) {
                                     Text("… y ${rep.closedApps.size - 40} más (ver resumen en Diario).", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                }
+                            }
+                        }
+                        if (showProtectedAppsList) {
+                            HorizontalDivider(color = ac.border)
+                            if (rep.protectedApps.isEmpty()) {
+                                Text("No se listaron apps protegidas en este reporte.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                            } else {
+                                rep.protectedApps.take(40).forEach { app ->
+                                    Text(
+                                        "• ${app.label} — ${app.reason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ac.accent
+                                    )
+                                }
+                                if (rep.protectedApps.size > 40) {
+                                    Text("… y ${rep.protectedApps.size - 40} más.", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
                                 }
                             }
                         }
@@ -3272,15 +3435,27 @@ private fun LimpiarScreen(
     }
 
     if (confirmMaximaDialog) {
+        val overridable = remember(boostProtectedPreview) {
+            boostProtectedPreview.filter { it.canOverrideIndividually }.take(12)
+        }
         AlertDialog(
             containerColor = ac.surface, titleContentColor = ac.ink, textContentColor = ac.inkMuted,
             onDismissRequest = { confirmMaximaDialog = false },
-            title = { Text("Boost Máximo — Doble confirmación (irreversible)") },
+            title = { Text("Boost Máximo — Doble confirmación") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        "Intentará cerrar TODAS las apps de usuario y de sistema cerrables, sin importar el riesgo (tú decides). Puede cerrar notificaciones, banca, mensajería o trabajo sin guardar. Atlas Core nunca inyecta en juegos y reportará honestamente cualquier app que Android impida cerrar.",
-                        color = ac.ink
+                        "Intentará cerrar apps de usuario y sistema cerrables. Se MANTIENEN PROTEGIDAS ${boostProtectedPreview.size} app(s) esenciales (pantalla de inicio/gestos como Nova, accesibilidad, teclado, Shizuku, VPN, bancos, llamadas/alarmas y Atlas Core).",
+                        color = ac.ink,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Por seguridad se omite `am kill-all` cuando hay launcher o accesibilidad activos, para no romper gestos como doble toque para apagar.",
+                        color = ac.ok,
+                        style = MaterialTheme.typography.labelSmall
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -3289,6 +3464,45 @@ private fun LimpiarScreen(
                     ) {
                         Text("Incluir juegos abiertos (sin inyección)", color = ac.ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         AtlasSwitch(checked = includeGamesInMaxima, onCheckedChange = { includeGamesInMaxima = it })
+                    }
+                    if (overridable.isNotEmpty()) {
+                        HorizontalDivider(color = ac.border)
+                        Text(
+                            "Desbloqueo individual opcional (todo apagado por defecto):",
+                            color = ac.warn,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        overridable.forEach { entry ->
+                            val unlocked = entry.packageName in unlockedProtectedPackages
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        unlockedProtectedPackages = if (unlocked) {
+                                            unlockedProtectedPackages - entry.packageName
+                                        } else {
+                                            unlockedProtectedPackages + entry.packageName
+                                        }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = unlocked,
+                                    onCheckedChange = { chk ->
+                                        unlockedProtectedPackages = if (chk) {
+                                            unlockedProtectedPackages + entry.packageName
+                                        } else {
+                                            unlockedProtectedPackages - entry.packageName
+                                        }
+                                    }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.label, color = ac.ink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                                    Text(entry.category.labelBeginner, color = ac.inkMuted, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = confirmMaximaCheck, onCheckedChange = { confirmMaximaCheck = it })
@@ -3303,9 +3517,11 @@ private fun LimpiarScreen(
                     onClick = {
                         confirmMaximaDialog = false
                         vm.cleanRamWithGuards(
-                            RamCleanLevel.MAXIMA,
+                            level = RamCleanLevel.MAXIMA,
                             doubleConfirmed = true,
-                            includeGamesInMaxima = includeGamesInMaxima
+                            includeGamesInMaxima = includeGamesInMaxima,
+                            userConfirmed = true,
+                            explicitlyUnlockedProtectedPackages = unlockedProtectedPackages
                         )
                     }
                 ) { Text("Ejecutar Máxima") }
@@ -4247,10 +4463,10 @@ private fun HerramientasScreen(
                                 ) { Text("sw de fábrica", fontSize = 11.sp, color = ac.ink, maxLines = 1) }
                             }
                             OutlinedButton(
-                                onClick = { vm.openRunningServicesScreen() },
+                                onClick = { vm.openRunningServicesInspector() },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Abrir Servicios en ejecución (Android)", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
+                            ) { Text("Ver Servicios y RAM en ejecución", fontSize = 11.sp, color = ac.accent, maxLines = 1) }
                         }
                     }
                 }
@@ -4915,6 +5131,9 @@ private fun DesarrolladorScreen(
     val values by vm.devOptionValues.collectAsState()
     val verifications by vm.devOptionVerifications.collectAsState()
     val gpuInfo by vm.gpuInfo.collectAsState()
+    val runningServicesSnapshot by vm.runningServicesSnapshot.collectAsState()
+    val runningServicesLoading by vm.runningServicesLoading.collectAsState()
+    val runningServicesSheetOpen by vm.runningServicesSheetOpen.collectAsState()
     var selectedCategory by remember(initialCategoryName) {
         mutableStateOf(
             initialCategoryName?.let { name -> DevOptionCategory.entries.firstOrNull { it.name == name } }
@@ -4992,11 +5211,11 @@ private fun DesarrolladorScreen(
                         Text("Ajustes Android", fontSize = 11.sp, color = ac.accent, maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = { vm.openRunningServicesScreen() },
+                        onClick = { vm.openRunningServicesInspector() },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Servicios", fontSize = 11.sp, color = ac.inkMuted, maxLines = 1)
+                        Text("Servicios", fontSize = 11.sp, color = ac.accent, maxLines = 1)
                     }
                 }
             }
@@ -5097,7 +5316,7 @@ private fun DesarrolladorScreen(
                 if (spec.requirement == DevOptionRequirement.SYSTEM_SETTINGS_ONLY || spec.writeCommandPrefix == null) {
                     OutlinedButton(
                         onClick = {
-                            if (spec.id == "dev.running_services") vm.openRunningServicesScreen()
+                            if (spec.id == "dev.running_services") vm.openRunningServicesInspector()
                             else vm.openDeveloperSettingsScreen()
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -5190,6 +5409,198 @@ private fun DesarrolladorScreen(
             }
         )
     }
+
+    if (runningServicesSheetOpen) {
+        RunningServicesInspectorDialog(
+            snapshot = runningServicesSnapshot,
+            loading = runningServicesLoading,
+            onRefresh = { vm.refreshRunningServicesInApp() },
+            onOpenSystemSettings = { vm.openRunningServicesScreen() },
+            onDismiss = { vm.dismissRunningServicesInspector() }
+        )
+    }
+}
+
+@Composable
+private fun RunningServicesInspectorDialog(
+    snapshot: RunningServicesSnapshot?,
+    loading: Boolean,
+    onRefresh: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ac = LocalAtlasColors.current
+    AlertDialog(
+        containerColor = ac.surface,
+        titleContentColor = ac.ink,
+        textContentColor = ac.inkMuted,
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Servicios y RAM en ejecución", fontWeight = FontWeight.Bold, color = ac.ink)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (loading && snapshot == null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.surface2)
+                    Text("Leyendo memoria y servicios reales del dispositivo…", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                } else if (snapshot == null) {
+                    Text("Sin datos leídos todavía. Pulsa Actualizar.", style = MaterialTheme.typography.bodySmall, color = ac.inkMuted)
+                } else {
+                    val mem = snapshot.memory
+                    val total = mem.totalBytes.coerceAtLeast(1L).toFloat()
+                    val sysFrac = (mem.systemBytes.toFloat() / total).coerceIn(0f, 1f)
+                    val appFrac = (mem.appsBytes.toFloat() / total).coerceIn(0f, 1f - sysFrac)
+                    val freeFrac = (1f - sysFrac - appFrac).coerceAtLeast(0f)
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ac.surface2,
+                        border = BorderStroke(1.dp, ac.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Memoria del dispositivo",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(ac.surface)
+                            ) {
+                                if (sysFrac > 0f) Box(Modifier.fillMaxHeight().weight(sysFrac.coerceAtLeast(0.01f)).background(ac.inkMuted))
+                                if (appFrac > 0f) Box(Modifier.fillMaxHeight().weight(appFrac.coerceAtLeast(0.01f)).background(ac.accent))
+                                if (freeFrac > 0f) Box(Modifier.fillMaxHeight().weight(freeFrac.coerceAtLeast(0.01f)).background(ac.ok.copy(alpha = 0.55f)))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text("Sistema", style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                                    Text(AtlasStorageCleaner.formatBytes(mem.systemBytes), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ac.ink)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Apps", style = MaterialTheme.typography.labelSmall, color = ac.accent)
+                                    Text(
+                                        if (mem.appsBytes > 0L) AtlasStorageCleaner.formatBytes(mem.appsBytes) else "Requiere Shizuku",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ac.accent
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Libre", style = MaterialTheme.typography.labelSmall, color = ac.ok)
+                                    Text(AtlasStorageCleaner.formatBytes(mem.freeBytes), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ac.ok)
+                                }
+                            }
+                            Text(mem.sourceLabel, style = MaterialTheme.typography.labelSmall, color = ac.inkMuted)
+                        }
+                    }
+
+                    snapshot.limitationNote?.let { note ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ac.warnSoft,
+                            border = BorderStroke(1.dp, ac.warn.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(note, modifier = Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall, color = ac.ink)
+                        }
+                    }
+
+                    if (loading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ac.accent, trackColor = ac.surface2)
+                    }
+
+                    if (snapshot.apps.isNotEmpty()) {
+                        Text(
+                            "Aplicaciones activas (${snapshot.apps.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ac.ink
+                        )
+                        snapshot.apps.take(40).forEach { app ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            app.label + if (app.isSystem) " [Sistema]" else "",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ac.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${app.processCount} proceso(s) · ${app.serviceCount} servicio(s)" +
+                                                (app.uptimeLabel?.let { " · $it" } ?: " · Sin tiempo expuesto"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ac.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        app.ramBytes?.let { AtlasStorageCleaner.formatBytes(it) } ?: "N/D",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ac.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = ac.border)
+                Text(
+                    "Nota: en Honor/MagicOS el botón «Ajustes del sistema» puede abrir «Todas las aplicaciones» en vez de Servicios en ejecución.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ac.inkMuted
+                )
+                OutlinedButton(
+                    onClick = onOpenSystemSettings,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Abrir en Ajustes del sistema", fontSize = 11.sp, color = ac.inkMuted)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !loading,
+                onClick = onRefresh,
+                colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk)
+            ) {
+                Text(if (loading) "Leyendo…" else "Actualizar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cerrar", color = ac.inkMuted) }
+        }
+    )
 }
 
 @Composable

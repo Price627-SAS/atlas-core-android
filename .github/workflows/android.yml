@@ -1,4 +1,4 @@
-name: Android CI (Atlas Core v4.4.0)
+name: Android CI (Atlas Core v4.4.1)
 
 on:
   push:
@@ -20,9 +20,9 @@ permissions:
 
 env:
   ATLAS_PACKAGE: com.atlascore.android
-  ATLAS_VERSION: "4.4.0"
-  ATLAS_VERSION_CODE: "4400"
-  RELEASE_ARTIFACT_NAME: atlas-core-v4.4.0-release-apk
+  ATLAS_VERSION: "4.4.1"
+  ATLAS_VERSION_CODE: "4410"
+  RELEASE_ARTIFACT_NAME: atlas-core-v4.4.1-release-apk
 
 jobs:
   ci:
@@ -91,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.4.0-lint-report
+          name: atlas-core-v4.4.1-lint-report
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 14
@@ -363,10 +363,10 @@ jobs:
       - name: Upload signed release APK and SHA-256
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-core-v4.4.0-release-apk
+          name: atlas-core-v4.4.1-release-apk
           path: |
-            dist/atlas-core-v4.4.0.apk
-            dist/atlas-core-v4.4.0.apk.sha256
+            dist/atlas-core-v4.4.1.apk
+            dist/atlas-core-v4.4.1.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -383,7 +383,7 @@ jobs:
       - name: Download signed release APK and SHA-256
         uses: actions/download-artifact@v4
         with:
-          name: atlas-core-v4.4.0-release-apk
+          name: atlas-core-v4.4.1-release-apk
           path: dist
 
       - name: Publish GitHub Release
@@ -391,27 +391,24 @@ jobs:
         with:
           make_latest: "true"
           files: |
-            dist/atlas-core-v4.4.0.apk
-            dist/atlas-core-v4.4.0.apk.sha256
+            dist/atlas-core-v4.4.1.apk
+            dist/atlas-core-v4.4.1.apk.sha256
           body: |
-            ## Atlas Core v4.4.0 (versionCode 4400)
+            ## Atlas Core v4.4.1 (versionCode 4410)
 
             APK firmada verificada con `apksigner` (`com.atlascore.android`).
 
             **Verificación de integridad (SHA-256):**
             ```
-            ${{ needs.signed-release.outputs.apk_sha256 }}  atlas-core-v4.4.0.apk
+            ${{ needs.signed-release.outputs.apk_sha256 }}  atlas-core-v4.4.1.apk
             ```
 
-            También se adjunta `atlas-core-v4.4.0.apk.sha256` como artefacto.
+            También se adjunta `atlas-core-v4.4.1.apk.sha256` como artefacto.
 
-            ### Resumen v4.4.0 — Fase 2 («Verdad del motor») + «Atlas Vivo»
-            - **Escáner real cancelable:** corrutina cancelable (`Job` + `ensureActive`), timeout por carpeta, progreso vivo con carpeta actual, cancelación inmediata (<1 s), resultados parciales aprovechables y retención de papelera de 7 días.
-            - **Redirecciones verificadas por fabricante:** tabla `TruthEngine.buildRedirectIntentSpecs` que evita abrir pestañas erróneas (p. ej. `SubSettings` en Honor/MagicOS) y avisa honestamente cuando el destino no es exacto.
-            - **Cero contradicciones (Fuente única de verdad):** `UnifiedShizukuTruth`, `UnifiedBatteryTruth`, `UnifiedThermalTruth` (umbral único `38 °C`, limpia pausas térmicas obsoletas) y `UnifiedDisplayTruth`; semáforo honesto (`green`/`yellow`/`gray`/`red`, amarillo nunca verde).
-            - **Rediseño «Atlas Vivo» (Material 3 Expressive):** cabecera mínima (logo, buscador y chip de Shizuku), sin botón *Volver* en Inicio, barra flotante de 4 destinos (*Inicio / Limpiar / Juegos / Sistema*), hero con saludo/frase/anillo real y 6 tarjetas Bento con tinte por área.
-            - **Cero jerga en Principiante y cero huella de IA:** retirada referencia visible a «Guardian AI» → «Guardia térmica»; filtro ampliado (`Binder`, `API_V23`, `AIDL`, `activity-alias`, `SubSettings`, `w-t-a`).
-            - **Matriz de compatibilidad OEM v4.4:** Honor, Samsung, Xiaomi, Pixel y Motorola documentados con transparencia.
+            ### Resumen v4.4.1 — Correcciones reales Honor / MagicOS
+            - **Boost protegido en todos los niveles (incluida Máxima):** detecta y protege dinámicamente tu pantalla de inicio/gestos (p. ej. **Nova Launcher**), servicios de accesibilidad activos (doble toque para apagar pantalla), administradores de dispositivo, teclado IME, Shizuku/Dhizuku, VPN activa, bancos, llamadas/alarmas, mensajería y Atlas Core. Se omite `am kill-all` ciego cuando existen launcher o accesibilidad activos, se añade desbloqueo individual opcional (apagado por defecto), comprobación posterior real (*read-back*) y guía de recuperación para Nova Launcher.
+            - **Visor real integrado de Servicios y RAM en ejecución:** en Honor/MagicOS el acceso directo del sistema abre la lista alfabética «Todas las aplicaciones». Atlas ahora muestra un visor propio en vivo con barra **Sistema / Apps / Libre** (`ActivityManager.MemoryInfo` + Shizuku `dumpsys meminfo`), procesos y servicios activos (`dumpsys activity services`) y el acceso a Ajustes del sistema solo como alternativa con aviso honesto.
+            - **Atlas Vivo y base v4.4.0 intactos:** `schemaVersion = 29`, catálogo ECDSA P-256 `4.2.3`, sin root obligatorio (Shizuku UID 2000), sin login Google y sin IA externa.
 
-            Nota: la validación en GitHub Actions y en dispositivo físico Honor (MagicOS) se confirma tras sincronizar el repositorio y publicar el tag `v4.4.0`.
+            Nota: la validación en GitHub Actions y en dispositivo físico Honor (MagicOS) se confirma tras sincronizar el repositorio y publicar el tag `v4.4.1`.
           generate_release_notes: true

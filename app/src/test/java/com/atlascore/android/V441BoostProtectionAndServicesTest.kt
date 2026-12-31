@@ -1,0 +1,207 @@
+package com.atlascore.android
+
+import com.atlascore.android.core.system.AtlasRamBooster
+import com.atlascore.android.core.system.BoostProtectionCategory
+import com.atlascore.android.core.system.BoostProtectionSnapshot
+import com.atlascore.android.core.system.RamCleanLevel
+import com.atlascore.android.core.system.RedirectDestination
+import com.atlascore.android.core.system.RunningServicesInspector
+import com.atlascore.android.core.system.TruthEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class V441BoostProtectionAndServicesTest {
+
+    private val fullProtectionSnapshot = BoostProtectionSnapshot(
+        defaultLauncherPackage = "com.teslacoilsw.launcher",
+        installedLauncherPackages = setOf("com.teslacoilsw.launcher", "com.hihonor.android.launcher"),
+        enabledAccessibilityPackages = setOf("com.teslacoilsw.launcher", "com.example.reader.a11y"),
+        activeDeviceAdminPackages = setOf("com.teslacoilsw.launcher"),
+        activeImePackages = setOf("com.google.android.inputmethod.latin"),
+        activeVpnPackages = setOf("com.atlascore.android", "com.example.wireguard"),
+        activeCallOrAlarmPackages = setOf("com.hihonor.deskclock", "com.android.dialer"),
+        bankingPackages = setOf("com.bbva.bbvacontigo"),
+        messagingPackages = setOf("com.whatsapp")
+    )
+
+    @Test
+    fun maximaProtectsLauncherNovaAccessibilityImeAdminVpnShizukuBanksCallsAndAtlasByDefault() {
+        val protectedCases = listOf(
+            "com.teslacoilsw.launcher" to BoostProtectionCategory.LAUNCHER,
+            "com.hihonor.android.launcher" to BoostProtectionCategory.LAUNCHER,
+            "com.example.reader.a11y" to BoostProtectionCategory.ACCESSIBILITY,
+            "com.google.android.inputmethod.latin" to BoostProtectionCategory.IME_KEYBOARD,
+            "moe.shizuku.privileged.api" to BoostProtectionCategory.SHIZUKU_BRIDGE,
+            "com.rosan.dhizuku" to BoostProtectionCategory.SHIZUKU_BRIDGE,
+            "com.example.wireguard" to BoostProtectionCategory.VPN_ACTIVE,
+            "com.bbva.bbvacontigo" to BoostProtectionCategory.BANKING,
+            "com.hihonor.deskclock" to BoostProtectionCategory.CALL_ALARM,
+            "com.android.phone" to BoostProtectionCategory.CALL_ALARM,
+            "com.whatsapp" to BoostProtectionCategory.MESSAGING,
+            "com.atlascore.android" to BoostProtectionCategory.ATLAS_SELF,
+            "com.android.systemui" to BoostProtectionCategory.SYSTEM_ESSENTIAL
+        )
+
+        for (level in RamCleanLevel.entries) {
+            for ((pkg, expectedCat) in protectedCases) {
+                if (level == RamCleanLevel.FUERTE && expectedCat == BoostProtectionCategory.MESSAGING) continue
+                val dec = AtlasRamBooster.classifyBoostTarget(
+                    packageName = pkg,
+                    isSystem = false,
+                    isPersistent = false,
+                    isGame = false,
+                    selfPackageName = "com.atlascore.android",
+                    level = level,
+                    includeGamesInMaxima = true,
+                    protectionSnapshot = fullProtectionSnapshot
+                )
+                assertFalse("Expected $pkg to stay protected in $level", dec.shouldAttemptStop)
+                assertNotNull("Expected skipReason for $pkg in $level", dec.skipReason)
+            }
+        }
+    }
+
+    @Test
+    fun individualOverrideUnlocksOnlyApprovedNonCoreAppAndNeverCore() {
+        // Explicit individual unlock allows user-chosen launcher override
+        val unlockedNova = AtlasRamBooster.classifyBoostTarget(
+            packageName = "com.teslacoilsw.launcher",
+            isSystem = false,
+            isPersistent = false,
+            isGame = false,
+            selfPackageName = "com.atlascore.android",
+            level = RamCleanLevel.MAXIMA,
+            protectionSnapshot = fullProtectionSnapshot,
+            explicitlyUnlockedProtectedPackages = setOf("com.teslacoilsw.launcher")
+        )
+        assertTrue(unlockedNova.shouldAttemptStop)
+
+        // Core packages can NEVER be unlocked even if passed in override set
+        for (core in listOf("android", "com.android.systemui", "com.android.phone", "com.atlascore.android")) {
+            val dec = AtlasRamBooster.classifyBoostTarget(
+                packageName = core,
+                isSystem = true,
+                isPersistent = true,
+                isGame = false,
+                selfPackageName = "com.atlascore.android",
+                level = RamCleanLevel.MAXIMA,
+                protectionSnapshot = fullProtectionSnapshot,
+                explicitlyUnlockedProtectedPackages = setOf(core)
+            )
+            assertFalse("Core package $core must never be unlockable", dec.shouldAttemptStop)
+        }
+    }
+
+    @Test
+    fun blindKillAllIsSkippedWhenCriticalLauncherOrAccessibilityExists() {
+        assertTrue(AtlasRamBooster.shouldSkipBlindKillAll(fullProtectionSnapshot))
+        assertFalse(AtlasRamBooster.shouldSkipBlindKillAll(BoostProtectionSnapshot()))
+    }
+
+    @Test
+    fun parseEnabledAccessibilityAndImePackages_handleRealSettingStrings() {
+        val a11y = AtlasRamBooster.parseEnabledAccessibilityPackages(
+            "com.teslacoilsw.launcher/.NovaAccessibilityService:com.atlascore.android/.service.GameDetectorService"
+        )
+        assertEquals(setOf("com.teslacoilsw.launcher", "com.atlascore.android"), a11y)
+        assertEquals(
+            "com.google.android.inputmethod.latin",
+            AtlasRamBooster.parseImePackage("com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME")
+        )
+    }
+
+    @Test
+    fun buildReadBackStatus_reportsAliveAndMissingAccessibilityHonestly() {
+        val okStatus = AtlasRamBooster.buildReadBackStatus(
+            defaultLauncherPackage = "com.teslacoilsw.launcher",
+            defaultLauncherAlive = true,
+            accessibilityBefore = setOf("com.teslacoilsw.launcher"),
+            accessibilityAfter = setOf("com.teslacoilsw.launcher")
+        )
+        assertTrue(okStatus.missingAccessibilityServices.isEmpty())
+        assertTrue(okStatus.honestSummary.contains("activo"))
+
+        val alertStatus = AtlasRamBooster.buildReadBackStatus(
+            defaultLauncherPackage = "com.teslacoilsw.launcher",
+            defaultLauncherAlive = false,
+            accessibilityBefore = setOf("com.teslacoilsw.launcher"),
+            accessibilityAfter = emptySet()
+        )
+        assertEquals(setOf("com.teslacoilsw.launcher"), alertStatus.missingAccessibilityServices)
+        assertTrue(alertStatus.honestSummary.contains("Alerta"))
+    }
+
+    @Test
+    fun novaRecoverySteps_arePlainBeginnerSpanish() {
+        assertTrue(AtlasRamBooster.NOVA_RECOVERY_STEPS_BEGINNER.size >= 4)
+        val joined = AtlasRamBooster.NOVA_RECOVERY_STEPS_BEGINNER.joinToString(" ").lowercase()
+        assertFalse(joined.contains("binder"))
+        assertFalse(joined.contains("aidl"))
+        assertFalse(joined.contains("api_v23"))
+        assertFalse(joined.contains("subsettings"))
+    }
+
+    @Test
+    fun dumpsysMeminfoParser_extractsRealBreakdownAndPerPackagePss() {
+        val sample = """
+            Total RAM: 11,920,000K (status normal)
+             Free RAM:  3,100,000K (  900,000K cached pss)
+             Used RAM:  8,200,000K (6,000,000K used pss + 2,200,000K kernel)
+             Lost RAM:    620,000K
+            Total PSS by process:
+              512,000K: com.teslacoilsw.launcher (pid 1234)
+              256,000K: com.whatsapp (pid 2345)
+              128,000K: com.whatsapp:service (pid 2346)
+            Total PSS by OOM adjustment:
+              900,000K: Native
+        """.trimIndent()
+
+        val (mem, pkgMap) = RunningServicesInspector.parseDumpsysMeminfo(sample)
+        assertTrue(mem.isMeasured)
+        assertTrue(mem.totalBytes > 10_000_000_000L)
+        assertTrue(mem.freeBytes > 2_500_000_000L)
+        assertTrue(mem.appsBytes > 800_000_000L)
+        assertTrue(mem.systemBytes > 0L)
+        assertEquals(2, pkgMap["com.whatsapp"]?.second?.size)
+        assertTrue((pkgMap["com.teslacoilsw.launcher"]?.first ?: 0L) > 500_000_000L)
+    }
+
+    @Test
+    fun dumpsysActivityServicesParser_keepsMissingUptimeNullHonestly() {
+        val sample = """
+            * ServiceRecord{a1b2c3 u0 com.teslacoilsw.launcher/.NovaAccessibilityService}
+              createTime=-1h23m45s10ms startingBgTimeout=--
+            * ServiceRecord{d4e5f6 u0 com.example.nosuptime/.WorkerService}
+              intent={cmp=com.example.nosuptime/.WorkerService}
+            * ServiceRecord{f7a8b9 u0 com.example.nosuptime/.SecondService}
+        """.trimIndent()
+
+        val parsed = RunningServicesInspector.parseDumpsysActivityServices(sample)
+        assertEquals(1, parsed["com.teslacoilsw.launcher"]?.first)
+        assertEquals("1h23m45s10ms", parsed["com.teslacoilsw.launcher"]?.second)
+        assertEquals(2, parsed["com.example.nosuptime"]?.first)
+        assertNull(parsed["com.example.nosuptime"]?.second)
+    }
+
+    @Test
+    fun honorRunningServicesAndAllRedirects_remainHonestAndAudited() {
+        val honorSpecs = TruthEngine.buildRedirectIntentSpecs(
+            destination = RedirectDestination.RUNNING_SERVICES,
+            vendor = "Honor",
+            appPackageName = "com.atlascore.android"
+        )
+        assertTrue(honorSpecs.isNotEmpty())
+        assertTrue(honorSpecs.none { it.className == "com.android.settings.Settings\$RunningServicesActivity" && it.isExactDestination })
+        assertTrue(honorSpecs.all { !it.isExactDestination })
+
+        for (dest in RedirectDestination.values()) {
+            val specs = TruthEngine.buildRedirectIntentSpecs(dest, "Honor", "com.atlascore.android")
+            assertTrue("Empty specs for $dest", specs.isNotEmpty())
+            assertTrue(specs.all { it.honestExplanation.isNotBlank() && it.routeLabel.isNotBlank() })
+        }
+    }
+}
