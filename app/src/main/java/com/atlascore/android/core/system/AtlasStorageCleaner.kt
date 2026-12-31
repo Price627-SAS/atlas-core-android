@@ -17,6 +17,10 @@ import android.provider.Settings
 import androidx.documentfile.provider.DocumentFile
 import com.atlascore.android.core.model.StorageProbeStatus
 import com.atlascore.android.core.security.DiagnosticSanitizer
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -864,13 +868,34 @@ object AtlasStorageCleaner {
         maxDepth: Int,
         items: MutableMap<String, CleanerFileItem>,
         installedPackages: Set<String>,
-        treeLabel: String, isCancelled: () -> Boolean = { false }, deadlineMs: Long = Long.MAX_VALUE, onSafProgress: () -> Unit = {}
+        treeLabel: String,
+        isCancelled: () -> Boolean = { false },
+        deadlineMs: Long = Long.MAX_VALUE,
+        folderTimeoutMs: Long = 8_000L,
+        onSafProgress: (String) -> Unit = {}
     ) {
-        if (depth > maxDepth || items.size >= 650 || isCancelled() || System.currentTimeMillis() > deadlineMs) return
+        val now = System.currentTimeMillis()
+        if (depth > maxDepth || items.size >= 650 || isCancelled() || now > deadlineMs) return
+        val folderName = node.name?.takeIf { it.isNotBlank() } ?: treeLabel
+        val folderDeadlineMs = minOf(deadlineMs, now + folderTimeoutMs.coerceAtLeast(1_000L))
+        onSafProgress(folderName)
         val children = runCatching { node.listFiles() }.getOrNull()?.take(400) ?: return
-        for (child in children) { if (isCancelled() || System.currentTimeMillis() > deadlineMs) return
+        if (isCancelled() || System.currentTimeMillis() > deadlineMs || System.currentTimeMillis() > folderDeadlineMs) return
+        for (child in children) {
+            if (isCancelled() || System.currentTimeMillis() > deadlineMs || System.currentTimeMillis() > folderDeadlineMs) return
             if (child.isDirectory) {
-                walkSafTree(child, depth + 1, maxDepth, items, installedPackages, treeLabel, isCancelled, deadlineMs, onSafProgress)
+                walkSafTree(
+                    node = child,
+                    depth = depth + 1,
+                    maxDepth = maxDepth,
+                    items = items,
+                    installedPackages = installedPackages,
+                    treeLabel = treeLabel,
+                    isCancelled = isCancelled,
+                    deadlineMs = deadlineMs,
+                    folderTimeoutMs = folderTimeoutMs,
+                    onSafProgress = onSafProgress
+                )
             } else if (child.isFile) {
                 val name = child.name ?: continue
                 val uriStr = child.uri.toString()
@@ -885,7 +910,8 @@ object AtlasStorageCleaner {
                     sourceLabel = "Carpeta: $treeLabel",
                     safUriString = uriStr
                 )
-                items[uriStr] = item.copy(id = "saf_${uriStr.hashCode()}"); if (items.size % 10 == 0) onSafProgress()
+                items[uriStr] = item.copy(id = "saf_${uriStr.hashCode()}")
+                if (items.size % 10 == 0) onSafProgress(folderName)
             }
         }
     }
@@ -1858,6 +1884,57 @@ object AtlasStorageCleaner {
         }
         digest.digest().joinToString("") { "%02x".format(it) }
     }.getOrNull()
+
+    const val DEFAULT_TRASH_RETENTION_DAYS = 7L
+
+    fun computeTrashExpiryMs(movedAtMs: Long, retentionDays: Long = DEFAULT_TRASH_RETENTION_DAYS): Long =
+        movedAtMs + retentionDays.coerceAtLeast(1L) * 86_400_000L
+
+    fun groupItemsBySafety(items: List<CleanerFileItem>): Map<StorageSafetyClass, List<CleanerFileItem>> =
+        items.groupBy { it.safetyClass }
+
+    fun groupItemsByOrigin(items: List<CleanerFileItem>): Map<String, List<CleanerFileItem>> =
+        items.groupBy { it.sourceLabel.ifBlank { "Sin origen" } }
+
+    suspend fun <T> runCancellableFolderScan(
+        folders: List<Pair<String, suspend () -> List<T>>>,
+        isCancelled: () -> Boolean = { false },
+        perFolderTimeoutMs: Long = 8_000L,
+        onFolderStart: (String, Int, Int) -> Unit = { _, _, _ -> },
+        onFolderTimeout: (String) -> Unit = {},
+        onCleanup: () -> Unit = {}
+    ): Pair<List<T>, Boolean> {
+        val collected = mutableListOf<T>()
+        var cancelled = false
+        try {
+            val total = folders.size
+            for ((idx, entry) in folders.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                if (isCancelled()) {
+                    cancelled = true
+                    break
+                }
+                val (folderName, reader) = entry
+                onFolderStart(folderName, idx + 1, total)
+                val result = withTimeoutOrNull(perFolderTimeoutMs.coerceAtLeast(1L)) {
+                    reader()
+                }
+                if (result == null) {
+                    onFolderTimeout(folderName)
+                } else {
+                    collected.addAll(result)
+                }
+                if (isCancelled()) {
+                    cancelled = true
+                    break
+                }
+                yield()
+            }
+        } finally {
+            onCleanup()
+        }
+        return collected to cancelled
+    }
 }
 
 enum class RamCleanLevel(val label: String, val irreversibleWarning: Boolean) {

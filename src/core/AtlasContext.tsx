@@ -154,6 +154,7 @@ function applyThemeToDocument(
   } else {
     root.classList.remove('dark');
   }
+  root.style.colorScheme = useDark ? 'dark' : 'light';
 
   const resolvedTheme = resolveDataThemeAttr(theme.id, useDark);
   root.setAttribute('data-theme', resolvedTheme);
@@ -167,7 +168,20 @@ function applyThemeToDocument(
   root.style.setProperty('--ac-blur', `${isFlatClassic ? 0 : theme.blurPx}px`);
   root.style.setProperty('--ac-scale', String(safeScale));
 
-  const dynamicProps = ['--ac-bg', '--ac-surface', '--ac-surface-2', '--ac-accent', '--ac-accent-hover', '--ac-accent-secondary', '--ac-accent-soft', '--ac-accent-ink'];
+  const dynamicProps = [
+    '--ac-bg',
+    '--ac-surface',
+    '--ac-surface-2',
+    '--ac-ink',
+    '--ac-ink-muted',
+    '--ac-border',
+    '--ac-border-strong',
+    '--ac-accent',
+    '--ac-accent-hover',
+    '--ac-accent-secondary',
+    '--ac-accent-soft',
+    '--ac-accent-ink',
+  ];
   if (theme.id === 'material-you' || theme.id === 'custom') {
     const seed = theme.seedColor || (useDark ? '#34BFA4' : '#0E6B59');
     const { r, g, b } = hexToRgb(seed);
@@ -181,10 +195,18 @@ function applyThemeToDocument(
       root.style.setProperty('--ac-bg', mixHex(seed, '#090B0C', 0.06));
       root.style.setProperty('--ac-surface', mixHex(seed, '#111517', 0.07));
       root.style.setProperty('--ac-surface-2', mixHex(seed, '#1B2124', 0.09));
+      root.style.setProperty('--ac-ink', '#EEF3F2');
+      root.style.setProperty('--ac-ink-muted', '#A1B0AE');
+      root.style.setProperty('--ac-border', 'rgba(235, 242, 240, 0.12)');
+      root.style.setProperty('--ac-border-strong', 'rgba(235, 242, 240, 0.24)');
     } else {
       root.style.setProperty('--ac-bg', mixHex(seed, '#F5F6F7', 0.06));
       root.style.setProperty('--ac-surface', '#FFFFFF');
       root.style.setProperty('--ac-surface-2', mixHex(seed, '#ECEFF1', 0.09));
+      root.style.setProperty('--ac-ink', '#101814');
+      root.style.setProperty('--ac-ink-muted', '#3A4940');
+      root.style.setProperty('--ac-border', 'rgba(21, 31, 26, 0.11)');
+      root.style.setProperty('--ac-border-strong', 'rgba(21, 31, 26, 0.20)');
     }
   } else {
     dynamicProps.forEach((p) => root.style.removeProperty(p));

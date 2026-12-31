@@ -275,7 +275,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               <button
                 type="button"
                 onClick={() => onNavigate({ section: 'modulos' })}
-                className="ac-btn-secondary px-4 py-3 text-sm font-semibold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
+                className="ac-btn-secondary bg-[var(--ac-surface-2)] text-[var(--ac-ink)] px-4 py-3 text-sm font-semibold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
               >
                 <Blocks className="w-4 h-4 shrink-0" />
                 <span>Catálogo</span>
@@ -334,7 +334,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               key={card.id}
               type="button"
               onClick={card.action}
-              className="text-left p-5 rounded-[24px] border border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-border-strong)] transition-all flex flex-col justify-between gap-4 min-h-[144px] ac-focus"
+              className="text-left p-5 rounded-[24px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] hover:border-[var(--ac-border-strong)] transition-all flex flex-col justify-between gap-4 min-h-[144px] ac-focus"
             >
               <div className="flex items-start justify-between gap-3">
                 <div
@@ -474,7 +474,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 key={p.id}
                 type="button"
                 onClick={() => setPendingProfileId(p.id)}
-                className={`p-4 rounded-[20px] border text-left flex flex-col justify-between min-h-[104px] transition-all ac-focus ${
+                className={`p-4 rounded-[20px] border text-left text-[var(--ac-ink)] flex flex-col justify-between min-h-[104px] transition-all ac-focus ${
                   active
                     ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
                     : 'border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-border-strong)]'
