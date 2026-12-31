@@ -90,6 +90,9 @@ class V441VisualRedesignTest {
             "src/main/java/com/atlascore/android/ui/AtlasCoreScaffold.kt",
             "app/src/main/java/com/atlascore/android/ui/AtlasCoreScaffold.kt"
         ).readText()
+        assertTrue(scaffoldFile.contains("import com.atlascore.android.ui.components.AtlasSculptedCardShape"))
+        assertTrue(scaffoldFile.contains("import com.atlascore.android.ui.components.AtlasSculptedButtonShape"))
+        assertTrue(scaffoldFile.contains("import com.atlascore.android.ui.components.AtlasSculptedHeroShape"))
         assertTrue(scaffoldFile.contains("AtlasLivingBackdrop("))
         assertTrue(scaffoldFile.contains("AtlasOrbitalHeroGauge("))
         assertTrue(scaffoldFile.contains("AtlasSkeletonBlock("))

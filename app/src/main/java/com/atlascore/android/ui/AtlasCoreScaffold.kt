@@ -178,6 +178,7 @@ import com.atlascore.android.ui.components.AtlasMetricTile
 import com.atlascore.android.ui.components.AtlasOrbitalHeroGauge
 import com.atlascore.android.ui.components.AtlasPillLabel
 import com.atlascore.android.ui.components.AtlasSculptedButtonShape
+import com.atlascore.android.ui.components.AtlasSculptedCardShape
 import com.atlascore.android.ui.components.AtlasSculptedHeroShape
 import com.atlascore.android.ui.components.AtlasSkeletonBlock
 import com.atlascore.android.ui.components.AtlasSwitch
