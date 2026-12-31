@@ -66,6 +66,7 @@ data class BoostProtectionSnapshot(
     val vpnCandidatePackages: Set<String> = emptySet(),
     val activeCallOrAlarmPackages: Set<String> = emptySet(),
     val ongoingCallActive: Boolean = false,
+    val callStateUnverified: Boolean = false,
     val bankingPackages: Set<String> = emptySet(),
     val messagingPackages: Set<String> = emptySet()
 ) {
@@ -77,8 +78,14 @@ data class BoostProtectionSnapshot(
             activeImePackages.isNotEmpty() ||
             activeVpnPackages.isNotEmpty() ||
             vpnCandidatePackages.isNotEmpty() ||
-            ongoingCallActive
+            ongoingCallActive ||
+            callStateUnverified
 }
+
+data class CallProtectionStatus(
+    val ongoingCallActive: Boolean,
+    val callStateUnverified: Boolean
+)
 
 data class BoostReadBackStatus(
     val defaultLauncherPackage: String?,
@@ -233,6 +240,20 @@ object AtlasRamBooster {
     }
 
     /**
+     * Pure JVM helper resolving call protection honestly and conservatively:
+     * if neither AudioManager confirms a call nor TelecomManager.isInCall can be queried
+     * (missing READ_PHONE_STATE or SecurityException), `callStateUnverified` stays true so
+     * sensitive call/dialer packages remain protected and cannot be unlocked blindly.
+     */
+    fun resolveCallProtectionStatus(
+        audioCallActive: Boolean,
+        telecomInCall: Boolean?
+    ): CallProtectionStatus = CallProtectionStatus(
+        ongoingCallActive = audioCallActive || (telecomInCall == true),
+        callStateUnverified = !audioCallActive && telecomInCall == null
+    )
+
+    /**
      * Pure JVM helper to parse Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES (colon-separated components).
      */
     fun parseEnabledAccessibilityPackages(rawSetting: String?): Set<String> {
@@ -371,13 +392,18 @@ object AtlasRamBooster {
                 protectionSnapshot.activeCallOrAlarmPackages.any { it.equals(pkg, ignoreCase = true) } ->
                 BoostProtectionEntry(
                     pkg, label, BoostProtectionCategory.CALL_ALARM,
-                    if (protectionSnapshot.ongoingCallActive) {
-                        "Hay una llamada o audio de comunicación en curso; se protege el marcador/teléfono."
-                    } else {
-                        "Cuida tus llamadas, marcador y alarmas detectados por rol del sistema."
+                    when {
+                        protectionSnapshot.ongoingCallActive ->
+                            "Hay una llamada o audio de comunicación en curso; se protege el marcador/teléfono."
+                        protectionSnapshot.callStateUnverified ->
+                            "No se puede comprobar el estado de llamadas sin permiso telefónico; se mantiene protegido por seguridad."
+                        else ->
+                            "Cuida tus llamadas, marcador y alarmas detectados por rol del sistema."
                     },
                     "Rol Telecom / ACTION_DIAL / InCallService / AlarmClock.",
-                    canOverrideIndividually = lower !in unoverridableCorePackages && !protectionSnapshot.ongoingCallActive
+                    canOverrideIndividually = lower !in unoverridableCorePackages &&
+                        !protectionSnapshot.ongoingCallActive &&
+                        !protectionSnapshot.callStateUnverified
                 )
             lower in KNOWN_SHIZUKU_PACKAGES ->
                 BoostProtectionEntry(
@@ -689,22 +715,44 @@ object AtlasRamBooster {
             }
         }
 
-        // 6. Dynamic calls, telecom, ongoing call, and alarm apps
-        val ongoingCallActive = runCatching {
-            val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
-            val inTelecomCall = runCatching { tm?.isInCall == true }.getOrDefault(false)
+        // 6. Dynamic calls, telecom, ongoing call, and alarm apps (explicit permission + SecurityException guard)
+        val hasPhoneStatePermission =
+            context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val audioCallActive = try {
             val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val audioMode = audio?.mode ?: AudioManager.MODE_NORMAL
-            inTelecomCall ||
-                audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_CALL ||
                 audioMode == AudioManager.MODE_IN_COMMUNICATION ||
                 audioMode == AudioManager.MODE_RINGTONE
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        val telecomInCall: Boolean? = if (hasPhoneStatePermission) {
+            try {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                tm?.isInCall == true
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        val callProtection = resolveCallProtectionStatus(
+            audioCallActive = audioCallActive,
+            telecomInCall = telecomInCall
+        )
 
         val callAndAlarmPackages = buildSet {
-            runCatching {
+            try {
                 val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
                 tm?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { add(it) }
+            } catch (_: SecurityException) {
+                // Conservative: ACTION_DIAL / InCallService package queries still populate call packages below.
+            } catch (_: Throwable) {
             }
             listOf(Intent.ACTION_DIAL, AlarmClock.ACTION_SET_ALARM, AlarmClock.ACTION_SHOW_ALARMS, AlarmClock.ACTION_DISMISS_ALARM).forEach { action ->
                 runCatching {
@@ -746,7 +794,8 @@ object AtlasRamBooster {
             activeVpnPackages = activeVpns,
             vpnCandidatePackages = vpnCandidates,
             activeCallOrAlarmPackages = callAndAlarmPackages,
-            ongoingCallActive = ongoingCallActive,
+            ongoingCallActive = callProtection.ongoingCallActive,
+            callStateUnverified = callProtection.callStateUnverified,
             bankingPackages = AllowlistExecutor.ESSENTIAL_PROTECTED_PACKAGES
                 .filter { bankingKeywordRegex.containsMatchIn(it) }
                 .toSet(),

@@ -333,4 +333,42 @@ class V441BoostProtectionAndServicesTest {
         """.trimIndent()
         assertEquals(setOf("org.fictional.a11ytool"), AtlasRamBooster.parseLiveServicePackagesFromDumpsys(svcDump))
     }
+
+    @Test
+    fun callProtection_remainsConservativeWithoutReadPhoneStateOrOnSecurityException() {
+        val unverified = AtlasRamBooster.resolveCallProtectionStatus(
+            audioCallActive = false,
+            telecomInCall = null
+        )
+        assertFalse(unverified.ongoingCallActive)
+        assertTrue(unverified.callStateUnverified)
+
+        val unverifiedSnapshot = BoostProtectionSnapshot(
+            activeCallOrAlarmPackages = setOf("org.fictional.dialer"),
+            ongoingCallActive = unverified.ongoingCallActive,
+            callStateUnverified = unverified.callStateUnverified
+        )
+        assertTrue(AtlasRamBooster.shouldSkipBlindKillAll(unverifiedSnapshot))
+        val entry = AtlasRamBooster.evaluateProtectedEntry(
+            packageName = "org.fictional.dialer",
+            protectionSnapshot = unverifiedSnapshot,
+            level = RamCleanLevel.MAXIMA
+        )
+        assertNotNull(entry)
+        assertFalse("Unverified call state must lock dialer override conservatively", entry!!.canOverrideIndividually)
+
+        val verifiedIdle = AtlasRamBooster.resolveCallProtectionStatus(
+            audioCallActive = false,
+            telecomInCall = false
+        )
+        assertFalse(verifiedIdle.ongoingCallActive)
+        assertFalse(verifiedIdle.callStateUnverified)
+
+        val audioActive = AtlasRamBooster.resolveCallProtectionStatus(
+            audioCallActive = true,
+            telecomInCall = null
+        )
+        assertTrue(audioActive.ongoingCallActive)
+        assertFalse(audioActive.callStateUnverified)
+    }
 }
