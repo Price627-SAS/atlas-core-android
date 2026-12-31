@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,12 +92,15 @@ fun ThemeSelectorCard(
     val filteredThemes = remember(activeCategory) {
         com.atlascore.android.ui.theme.UnifiedThemeCatalog.filterByCategory(activeCategory)
     }
+    val activeLauncherVariant = remember(launcherIconId) {
+        com.atlascore.android.core.system.LauncherIconManager.resolveVariant(launcherIconId)
+    }
 
-    AtlasCard(modifier = Modifier.fillMaxWidth()) {
+    AtlasCard(modifier = Modifier.fillMaxWidth(), sculpted = true) {
         Text(
             "Apariencia y temas",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             color = ac.ink
         )
         Text(
@@ -100,6 +108,99 @@ fun ThemeSelectorCard(
             style = MaterialTheme.typography.bodySmall,
             color = ac.inkMuted
         )
+
+        // Live Interactive Theme Preview Stage
+        Surface(
+            shape = AtlasSculptedHeroShape,
+            color = ac.surface2,
+            border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.42f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(ac.accent.copy(alpha = 0.14f), Color.Transparent)
+                        )
+                    )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AtlasMark(
+                            sizeDp = 36.dp,
+                            bgColor = ThemeEngine.parseHexColor(activeLauncherVariant.bgHex),
+                            fgColor = ThemeEngine.parseHexColor(activeLauncherVariant.fgHex),
+                            ringColor = ThemeEngine.parseHexColor(activeLauncherVariant.accentHex)
+                        )
+                        Column {
+                            Text(
+                                "Escenario en vivo",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ac.accent
+                            )
+                            Text(
+                                "“Tipografía y contraste sincronizados.”",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                color = ac.ink
+                            )
+                        }
+                    }
+                    AtlasPillLabel(
+                        text = "${String.format(java.util.Locale.US, "%.2f", uiScale)}x",
+                        color = ac.accent,
+                        bgColor = ac.surface
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = AtlasSculptedButtonShape,
+                        color = ac.accent,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            AtlasExpressiveIcon(
+                                kind = AtlasIconKind.DIAGNOSTIC,
+                                sizeDp = 15.dp,
+                                tint = ac.accentInk
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "Botón activo",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ac.accentInk
+                            )
+                        }
+                    }
+                    AtlasPillLabel(
+                        text = activeLauncherVariant.label,
+                        color = ac.ink,
+                        bgColor = ac.surface
+                    )
+                }
+            }
+        }
 
         // Claro / Oscuro / Auto día-noche
         Row(
@@ -342,41 +443,62 @@ fun ThemeSelectorCard(
                 }
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            com.atlascore.android.core.system.LauncherIconManager.variants.forEach { variant ->
-                val active = launcherIconId == variant.id
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (active) ac.accentSoft else ac.surface2,
-                    border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) ac.accent else ac.border),
-                    modifier = Modifier.clickable { onSelectLauncherIcon(variant.id) }
+            com.atlascore.android.core.system.LauncherIconManager.variants.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AtlasMark(
-                            sizeDp = 38.dp,
-                            bgColor = ThemeEngine.parseHexColor(variant.bgHex),
-                            fgColor = ThemeEngine.parseHexColor(variant.fgHex),
-                            ringColor = ThemeEngine.parseHexColor(variant.accentHex).copy(alpha = 0.7f)
-                        )
-                        Text(
-                            variant.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (active) ac.accent else ac.ink,
-                            maxLines = 1
-                        )
-                        if (active) {
-                            AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.bg)
+                    pair.forEach { variant ->
+                        val active = launcherIconId == variant.id
+                        Surface(
+                            shape = AtlasSculptedCardShape,
+                            color = if (active) ac.accentSoft else ac.surface2,
+                            border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) ac.accent else ac.border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onSelectLauncherIcon(variant.id) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    AtlasMark(
+                                        sizeDp = 44.dp,
+                                        bgColor = ThemeEngine.parseHexColor(variant.bgHex),
+                                        fgColor = ThemeEngine.parseHexColor(variant.fgHex),
+                                        ringColor = ThemeEngine.parseHexColor(variant.accentHex)
+                                    )
+                                    if (active) {
+                                        AtlasPillLabel("Activo", color = ac.accent, bgColor = ac.bg)
+                                    }
+                                }
+                                Text(
+                                    variant.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) ac.accent else ac.ink,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    variant.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ac.inkMuted,
+                                    maxLines = 2
+                                )
+                            }
                         }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }

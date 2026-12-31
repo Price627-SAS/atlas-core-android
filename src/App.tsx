@@ -4,19 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeft,
-  Blocks,
-  BookLock,
-  Gamepad2,
-  Home,
-  RotateCcw,
-  Search,
-  Settings,
-  ShieldCheck,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, RotateCcw, X } from 'lucide-react';
 import { AtlasProvider, useAtlas } from './core/AtlasContext';
 import { AtlasRoute, NavSection } from './types/atlas';
 import {
@@ -29,7 +17,6 @@ import {
   pushRouteHistory,
   serializeRouteToHash,
 } from './core/navigation';
-import { resolveLauncherIcon } from './core/launcherIcons';
 import { APP_VERSION } from './core/updateChecker';
 import { deriveShizukuTruth, TRAFFIC_LIGHT_META } from './core/truthEngine';
 import { InicioView } from './components/InicioView';
@@ -43,34 +30,43 @@ import { AuditoriaView } from './components/AuditoriaView';
 import { DesarrolladorView } from './components/DesarrolladorView';
 import { GlobalSearch } from './components/GlobalSearch';
 import { ApexHudPreview } from './components/ApexHudPreview';
+import {
+  AtlasCatalogIcon,
+  AtlasCleanIcon,
+  AtlasGamesIcon,
+  AtlasHomeIcon,
+  AtlasJournalIcon,
+  AtlasMark,
+  AtlasSearchIcon,
+  AtlasShieldIcon,
+  AtlasSystemIcon,
+  AtlasIconProps,
+} from './components/AtlasIcons';
+import { AtlasLivingBackdrop } from './components/AtlasLivingBackdrop';
 
 /**
- * Atlas Vivo v4.4.0 — Floating pill bottom navigation with 4 destinations:
- * Inicio / Limpiar / Juegos / Sistema. Catálogo & Diario accessible from Home, Search, and rail.
+ * Órbita Atlas v4.4.1 — Sculpted floating dock navigation with 4 destinations:
+ * Inicio / Limpiar / Juegos / Sistema + spring indicator & custom rounded SVG iconography.
  */
-const PRIMARY_NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'inicio', label: 'Inicio', icon: Home },
-  { id: 'limpiar', label: 'Limpiar', icon: Trash2 },
-  { id: 'juegos', label: 'Juegos', icon: Gamepad2 },
-  { id: 'sistema', label: 'Sistema', icon: Settings },
+const PRIMARY_NAV_ITEMS: {
+  id: NavSection;
+  label: string;
+  icon: React.ComponentType<AtlasIconProps>;
+}[] = [
+  { id: 'inicio', label: 'Inicio', icon: AtlasHomeIcon },
+  { id: 'limpiar', label: 'Limpiar', icon: AtlasCleanIcon },
+  { id: 'juegos', label: 'Juegos', icon: AtlasGamesIcon },
+  { id: 'sistema', label: 'Sistema', icon: AtlasSystemIcon },
 ];
 
-const SECONDARY_RAIL_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'modulos', label: 'Catálogo', icon: Blocks },
-  { id: 'diario', label: 'Diario', icon: BookLock },
+const SECONDARY_RAIL_ITEMS: {
+  id: NavSection;
+  label: string;
+  icon: React.ComponentType<AtlasIconProps>;
+}[] = [
+  { id: 'modulos', label: 'Catálogo', icon: AtlasCatalogIcon },
+  { id: 'diario', label: 'Diario', icon: AtlasJournalIcon },
 ];
-
-function AtlasMark({ variantId }: { variantId?: string }) {
-  const icon = resolveLauncherIcon(variantId);
-  return (
-    <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true" className="shrink-0">
-      <rect width="64" height="64" rx="18" fill={icon.bgHex} />
-      <circle cx="32" cy="32" r="21.5" stroke={icon.accentHex} strokeWidth="2.8" strokeOpacity="0.72" />
-      <path d="M32 14.5L48 46H39.8L32 29.2L24.2 46H16L32 14.5Z" fill={icon.fgHex} />
-      <circle cx="32" cy="44" r="3.6" fill={icon.accentHex} />
-    </svg>
-  );
-}
 
 function AtlasShell() {
   const { state, toasts, dismissToast, lastReversibleAction, rollbackEntry, dismissLastReversible } = useAtlas();
@@ -156,18 +152,26 @@ function AtlasShell() {
     return section === itemId;
   };
 
+  const activePrimaryIndex = Math.max(
+    0,
+    PRIMARY_NAV_ITEMS.findIndex((item) => isNavActive(item.id)),
+  );
+  const showSlidingNavIndicator = PRIMARY_NAV_ITEMS.some((item) => isNavActive(item.id));
+
   return (
-    <div className="min-h-screen flex bg-[var(--ac-bg)] text-[var(--ac-ink)]">
-      {/* Adaptive left navigation rail (desktop / large tablets) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 my-3 ml-4 rounded-[28px] border border-[var(--ac-border)] bg-[var(--ac-surface)]/95 backdrop-blur-xl sticky top-3 h-[calc(100vh-1.5rem)] z-20">
-        <div className="px-5 h-16 flex items-center gap-3 border-b border-[var(--ac-border)]">
-          <AtlasMark variantId={state.launcherIconId} />
+    <div className="relative min-h-screen flex bg-[var(--ac-bg)] text-[var(--ac-ink)]">
+      <AtlasLivingBackdrop />
+
+      {/* Adaptive sculpted navigation rail (desktop / large tablets) */}
+      <aside className="relative z-20 hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 my-3 ml-4 rounded-[28px_14px_28px_14px] border border-[var(--ac-border-strong)] bg-[var(--ac-surface)]/92 backdrop-blur-xl sticky top-3 h-[calc(100vh-1.5rem)]">
+        <div className="px-5 h-[72px] flex items-center gap-3 border-b border-[var(--ac-border)]">
+          <AtlasMark variantId={state.launcherIconId} size={34} />
           <div className="min-w-0">
-            <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap block leading-tight">
+            <span className="font-display text-lg font-extrabold tracking-tight whitespace-nowrap block leading-tight">
               Atlas Core
             </span>
-            <span className="text-xs text-[var(--ac-ink-muted)] font-mono-tabular block leading-none mt-0.5">
-              v{APP_VERSION}
+            <span className="ac-eyebrow text-[var(--ac-accent)] block leading-none mt-1">
+              Órbita · v{APP_VERSION}
             </span>
           </div>
         </div>
@@ -182,19 +186,20 @@ function AtlasShell() {
                 type="button"
                 onClick={() => navigate(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-full min-h-[48px] transition-all whitespace-nowrap ac-focus ${
+                className={`w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-[18px_8px_18px_8px] min-h-[48px] transition-all whitespace-nowrap ac-focus ${
                   active
-                    ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold'
-                    : 'text-[var(--ac-ink-muted)] hover:bg-[var(--ac-surface-2)] hover:text-[var(--ac-ink)]'
+                    ? 'bg-[var(--ac-accent-soft)] border border-[var(--ac-accent)]/35 text-[var(--ac-accent)] font-bold'
+                    : 'border border-transparent text-[var(--ac-ink-muted)] hover:bg-[var(--ac-surface-2)] hover:text-[var(--ac-ink)]'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px] shrink-0" />
+                <Icon className="w-[19px] h-[19px] shrink-0" active={active} />
                 <span>{item.label}</span>
               </button>
             );
           })}
 
-          <div className="pt-3 mt-3 border-t border-[var(--ac-border)] space-y-1">
+          <div className="pt-3 mt-3 border-t border-[var(--ac-border)] space-y-1.5">
+            <p className="ac-eyebrow px-3 pb-1 text-[var(--ac-ink-muted)]">Archivo y guía</p>
             {SECONDARY_RAIL_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -204,13 +209,13 @@ function AtlasShell() {
                   type="button"
                   onClick={() => navigate(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-full min-h-[44px] transition-all whitespace-nowrap ac-focus ${
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium rounded-[16px_8px_16px_8px] min-h-[44px] transition-all whitespace-nowrap ac-focus ${
                     active
-                      ? 'bg-[var(--ac-surface-2)] text-[var(--ac-ink)] font-semibold'
-                      : 'text-[var(--ac-ink-muted)] hover:bg-[var(--ac-surface-2)] hover:text-[var(--ac-ink)]'
+                      ? 'bg-[var(--ac-surface-2)] border border-[var(--ac-border-strong)] text-[var(--ac-ink)] font-semibold'
+                      : 'border border-transparent text-[var(--ac-ink-muted)] hover:bg-[var(--ac-surface-2)] hover:text-[var(--ac-ink)]'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className="w-[18px] h-[18px] shrink-0" active={active} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -219,21 +224,21 @@ function AtlasShell() {
         </nav>
 
         <div className="p-4 border-t border-[var(--ac-border)] text-xs text-[var(--ac-ink-muted)] leading-snug rounded-b-[28px]">
-          <p className="font-medium text-[var(--ac-ink)]">Atlas Core · John &amp; Lilith</p>
+          <p className="font-semibold text-[var(--ac-ink)]">Atlas Core · John &amp; Lilith</p>
           <p className="mt-0.5 font-mono-tabular">Price627-SAS · v{APP_VERSION}</p>
         </div>
       </aside>
 
       {/* Main content area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Minimal single-row Top Bar: logo (or Back on secondary routes) + global search + honest permission status */}
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+        {/* Clean single-row Top Bar without cluttering the Home Hero */}
         <header className="sticky top-0 z-30 px-4 sm:px-8 h-16 flex items-center justify-between gap-3 ac-glass border-x-0 border-t-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {showBackButton ? (
               <button
                 type="button"
                 onClick={handleBack}
-                className="ac-btn-secondary px-3 py-2 text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 rounded-full shrink-0 ac-focus"
+                className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[44px] inline-flex items-center gap-1.5 shrink-0 ac-focus"
                 aria-label="Volver"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -242,14 +247,15 @@ function AtlasShell() {
             ) : (
               <div className="flex items-center gap-2.5 shrink-0">
                 <span className="lg:hidden inline-flex items-center gap-2.5">
-                  <AtlasMark variantId={state.launcherIconId} />
-                  <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">Atlas Core</span>
+                  <AtlasMark variantId={state.launcherIconId} size={32} />
+                  <span className="font-display text-lg font-extrabold tracking-tight whitespace-nowrap">Atlas Core</span>
                 </span>
-                <span className="hidden lg:inline font-display text-sm font-semibold text-[var(--ac-ink-muted)] whitespace-nowrap">
+                <span className="hidden lg:inline-flex items-center gap-2 ac-eyebrow text-[var(--ac-ink-muted)] whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--ac-accent)]" aria-hidden="true" />
                   {section === 'inicio'
-                    ? 'Inicio'
+                    ? 'Centro Órbita'
                     : section === 'limpiar'
-                      ? 'Limpiar'
+                      ? 'Limpiar y liberar'
                       : section === 'juegos'
                         ? 'Juegos'
                         : section === 'sistema'
@@ -273,9 +279,9 @@ function AtlasShell() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Buscar en Atlas Core"
-              className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[44px] rounded-full inline-flex items-center gap-2 whitespace-nowrap ac-focus"
+              className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap ac-focus"
             >
-              <Search className="w-4 h-4 shrink-0" />
+              <AtlasSearchIcon className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Buscar</span>
             </button>
 
@@ -283,13 +289,13 @@ function AtlasShell() {
               type="button"
               onClick={() => navigate({ section: 'sistema', sistemaTab: 'permisos' })}
               aria-label={`Estado de permisos: ${shizukuTruth.shortBadge}. Toca para ver la guía.`}
-              className="px-3.5 py-2 text-xs font-semibold min-h-[44px] rounded-full border border-[var(--ac-border)] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus transition-colors"
+              className="px-3.5 py-2 text-xs font-semibold min-h-[44px] rounded-[16px_8px_16px_8px] border border-[var(--ac-border-strong)] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus transition-colors"
               style={{
                 backgroundColor: shizukuMeta.softBgVar,
                 color: shizukuMeta.colorVar,
               }}
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <AtlasShieldIcon className="w-4 h-4 shrink-0" />
               <span>{shizukuTruth.shortBadge}</span>
             </button>
           </div>
@@ -300,7 +306,7 @@ function AtlasShell() {
           <div className="px-4 sm:px-8 pt-3 max-w-[1280px] w-full mx-auto">
             <div
               role="status"
-              className="px-4 py-2.5 rounded-2xl border border-[var(--ac-border-strong)] bg-[var(--ac-accent-soft)] flex flex-wrap items-center justify-between gap-2 text-xs"
+              className="px-4 py-2.5 rounded-[18px_8px_18px_8px] border border-[var(--ac-border-strong)] bg-[var(--ac-accent-soft)] flex flex-wrap items-center justify-between gap-2 text-xs"
             >
               <span className="text-[var(--ac-ink)]">
                 Último cambio: <strong>{lastReversibleAction.label}</strong>
@@ -309,7 +315,7 @@ function AtlasShell() {
                 <button
                   type="button"
                   onClick={() => rollbackEntry(lastReversibleAction.entryId)}
-                  className="ac-btn-primary px-3.5 py-2 text-xs font-bold rounded-full inline-flex items-center gap-1.5 min-h-[36px] ac-focus"
+                  className="ac-btn-primary px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 min-h-[36px] ac-focus"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Deshacer
@@ -318,7 +324,7 @@ function AtlasShell() {
                   type="button"
                   onClick={dismissLastReversible}
                   aria-label="Ocultar aviso de reversión"
-                  className="p-2 rounded-full text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]"
+                  className="p-2 rounded-xl text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -365,12 +371,19 @@ function AtlasShell() {
         </main>
       </div>
 
-      {/* Floating pill bottom navigation (4 destinations: Inicio / Limpiar / Juegos / Sistema) */}
+      {/* Sculpted floating dock bottom navigation with sliding spring active capsule */}
       <nav
-        className="lg:hidden fixed bottom-3 left-4 right-4 z-40 rounded-full border border-[var(--ac-border-strong)] bg-[var(--ac-surface)]/95 backdrop-blur-xl shadow-xl h-[68px] px-2 grid grid-cols-4 items-center gap-1"
+        className="ac-nav-dock lg:hidden fixed bottom-3 left-4 right-4 z-40 h-[70px] px-2 grid grid-cols-4 items-center gap-1"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         aria-label="Navegación principal"
       >
+        {showSlidingNavIndicator && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none ac-nav-pill-indicator absolute top-1.5 bottom-1.5 left-2 w-[calc((100%-1rem)/4)] bg-[var(--ac-accent-soft)] border border-[var(--ac-accent)]/35"
+            style={{ transform: `translateX(${activePrimaryIndex * 100}%)` }}
+          />
+        )}
         {PRIMARY_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.id);
@@ -380,14 +393,16 @@ function AtlasShell() {
               type="button"
               onClick={() => navigate(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center min-h-[50px] rounded-full transition-all ac-focus ${
+              className={`relative z-10 flex flex-col items-center justify-center min-h-[52px] rounded-[20px_10px_20px_10px] transition-transform duration-200 ac-focus ${
                 active
-                  ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold'
+                  ? 'text-[var(--ac-accent)] font-bold scale-[1.03]'
                   : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-xs leading-tight mt-0.5 whitespace-nowrap">{item.label}</span>
+              <Icon className="w-[21px] h-[21px]" active={active} />
+              <span className="text-[11px] tracking-tight leading-tight mt-0.5 whitespace-nowrap">
+                {item.label}
+              </span>
             </button>
           );
         })}

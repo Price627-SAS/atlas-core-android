@@ -50,6 +50,16 @@ import { ConfirmModal } from './ConfirmModal';
 import { OemAndDhizukuPanel } from './OemAndDhizukuPanel';
 import { AUDITED_ANDROID_PERMISSIONS } from '../core/developerOptions';
 import { humanizeForBeginners } from '../core/antiJargon';
+import {
+  AtlasBatteryIcon,
+  AtlasDisplayIcon,
+  AtlasMark,
+  AtlasNetworkIcon,
+  AtlasPulseCheckIcon,
+  AtlasRamIcon,
+  AtlasShieldIcon,
+  AtlasSystemIcon,
+} from './AtlasIcons';
 
 import { AtlasRoute, NavSection } from '../types/atlas';
 
@@ -356,18 +366,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Apariencia (real en web con persistencia local) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center shrink-0">
-                    <Palette className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-accent-soft)] flex items-center justify-center shrink-0">
+                    <AtlasMark variantId={state.launcherIconId} size={30} />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Apariencia y temas</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Apariencia y temas</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Temas claro/oscuro, escala, alto contraste e icono alternativo.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
                   Local web
                 </span>
               </div>
@@ -384,7 +394,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
               <button
                 type="button"
                 onClick={() => handleTabSelect('temas')}
-                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                className="ac-btn-secondary w-full mt-1 px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-between min-h-[48px] ac-focus"
               >
                 <span>Abrir temas, icono y escala</span>
                 <ChevronRight className="w-4 h-4" />
@@ -392,18 +402,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Privacidad y experiencia (real en web con persistencia local) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-journal-soft)] text-[var(--ac-area-journal)] flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-area-journal-soft)] text-[var(--ac-area-journal)] flex items-center justify-center shrink-0">
+                    <AtlasShieldIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Privacidad y claridad</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Privacidad y claridad</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Sin rastreo, sin cuentas y lenguaje simple por defecto.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] whitespace-nowrap shrink-0">
                   Local web
                 </span>
               </div>
@@ -420,7 +430,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
               <button
                 type="button"
                 onClick={() => setState((prev) => ({ ...prev, uxMode: prev.uxMode === 'principiante' ? 'avanzado' : 'principiante' }))}
-                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                className="ac-btn-secondary w-full mt-1 px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-between min-h-[48px] ac-focus"
               >
                 <span>Cambiar a modo {state.uxMode === 'principiante' ? 'Avanzado' : 'Principiante'}</span>
                 <ChevronRight className="w-4 h-4" />
@@ -428,18 +438,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Rendimiento (solo en la app) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-ram-soft)] text-[var(--ac-area-ram)] flex items-center justify-center shrink-0">
-                    <Gauge className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-area-ram-soft)] text-[var(--ac-area-ram)] flex items-center justify-center shrink-0">
+                    <AtlasRamIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Rendimiento</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Rendimiento</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Protección térmica y cierre manual de apps de fondo con confirmación.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Solo en la app
                 </span>
               </div>
@@ -457,18 +467,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Pantalla (solo en la app) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-display-soft)] text-[var(--ac-area-display)] flex items-center justify-center shrink-0">
-                    <Monitor className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-area-display-soft)] text-[var(--ac-area-display)] flex items-center justify-center shrink-0">
+                    <AtlasDisplayIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Pantalla</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Pantalla</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Velocidad de animaciones, fluidez y tamaño de elementos del teléfono.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Solo en la app
                 </span>
               </div>
@@ -487,7 +497,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
                 <button
                   type="button"
                   onClick={() => onNavigate({ section: 'herramientas', category: 'pantalla' })}
-                  className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                  className="ac-btn-secondary w-full mt-1 px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-between min-h-[48px] ac-focus"
                 >
                   <span>Explorar opciones de pantalla</span>
                   <ChevronRight className="w-4 h-4" />
@@ -496,18 +506,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Red (solo en la app) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-area-net-soft)] text-[var(--ac-area-net)] flex items-center justify-center shrink-0">
-                    <Wifi className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-area-net-soft)] text-[var(--ac-area-net)] flex items-center justify-center shrink-0">
+                    <AtlasNetworkIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Red y filtro local</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Red y filtro local</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Bloqueo local de apps secundarias y configuración segura de conexión.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Solo en la app
                 </span>
               </div>
@@ -525,18 +535,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Batería (solo en la app) */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
-                    <BatteryCharging className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
+                    <AtlasBatteryIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Batería</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Batería</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Ahorro de energía y permiso para que Android no cierre tus perfiles.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Solo en la app
                 </span>
               </div>
@@ -554,18 +564,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Desarrollador */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-surface-2)] text-[var(--ac-ink)] flex items-center justify-center shrink-0">
-                    <Code2 className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-surface-2)] text-[var(--ac-ink)] flex items-center justify-center shrink-0">
+                    <AtlasSystemIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Opciones avanzadas</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Opciones avanzadas</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Controles por áreas para usuarios con experiencia y lectura previa.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Solo en la app
                 </span>
               </div>
@@ -576,7 +586,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
                 <button
                   type="button"
                   onClick={() => onNavigate({ section: 'desarrollador' })}
-                  className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                  className="ac-btn-secondary w-full mt-1 px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-between min-h-[48px] ac-focus"
                 >
                   <span>Abrir opciones avanzadas</span>
                   <ChevronRight className="w-4 h-4" />
@@ -585,18 +595,18 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
             </div>
 
             {/* Permisos y puentes */}
-            <div className="ac-surface p-5 space-y-3">
+            <div className="ac-bento-sculpted p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-[14px_7px_14px_7px] bg-[var(--ac-warn-soft)] text-[var(--ac-warn)] flex items-center justify-center shrink-0">
+                    <AtlasShieldIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[var(--ac-ink)]">Permisos y puentes</h2>
+                    <h2 className="font-display text-base font-bold text-[var(--ac-ink)]">Permisos y puentes</h2>
                     <p className="text-xs text-[var(--ac-ink-muted)]">Guía de autorización sin root, respaldos cifrados y actualizaciones.</p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] text-[var(--ac-ink-muted)] whitespace-nowrap shrink-0">
                   Guía
                 </span>
               </div>
@@ -606,7 +616,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
               <button
                 type="button"
                 onClick={() => handleTabSelect('permisos')}
-                className="w-full mt-1 px-4 py-2.5 rounded-full bg-[var(--ac-surface-2)] hover:bg-[var(--ac-accent-soft)] text-xs font-semibold text-[var(--ac-ink)] inline-flex items-center justify-between min-h-[48px] ac-focus"
+                className="ac-btn-secondary w-full mt-1 px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-between min-h-[48px] ac-focus"
               >
                 <span>Ver permisos, respaldo y créditos</span>
                 <ChevronRight className="w-4 h-4" />
@@ -618,11 +628,76 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
 
       {tab === 'temas' && (
         <div className="space-y-6">
+          {/* Live Interactive Appearance Preview Stage */}
+          <div
+            data-testid="theme-live-stage"
+            className="ac-hero-orbital p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <AtlasMark variantId={activeIcon.id} size={36} />
+                <div>
+                  <p className="ac-eyebrow text-[var(--ac-accent)]">Escenario en vivo</p>
+                  <p className="font-display text-base sm:text-lg font-extrabold text-[var(--ac-ink)]">
+                    Así responde tu interfaz ahora mismo
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono-tabular text-xs font-semibold px-3 py-1 rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] border border-[var(--ac-border-strong)] text-[var(--ac-ink)]">
+                Escala {(activeUiScale * 16).toFixed(0)}px ({activeUiScale.toFixed(2)}x) · {activeIcon.label}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+              <div className="md:col-span-7 ac-bento-sculpted p-4 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-[12px_6px_12px_6px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center">
+                      <AtlasPulseCheckIcon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-[var(--ac-ink)]">Tarjeta esculpida de muestra</p>
+                      <p className="font-editorial text-xs text-[var(--ac-ink-muted)]">
+                        “Tipografía, contraste y bordes sincronizados.”
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-[10px_5px_10px_5px] bg-[var(--ac-ok-soft)] text-[var(--ac-ok)]">
+                    Legible AA
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="ac-btn-sculpted px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5">
+                    Botón principal
+                  </span>
+                  <span className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center">
+                    Secundario
+                  </span>
+                </div>
+              </div>
+
+              <div className="md:col-span-5 ac-bento-sculpted p-4 flex flex-col justify-between gap-2">
+                <p className="ac-eyebrow text-[var(--ac-ink-muted)]">Estado actual</p>
+                <p className="text-xs text-[var(--ac-ink)] leading-snug">
+                  Modo: <strong>{state.darkModePreference === 'dark' ? 'Noche' : state.darkModePreference === 'light' ? 'Día' : 'Auto'}</strong>
+                  {state.oledBlackEnabled ? ' · Negro puro OLED' : ''}
+                  {state.highContrastEnabled ? ' · Alto contraste' : ''}
+                </p>
+                <AtlasSwitch
+                  id="stage-live-hc"
+                  checked={Boolean(state.highContrastEnabled)}
+                  onChange={(checked) => setState((prev) => ({ ...prev, highContrastEnabled: checked }))}
+                  label="Alto contraste rápido"
+                />
+              </div>
+            </div>
+          </div>
+
           {/* Hub único de Apariencia y temas */}
           <div className="ac-surface p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold">Apariencia y temas</h2>
+                <h2 className="font-display text-lg font-bold">Apariencia y temas</h2>
                 <p className="text-xs text-[var(--ac-ink-muted)] mt-0.5 max-w-2xl">
                   Todos los temas reunidos en una sola categoría: Material You dinámico, Material Clásico plano, Monocromáticos, Adaptativos y AMOLED. Solo un tema permanece Activo.
                 </p>
@@ -943,13 +1018,13 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
               </div>
             </div>
 
-            {/* Redesigned Logo & 6 Launcher Icon Variants */}
+            {/* Redesigned Orbital Core Logo & 6 Launcher Icon Variants (zero truncation gallery) */}
             <div className="pt-4 border-t border-[var(--ac-border)] space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-[var(--ac-ink)]">Icono de Atlas Core</p>
+                  <p className="text-xs font-bold text-[var(--ac-ink)]">Icono de Atlas Core</p>
                   <p className="text-[11px] text-[var(--ac-ink-muted)]">
-                    En la app Android cambia el icono alternativo en la pantalla de inicio. En la vista previa web actualiza el emblema del encabezado y la pestaña.
+                    En la app Android cambia el icono en tu pantalla de inicio. En la vista previa web actualiza el emblema del encabezado y la pestaña.
                   </p>
                 </div>
                 <button
@@ -964,7 +1039,7 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
                   Original
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {LAUNCHER_ICON_VARIANTS.map((variant) => {
                   const selected = activeIcon.id === variant.id;
                   return (
@@ -975,28 +1050,27 @@ export function SistemaView({ initialTab, onTabChange, onNavigate }: SistemaView
                         setState((prev) => ({ ...prev, launcherIconId: variant.id }));
                         pushToast(`Icono «${variant.label}» seleccionado.`, 'ok');
                       }}
-                      className={`p-3 rounded-[var(--ac-radius)] border text-left flex items-center gap-3 transition-all ac-focus ${
+                      className={`ac-bento-sculpted p-3.5 text-left flex items-start gap-3.5 ac-focus ${
                         selected
                           ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
-                          : 'border-[var(--ac-border)] bg-[var(--ac-surface-2)] hover:border-[var(--ac-border-strong)]'
+                          : 'bg-[var(--ac-surface-2)]'
                       }`}
                     >
-                      <svg width="40" height="40" viewBox="0 0 64 64" fill="none" className="shrink-0" aria-hidden="true">
-                        <rect width="64" height="64" rx="18" fill={variant.bgHex} />
-                        <circle cx="32" cy="32" r="21.5" stroke={variant.accentHex} strokeWidth="2.8" strokeOpacity="0.72" />
-                        <path d="M32 14.5L48 46H39.8L32 29.2L24.2 46H16L32 14.5Z" fill={variant.fgHex} />
-                        <circle cx="32" cy="44" r="3.6" fill={variant.accentHex} />
-                      </svg>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-semibold truncate">{variant.label}</p>
+                      <AtlasMark variantId={variant.id} size={48} className="mt-0.5" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <p className="font-display text-xs font-bold leading-snug text-[var(--ac-ink)]">
+                            {variant.label}
+                          </p>
                           {selected && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-[10px_5px_10px_5px] bg-[var(--ac-accent)] text-[var(--ac-accent-ink)] shrink-0">
                               Activo
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[var(--ac-ink-muted)] truncate mt-0.5">{variant.subtitle}</p>
+                        <p className="text-[11px] text-[var(--ac-ink-muted)] leading-snug">
+                          {variant.subtitle}
+                        </p>
                       </div>
                     </button>
                   );

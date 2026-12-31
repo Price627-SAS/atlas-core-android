@@ -1,18 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  BatteryCharging,
-  Blocks,
-  BookLock,
-  CheckCircle2,
-  Gamepad2,
-  MemoryStick,
-  Monitor,
-  RefreshCw,
-  RotateCcw,
-  Thermometer,
-  Trash2,
-  Wifi,
-} from 'lucide-react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { pickDailyPhrase, pickNextRandomPhrase } from '../core/dailyPhrases';
 import {
@@ -32,12 +19,26 @@ import {
 import { humanizeForBeginners, humanizeProfile } from '../core/antiJargon';
 import { AtlasRoute, NavSection } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  AtlasBatteryIcon,
+  AtlasCatalogIcon,
+  AtlasCleanIcon,
+  AtlasDisplayIcon,
+  AtlasGamesIcon,
+  AtlasIconProps,
+  AtlasJournalIcon,
+  AtlasNetworkIcon,
+  AtlasPulseCheckIcon,
+  AtlasRamIcon,
+  AtlasThermalIcon,
+} from './AtlasIcons';
+import { AtlasSkeleton } from './AtlasSkeleton';
 
 interface InicioViewProps {
   onNavigate: (target: NavSection | AtlasRoute) => void;
 }
 
-function StatusRing({
+function OrbitalStatusGauge({
   percent,
   label,
   sublabel,
@@ -55,8 +56,28 @@ function StatusRing({
   const meta = TRAFFIC_LIGHT_META[trafficLight];
 
   return (
-    <div className="relative w-36 h-36 sm:w-40 sm:h-40 shrink-0 flex items-center justify-center">
-      <svg className="w-full h-full -rotate-90" viewBox="0 0 128 128" aria-hidden="true">
+    <div className="relative w-44 h-44 sm:w-48 sm:h-48 shrink-0 flex items-center justify-center">
+      {/* Subtle rotating outer orbital track with satellite node */}
+      <svg
+        className="ac-orbital-spin absolute inset-0 w-full h-full pointer-events-none"
+        viewBox="0 0 160 160"
+        aria-hidden="true"
+      >
+        <circle
+          cx="80"
+          cy="80"
+          r="72"
+          stroke="var(--ac-border-strong)"
+          strokeWidth="1.25"
+          strokeDasharray="5 9"
+          fill="none"
+        />
+        <circle cx="80" cy="8" r="3.6" fill="var(--ac-accent)" />
+        <circle cx="80" cy="8" r="1.4" fill="var(--ac-surface)" />
+      </svg>
+
+      {/* Primary sweep ring */}
+      <svg className="w-36 h-36 sm:w-40 sm:h-40 -rotate-90" viewBox="0 0 128 128" aria-hidden="true">
         <circle
           cx="64"
           cy="64"
@@ -78,11 +99,14 @@ function StatusRing({
           className="transition-all duration-500"
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-        <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums leading-none text-[var(--ac-ink)]">
+
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-5">
+        <span className="font-display text-3xl sm:text-[2.1rem] font-extrabold tracking-tight tabular-nums leading-none text-[var(--ac-ink)]">
           {label}
         </span>
-        <span className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-tight">{sublabel}</span>
+        <span className="text-[11px] font-semibold text-[var(--ac-ink-muted)] mt-1.5 leading-tight">
+          {sublabel}
+        </span>
       </div>
     </div>
   );
@@ -156,7 +180,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
   const dnsProtected = state.settings.privateDnsProtected && Boolean(state.settings.privateDnsHost.trim());
   const pendingProfile = pendingProfileId ? state.profiles.find((p) => p.id === pendingProfileId) ?? null : null;
 
-  const bentoCards: {
+  interface BentoCardDef {
     id: string;
     title: string;
     value: string;
@@ -164,31 +188,39 @@ export function InicioView({ onNavigate }: InicioViewProps) {
     light: TrafficLightStatus;
     colorVar: string;
     softBgVar: string;
-    icon: React.ComponentType<{ className?: string }>;
+    icon: React.ComponentType<AtlasIconProps>;
+    featured?: boolean;
     action: () => void;
-  }[] = [
+  }
+
+  const featuredCards: BentoCardDef[] = [
     {
       id: 'liberar',
       title: 'Liberar',
       value: ramValue,
-      detail: 'En el teléfono libera apps de fondo con confirmación',
+      detail: 'Cierra apps de fondo en el teléfono con protección por rol y confirmación.',
       light: ramLight,
       colorVar: 'var(--ac-area-ram)',
       softBgVar: 'var(--ac-area-ram-soft)',
-      icon: MemoryStick,
+      icon: AtlasRamIcon,
+      featured: true,
       action: () => onNavigate({ section: 'limpiar', limpiarTab: 'memoria' }),
     },
     {
       id: 'limpiar',
       title: 'Limpiar',
       value: storageValue,
-      detail: 'Elige una carpeta para revisar archivos y papelera',
+      detail: 'Elige una carpeta y revisa caché, papelera o copias con parada inmediata.',
       light: storageLight,
       colorVar: 'var(--ac-area-clean)',
       softBgVar: 'var(--ac-area-clean-soft)',
-      icon: Trash2,
+      icon: AtlasCleanIcon,
+      featured: true,
       action: () => onNavigate({ section: 'limpiar', limpiarTab: 'archivos' }),
     },
+  ];
+
+  const compactCards: BentoCardDef[] = [
     {
       id: 'juegos',
       title: 'Juegos',
@@ -200,7 +232,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       light: installedGamesCount > 0 ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
       colorVar: 'var(--ac-area-games)',
       softBgVar: 'var(--ac-area-games-soft)',
-      icon: Gamepad2,
+      icon: AtlasGamesIcon,
       action: () => onNavigate({ section: 'juegos' }),
     },
     {
@@ -211,7 +243,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       light: 'UNAVAILABLE_GRAY',
       colorVar: 'var(--ac-area-display)',
       softBgVar: 'var(--ac-area-display-soft)',
-      icon: Monitor,
+      icon: AtlasDisplayIcon,
       action: () => onNavigate({ section: 'herramientas', category: 'pantalla' }),
     },
     {
@@ -222,7 +254,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       light: dnsProtected ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
       colorVar: 'var(--ac-area-net)',
       softBgVar: 'var(--ac-area-net-soft)',
-      icon: Wifi,
+      icon: AtlasNetworkIcon,
       action: () => onNavigate({ section: 'herramientas', category: 'avanzado' }),
     },
     {
@@ -233,72 +265,80 @@ export function InicioView({ onNavigate }: InicioViewProps) {
       light: state.journal.length > 0 ? 'UNVERIFIED_YELLOW' : 'UNAVAILABLE_GRAY',
       colorVar: 'var(--ac-area-journal)',
       softBgVar: 'var(--ac-area-journal-soft)',
-      icon: BookLock,
+      icon: AtlasJournalIcon,
       action: () => onNavigate({ section: 'diario' }),
     },
   ];
 
+  const thermalBarPct =
+    thermalTruth.tempCelsius === null
+      ? 0
+      : Math.max(8, Math.min(100, Math.round(((thermalTruth.tempCelsius - 20) / 35) * 100)));
+
   return (
     <div className="space-y-6">
-      {/* Dynamic Hero: Greeting + Phrase + Otra + Real State Ring + Primary Diagnostic CTA */}
-      <section className="ac-hero-glow p-5 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="space-y-3 flex-1 min-w-0">
-            <div className="space-y-1">
-              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--ac-ink)]">
-                {greeting}
-              </h1>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--ac-ink-muted)] leading-relaxed">
-                <span className="max-w-xl">{phrase.text}</span>
-                <button
-                  type="button"
-                  onClick={handleNextPhrase}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-full bg-[var(--ac-surface-2)] text-[var(--ac-accent)] hover:bg-[var(--ac-accent-soft)] inline-flex items-center gap-1 min-h-[32px] ac-focus"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Otra</span>
-                </button>
-              </div>
+      {/* Protagonist Orbital Hero Stage */}
+      <section className="ac-hero-orbital p-5 sm:p-8">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-4 flex-1 min-w-0">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[12px_6px_12px_6px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)]">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: TRAFFIC_LIGHT_META[ringLight].colorVar }}
+                aria-hidden="true"
+              />
+              <span className="ac-eyebrow text-[var(--ac-ink-muted)]">
+                {allClearVerified ? 'Comprobación completada' : 'Centro Órbita · Vista previa'}
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="space-y-1.5">
+              <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.04] text-[var(--ac-ink)]">
+                {greeting}
+              </h1>
+              <p className="text-sm text-[var(--ac-ink-muted)] max-w-xl leading-relaxed">
+                Control claro, reversible y sin adornos engañosos. Cada lectura muestra si viene del equipo o de esta vista previa.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={handleRunDiagnostic}
                 disabled={runningCheck}
-                className="ac-btn-primary px-5 py-3 text-sm font-bold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
+                className="ac-btn-sculpted px-6 py-3.5 text-sm font-bold min-h-[50px] inline-flex items-center gap-2.5 ac-focus"
               >
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <AtlasPulseCheckIcon className="w-5 h-5 shrink-0" />
                 <span>{runningCheck ? 'Comprobando…' : allClearVerified ? 'Todo listo' : 'Comprobar estado'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate({ section: 'modulos' })}
-                className="ac-btn-secondary bg-[var(--ac-surface-2)] text-[var(--ac-ink)] px-4 py-3 text-sm font-semibold rounded-full min-h-[48px] inline-flex items-center gap-2 ac-focus"
+                className="ac-btn-secondary bg-[var(--ac-surface-2)] text-[var(--ac-ink)] px-5 py-3.5 text-sm font-semibold min-h-[50px] inline-flex items-center gap-2 ac-focus"
               >
-                <Blocks className="w-4 h-4 shrink-0" />
+                <AtlasCatalogIcon className="w-5 h-5 shrink-0" />
                 <span>Catálogo</span>
               </button>
             </div>
 
             {checkHeadline && (
-              <p className="text-xs font-medium text-[var(--ac-ink)] pt-1" role="status">
+              <p className="text-xs font-semibold text-[var(--ac-ink)] pt-1" role="status">
                 {checkHeadline}
               </p>
             )}
           </div>
 
-          <div className="flex flex-col items-center gap-2">
-            <StatusRing
+          <div className="flex flex-col items-center gap-2.5 self-center md:self-auto">
+            <OrbitalStatusGauge
               percent={ringPercent}
               label={ringLabel}
               sublabel={ringSublabel}
               trafficLight={ringLight}
             />
-            <div className="flex items-center gap-2 text-xs text-[var(--ac-ink-muted)]">
-              <Thermometer className="w-3.5 h-3.5 shrink-0" />
-              <span>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[14px_7px_14px_7px] bg-[var(--ac-surface-2)] border border-[var(--ac-border)] text-xs text-[var(--ac-ink-muted)]">
+              <AtlasThermalIcon className="w-4 h-4 shrink-0 text-[var(--ac-accent)]" />
+              <span className="font-mono-tabular">
                 {thermalTruth.tempCelsius !== null ? `${thermalTruth.tempCelsius} °C` : 'Temp N/D'} ·{' '}
                 {effectiveThermalPause ? 'Pausa térmica' : thermalTruth.label}
               </span>
@@ -306,16 +346,33 @@ export function InicioView({ onNavigate }: InicioViewProps) {
           </div>
         </div>
 
+        {/* Quiet Editorial Daily Phrase Footer (de-cluttered header) */}
+        {(state.dailyPhrasesEnabled ?? true) && (
+          <div className="mt-6 pt-4 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-3">
+            <p className="font-editorial text-sm sm:text-base text-[var(--ac-ink-muted)] leading-relaxed max-w-2xl">
+              “{phrase.text}”
+            </p>
+            <button
+              type="button"
+              onClick={handleNextPhrase}
+              className="ac-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 min-h-[34px] shrink-0 ac-focus"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Otra</span>
+            </button>
+          </div>
+        )}
+
         {/* Last reversible change directly on Home */}
         {lastReversibleAction && (
-          <div className="mt-5 pt-4 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mt-4 pt-3 border-t border-[var(--ac-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[var(--ac-ink-muted)]">
               Último cambio: <strong className="text-[var(--ac-ink)]">{lastReversibleAction.label}</strong>
             </span>
             <button
               type="button"
               onClick={() => rollbackEntry(lastReversibleAction.entryId)}
-              className="px-3 py-1.5 rounded-full bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-semibold inline-flex items-center gap-1.5 min-h-[36px] ac-focus"
+              className="px-3.5 py-1.5 rounded-[14px_6px_14px_6px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] font-bold inline-flex items-center gap-1.5 min-h-[36px] ac-focus"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Deshacer</span>
@@ -324,9 +381,12 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         )}
       </section>
 
-      {/* Bento Grid — 6 live area-tinted cards with honest traffic-light status */}
-      <section aria-label="Áreas principales" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {bentoCards.map((card) => {
+      {/* Structured loading skeleton while checks run */}
+      {runningCheck && <AtlasSkeleton rows={3} />}
+
+      {/* Asymmetrical Sculpted Bento Grid */}
+      <section aria-label="Áreas principales" className="grid grid-cols-12 gap-4">
+        {featuredCards.map((card) => {
           const Icon = card.icon;
           const lightMeta = TRAFFIC_LIGHT_META[card.light];
           return (
@@ -334,17 +394,58 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               key={card.id}
               type="button"
               onClick={card.action}
-              className="text-left p-5 rounded-[24px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] hover:border-[var(--ac-border-strong)] transition-all flex flex-col justify-between gap-4 min-h-[144px] ac-focus"
+              className="col-span-12 lg:col-span-6 ac-bento-sculpted bg-[var(--ac-surface)] text-[var(--ac-ink)] relative overflow-hidden text-left p-6 flex flex-col justify-between gap-5 min-h-[172px] ac-focus"
+              style={{
+                backgroundImage: `radial-gradient(280px circle at 96% 8%, ${card.softBgVar}, transparent 70%)`,
+              }}
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3 w-full">
                 <div
-                  className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                  className="w-12 h-12 rounded-[16px_8px_16px_8px] flex items-center justify-center shrink-0 border border-[var(--ac-border)]"
+                  style={{ backgroundColor: card.softBgVar, color: card.colorVar }}
+                >
+                  <Icon className="w-6 h-6" />
+                </div>
+                <span
+                  className="text-xs font-semibold px-3 py-1 rounded-[12px_6px_12px_6px] whitespace-nowrap border border-[var(--ac-border)]"
+                  style={{ backgroundColor: lightMeta.softBgVar, color: lightMeta.colorVar }}
+                >
+                  {isBeginner ? lightMeta.beginnerLabel : lightMeta.advancedLabel.split(' ')[0]}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                  <h2 className="font-display text-xl font-extrabold tracking-tight text-[var(--ac-ink)]">
+                    {card.title}
+                  </h2>
+                  <p className="font-display text-lg font-bold tabular-nums text-[var(--ac-ink)]">{card.value}</p>
+                </div>
+                <p className="text-xs text-[var(--ac-ink-muted)] leading-relaxed">{card.detail}</p>
+              </div>
+            </button>
+          );
+        })}
+
+        {compactCards.map((card) => {
+          const Icon = card.icon;
+          const lightMeta = TRAFFIC_LIGHT_META[card.light];
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={card.action}
+              className="col-span-12 sm:col-span-6 lg:col-span-3 ac-bento-sculpted text-left p-5 flex flex-col justify-between gap-4 min-h-[152px] ac-focus"
+            >
+              <div className="flex items-start justify-between gap-3 w-full">
+                <div
+                  className="w-11 h-11 rounded-[14px_7px_14px_7px] flex items-center justify-center shrink-0"
                   style={{ backgroundColor: card.softBgVar, color: card.colorVar }}
                 >
                   <Icon className="w-5 h-5" />
                 </div>
                 <span
-                  className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
+                  className="text-[11px] font-semibold px-2.5 py-1 rounded-[10px_5px_10px_5px] whitespace-nowrap"
                   style={{ backgroundColor: lightMeta.softBgVar, color: lightMeta.colorVar }}
                 >
                   {isBeginner ? lightMeta.beginnerLabel : lightMeta.advancedLabel.split(' ')[0]}
@@ -353,7 +454,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
 
               <div>
                 <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">{card.title}</h2>
-                <p className="font-display text-xl font-bold tabular-nums text-[var(--ac-ink)] mt-0.5">
+                <p className="font-display text-base font-bold tabular-nums text-[var(--ac-ink)] mt-0.5">
                   {card.value}
                 </p>
                 <p className="text-xs text-[var(--ac-ink-muted)] mt-1 leading-snug">{card.detail}</p>
@@ -363,41 +464,69 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         })}
       </section>
 
-      {/* Quick truth summary row: Battery & Thermal */}
+      {/* Tactile Instrument Gauges: Battery & Thermal */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="p-4 rounded-[20px] border border-[var(--ac-border)] bg-[var(--ac-surface)] flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
-            <BatteryCharging className="w-5 h-5" />
+        <div className="ac-bento-sculpted p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-[14px_7px_14px_7px] bg-[var(--ac-ok-soft)] text-[var(--ac-ok)] flex items-center justify-center shrink-0">
+                <AtlasBatteryIcon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[var(--ac-ink)]">Batería</p>
+                <p className="text-xs text-[var(--ac-ink-muted)]">{batteryTruth.statusLabel}</p>
+              </div>
+            </div>
+            <span className="font-display text-lg font-extrabold tabular-nums text-[var(--ac-ink)]">
+              {batteryTruth.percent !== null ? `${batteryTruth.percent}%` : 'N/D'}
+            </span>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[var(--ac-ink)]">
-              Batería: {batteryTruth.percent !== null ? `${batteryTruth.percent}%` : 'No disponible'}
-            </p>
-            <p className="text-xs text-[var(--ac-ink-muted)]">{batteryTruth.statusLabel}</p>
+          <div className="h-2 rounded-full bg-[var(--ac-surface-2)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${batteryTruth.percent ?? 0}%`,
+                backgroundColor: TRAFFIC_LIGHT_META[ringLight].colorVar,
+              }}
+            />
           </div>
         </div>
 
-        <div className="p-4 rounded-[20px] border border-[var(--ac-border)] bg-[var(--ac-surface)] flex items-center gap-3.5">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].softBgVar,
-              color: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].colorVar,
-            }}
-          >
-            <Thermometer className="w-5 h-5" />
+        <div className="ac-bento-sculpted p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-[14px_7px_14px_7px] flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].softBgVar,
+                  color: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].colorVar,
+                }}
+              >
+                <AtlasThermalIcon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[var(--ac-ink)]">Temperatura</p>
+                <p className="text-xs text-[var(--ac-ink-muted)]">{thermalTruth.plainAdvice}</p>
+              </div>
+            </div>
+            <span className="font-display text-lg font-extrabold tabular-nums text-[var(--ac-ink)]">
+              {thermalTruth.tempCelsius !== null ? `${thermalTruth.tempCelsius} °C` : 'N/D'}
+            </span>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[var(--ac-ink)]">
-              Temperatura: {thermalTruth.tempCelsius !== null ? `${thermalTruth.tempCelsius} °C` : 'No disponible'}
-            </p>
-            <p className="text-xs text-[var(--ac-ink-muted)]">{thermalTruth.plainAdvice}</p>
+          <div className="h-2 rounded-full bg-[var(--ac-surface-2)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${thermalBarPct}%`,
+                backgroundColor: TRAFFIC_LIGHT_META[thermalTruth.trafficLight].colorVar,
+              }}
+            />
           </div>
         </div>
       </section>
 
       {/* Real diagnostic result grid (shown only after user taps Comprobar estado) */}
-      {checkItems.length > 0 && (
+      {!runningCheck && checkItems.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">Resultado de la comprobación</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -422,12 +551,12 @@ export function InicioView({ onNavigate }: InicioViewProps) {
               return (
                 <div
                   key={item.id}
-                  className="p-4 rounded-2xl border border-[var(--ac-border)] bg-[var(--ac-surface)] space-y-1.5"
+                  className="ac-bento-sculpted p-4 space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-semibold text-[var(--ac-ink)]">{item.label}</span>
                     <span
-                      className="text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0"
+                      className="text-xs font-semibold px-2.5 py-0.5 rounded-[10px_5px_10px_5px] whitespace-nowrap shrink-0"
                       style={{ color: badgeColor, backgroundColor: badgeBg }}
                     >
                       {isBeginner ? meta.labelBeginner : meta.labelAdvanced}
@@ -453,7 +582,7 @@ export function InicioView({ onNavigate }: InicioViewProps) {
         </section>
       )}
 
-      {/* Compact Profiles row (wrapped cleanly, zero truncated names) */}
+      {/* Sculpted Quick Profiles row (wrapped cleanly, zero truncated names) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-[var(--ac-ink)]">Perfiles rápidos</h2>
@@ -474,16 +603,16 @@ export function InicioView({ onNavigate }: InicioViewProps) {
                 key={p.id}
                 type="button"
                 onClick={() => setPendingProfileId(p.id)}
-                className={`p-4 rounded-[20px] border text-left text-[var(--ac-ink)] flex flex-col justify-between min-h-[104px] transition-all ac-focus ${
+                className={`ac-bento-sculpted p-4 text-left text-[var(--ac-ink)] flex flex-col justify-between min-h-[112px] ac-focus ${
                   active
-                    ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)]'
-                    : 'border-[var(--ac-border)] bg-[var(--ac-surface)] hover:border-[var(--ac-border-strong)]'
+                    ? 'border-[var(--ac-accent)] bg-[var(--ac-accent-soft)] ring-1 ring-[var(--ac-accent)]'
+                    : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="font-display text-base font-semibold text-[var(--ac-ink)]">{p.name}</span>
+                  <span className="font-display text-base font-bold text-[var(--ac-ink)]">{p.name}</span>
                   {active && (
-                    <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--ac-surface-2)] border border-[var(--ac-border-strong)] text-[var(--ac-ink)] shrink-0">
+                    <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-[10px_5px_10px_5px] bg-[var(--ac-surface-2)] border border-[var(--ac-border-strong)] text-[var(--ac-ink)] shrink-0">
                       Selección local
                     </span>
                   )}

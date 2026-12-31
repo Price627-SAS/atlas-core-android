@@ -113,6 +113,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -169,9 +170,16 @@ import com.atlascore.android.ui.components.ApexUltraSessionControlsCard
 import com.atlascore.android.core.data.DefaultModuleCatalog
 import com.atlascore.android.core.system.LauncherIconManager
 import com.atlascore.android.ui.components.AtlasCard
+import com.atlascore.android.ui.components.AtlasExpressiveIcon
+import com.atlascore.android.ui.components.AtlasIconKind
+import com.atlascore.android.ui.components.AtlasLivingBackdrop
 import com.atlascore.android.ui.components.AtlasMark
 import com.atlascore.android.ui.components.AtlasMetricTile
+import com.atlascore.android.ui.components.AtlasOrbitalHeroGauge
 import com.atlascore.android.ui.components.AtlasPillLabel
+import com.atlascore.android.ui.components.AtlasSculptedButtonShape
+import com.atlascore.android.ui.components.AtlasSculptedHeroShape
+import com.atlascore.android.ui.components.AtlasSkeletonBlock
 import com.atlascore.android.ui.components.AtlasSwitch
 import com.atlascore.android.ui.components.ContextualAutomationCard
 import com.atlascore.android.ui.components.FeatureCard
@@ -450,47 +458,49 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     actions = {
                         Surface(
                             onClick = { showSearch = true },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = AtlasSculptedButtonShape,
                             color = ac.surface2,
-                            border = BorderStroke(1.dp, ac.border)
+                            border = BorderStroke(1.dp, ac.borderStrong),
+                            modifier = Modifier.padding(end = if (currentTab == AtlasTab.INICIO) 8.dp else 0.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.Search,
-                                    contentDescription = "Buscar funciones",
-                                    tint = ac.inkMuted,
-                                    modifier = Modifier.size(16.dp)
+                                AtlasExpressiveIcon(
+                                    kind = AtlasIconKind.SEARCH,
+                                    sizeDp = 16.dp,
+                                    tint = ac.ink
                                 )
                                 Text(
                                     text = "Buscar",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = ac.ink,
                                     maxLines = 1
                                 )
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Button(
-                            onClick = { viewModel.runTodoListo() },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ac.accent,
-                                contentColor = ac.accentInk
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            Text(
-                                text = "Todo listo",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                        if (currentTab != AtlasTab.INICIO) {
+                            Spacer(Modifier.width(6.dp))
+                            Button(
+                                onClick = { viewModel.runTodoListo() },
+                                shape = AtlasSculptedButtonShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ac.accent,
+                                    contentColor = ac.accentInk
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Todo listo",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 )
@@ -509,11 +519,11 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
             }
             FloatingNavBar(
                 items = listOf(
-                    FloatingNavItem("panel", "Inicio", Icons.Rounded.Home),
-                    FloatingNavItem("juegos", "Juegos", Icons.Rounded.SportsEsports),
-                    FloatingNavItem("limpiar", "Limpiar", Icons.Rounded.CleaningServices),
-                    FloatingNavItem("catalog", "Catálogo", Icons.Rounded.Extension),
-                    FloatingNavItem("settings", "Ajustes", Icons.Rounded.Settings)
+                    FloatingNavItem("panel", "Inicio", Icons.Rounded.Home, AtlasIconKind.HOME),
+                    FloatingNavItem("juegos", "Juegos", Icons.Rounded.SportsEsports, AtlasIconKind.GAMES),
+                    FloatingNavItem("limpiar", "Limpiar", Icons.Rounded.CleaningServices, AtlasIconKind.CLEAN),
+                    FloatingNavItem("catalog", "Catálogo", Icons.Rounded.Extension, AtlasIconKind.CATALOG),
+                    FloatingNavItem("settings", "Ajustes", Icons.Rounded.Settings, AtlasIconKind.SYSTEM)
                 ),
                 selectedId = selectedNavId,
                 onSelect = { id ->
@@ -529,12 +539,18 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
             )
         }
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ac.bg)
                 .padding(padding)
         ) {
+            AtlasLivingBackdrop(
+                oledBlack = persisted.oledBlackEnabled,
+                highContrast = persisted.highContrastEnabled
+            )
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             if (!isPrimaryRoot) {
                 Surface(
                     color = ac.surface2,
@@ -620,7 +636,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                 }
             }
 
-            if (persisted.dailyPhrasesEnabled) {
+            if (persisted.dailyPhrasesEnabled && currentTab != AtlasTab.INICIO) {
                 var phraseSeed by remember { mutableIntStateOf((System.currentTimeMillis() / 1000L).toInt()) }
                 val todaySeed = remember {
                     val cal = java.util.Calendar.getInstance()
@@ -807,6 +823,7 @@ fun AtlasCoreScaffold(viewModel: AtlasViewModel) {
                     AtlasTab.SISTEMA -> SistemaScreen(viewModel)
                 }
             }
+        }
         }
     }
 
@@ -1152,33 +1169,41 @@ private fun InicioScreen(
     val ramPct = if (snap.ramTotalMb > 0) ((snap.ramUsedMb * 100) / snap.ramTotalMb).toInt() else 0
     val diskPct = if (snap.storageTotalGb > 0) ((snap.storageUsedGb * 100) / snap.storageTotalGb).toInt() else 0
 
-    val quickShortcuts = remember {
+    val quickShortcuts = remember(ac) {
         listOf(
-            Triple("Limpiar", Icons.Rounded.CleaningServices, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
-            Triple("Pantalla", Icons.Rounded.Visibility, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
-            Triple("Memoria", Icons.Rounded.Memory, AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
-            Triple("Modo Banco", Icons.Rounded.Shield, AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
-            Triple("Diario", Icons.Rounded.Restore, AtlasRoute(AtlasTab.DIARIO)),
-            Triple("Juegos", Icons.Rounded.SportsEsports, AtlasRoute(AtlasTab.JUEGOS)),
-            Triple("Catálogo", Icons.Rounded.Extension, AtlasRoute(AtlasTab.MODULOS)),
-            Triple("Desarrollador", Icons.Rounded.Tune, AtlasRoute(AtlasTab.DESARROLLADOR)),
-            Triple("Sistema", Icons.Rounded.Settings, AtlasRoute(AtlasTab.SISTEMA))
+            Triple("Limpiar", AtlasIconKind.CLEAN, ac.ok to AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 1)),
+            Triple("Pantalla", AtlasIconKind.DISPLAY, ac.warn to AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.PANTALLA)),
+            Triple("Memoria", AtlasIconKind.RAM, ac.accent to AtlasRoute(AtlasTab.LIMPIAR, limpiarTab = 0)),
+            Triple("Modo Banco", AtlasIconKind.SHIELD, ac.ok to AtlasRoute(AtlasTab.HERRAMIENTAS, HerramientasCategory.APPS_Y_PERMISOS)),
+            Triple("Diario", AtlasIconKind.JOURNAL, ac.accent to AtlasRoute(AtlasTab.DIARIO)),
+            Triple("Juegos", AtlasIconKind.GAMES, ac.warn to AtlasRoute(AtlasTab.JUEGOS)),
+            Triple("Catálogo", AtlasIconKind.CATALOG, ac.accent to AtlasRoute(AtlasTab.MODULOS)),
+            Triple("Desarrollador", AtlasIconKind.TUNE, ac.inkMuted to AtlasRoute(AtlasTab.DESARROLLADOR)),
+            Triple("Sistema", AtlasIconKind.SYSTEM, ac.accent to AtlasRoute(AtlasTab.SISTEMA))
         )
     }
 
     val isBeginner = state.uxMode == UxMode.PRINCIPIANTE
     val cpuCores = remember { Runtime.getRuntime().availableProcessors() }
-    val cyanMintBrush = remember { Brush.linearGradient(listOf(Color(0xFF00E5FF), Color(0xFF34D399))) }
+    val cyanMintBrush = remember(ac) { Brush.linearGradient(listOf(ac.accent, ac.ok)) }
     var showTechDetails by remember { mutableStateOf(false) }
 
-    val activeV4Palette: V4ThemePalette? =
-        if (state.useV4ExpressiveTheme && state.activeCustomThemeId == null) state.v4Palette else null
+    var heroPhraseSeed by remember { mutableIntStateOf((System.currentTimeMillis() / 1000L).toInt()) }
+    val heroTodaySeed = remember {
+        val cal = java.util.Calendar.getInstance()
+        cal.get(java.util.Calendar.YEAR) * 10000 +
+            (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+    var heroPhrase by remember {
+        mutableStateOf(com.atlascore.android.core.content.DailyPhrases.pickForContext(heroTodaySeed, "INICIO"))
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 56.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 72.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 0. Accesos rápidos compactos arriba del Panel (visible sin scroll, sin repetir Comprobar todo)
@@ -1207,26 +1232,26 @@ private fun InicioScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    quickShortcuts.forEach { (label, icon, target) ->
+                    quickShortcuts.forEach { (label, iconKind, tintAndTarget) ->
+                        val (tintColor, target) = tintAndTarget
                         Surface(
                             modifier = Modifier
-                                .widthIn(min = 76.dp)
-                                .heightIn(min = 52.dp)
+                                .widthIn(min = 82.dp)
+                                .heightIn(min = 58.dp)
                                 .clickable { onNavigateRoute(target) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = AtlasSculptedButtonShape,
                             color = ac.surface,
                             border = BorderStroke(1.dp, ac.border)
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    tint = ac.accent,
-                                    modifier = Modifier.size(18.dp)
+                                AtlasExpressiveIcon(
+                                    kind = iconKind,
+                                    sizeDp = 19.dp,
+                                    tint = tintColor
                                 )
                                 Text(
                                     text = label,
@@ -1247,17 +1272,17 @@ private fun InicioScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
+                shape = AtlasSculptedHeroShape,
                 color = ac.surface,
-                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.38f))
+                border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.42f))
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(Color(0x2800E5FF), Color(0x00101722)),
-                                center = Offset(140f, 110f),
+                                colors = listOf(ac.accent.copy(alpha = 0.16f), Color.Transparent),
+                                center = Offset(520f, 90f),
                                 radius = 560f
                             )
                         )
@@ -1271,39 +1296,137 @@ private fun InicioScreen(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Atlas Core · v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "ÓRBITA ATLAS · v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = ac.accent,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp
                             )
                             Text(
                                 text = "Tu teléfono, de un vistazo",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = ac.ink
                             )
                             Text(
                                 text = if (isBeginner) {
-                                    "Consulta el estado del teléfono y administra tus perfiles."
+                                    "Lectura real del equipo y cambios reversibles en un toque."
                                 } else {
-                                    "Comprobaciones locales y ajustes reversibles."
+                                    "Comprobaciones locales, read-back verificable y perfiles."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ac.inkMuted
                             )
                         }
+                        AtlasOrbitalHeroGauge(
+                            score = report.score,
+                            tempCelsius = snap.tempCelsius,
+                            sizeDp = 104.dp
+                        )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = { if (!checkRunning) vm.runTodoListo() },
+                            shape = AtlasSculptedButtonShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .height(48.dp)
+                                .clip(AtlasSculptedButtonShape)
+                                .background(cyanMintBrush)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                AtlasExpressiveIcon(
+                                    kind = AtlasIconKind.DIAGNOSTIC,
+                                    sizeDp = 18.dp,
+                                    tint = ac.accentInk
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (checkRunning) "Comprobando…" else "Comprobar todo",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = ac.accentInk,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onNavigateRoute(AtlasRoute(AtlasTab.MODULOS)) },
+                            shape = AtlasSculptedButtonShape,
+                            border = BorderStroke(1.dp, ac.borderStrong),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            AtlasExpressiveIcon(
+                                kind = AtlasIconKind.CATALOG,
+                                sizeDp = 16.dp,
+                                tint = ac.ink
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Catálogo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ac.ink, maxLines = 1)
+                        }
+                    }
+
+                    if (state.dailyPhrasesEnabled) {
+                        HorizontalDivider(color = ac.border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "“${heroPhrase.text}”",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                color = ac.inkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Surface(
+                                onClick = {
+                                    heroPhraseSeed += 17
+                                    heroPhrase = com.atlascore.android.core.content.DailyPhrases.pickNextRandom(heroPhrase.id, heroPhraseSeed)
+                                },
+                                shape = AtlasSculptedButtonShape,
+                                color = ac.surface2,
+                                border = BorderStroke(1.dp, ac.border)
+                            ) {
+                                Text(
+                                    "Otra",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ac.accent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
+        if (checkRunning && checkItems.isEmpty()) {
+            item { AtlasSkeletonBlock(rows = 3) }
+        }
+
         // 2. Tarjeta Todo listo / Comprobar todo completo (12 elementos con acción)
         item {
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+            AtlasCard(modifier = Modifier.fillMaxWidth(), sculpted = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1315,10 +1438,10 @@ private fun InicioScreen(
                         fontWeight = FontWeight.Bold,
                         color = ac.ink
                     )
-                    Text(
-                        "Puntaje: ${report.score}/100",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ac.inkMuted
+                    AtlasPillLabel(
+                        text = "Puntaje: ${report.score}/100",
+                        color = ac.accent,
+                        bgColor = ac.accentSoft
                     )
                 }
                 Row(
@@ -1330,6 +1453,7 @@ private fun InicioScreen(
                         value = "$cpuCores núcleos",
                         subtext = "Real",
                         icon = Icons.Rounded.Speed,
+                        expressiveKind = AtlasIconKind.TUNE,
                         modifier = Modifier.weight(1f)
                     )
                     AtlasMetricTile(
@@ -1337,6 +1461,7 @@ private fun InicioScreen(
                         value = "$ramPct%",
                         subtext = "${snap.ramUsedMb}/${snap.ramTotalMb} MB",
                         icon = Icons.Rounded.Memory,
+                        expressiveKind = AtlasIconKind.RAM,
                         modifier = Modifier.weight(1f)
                     )
                     AtlasMetricTile(
@@ -1345,30 +1470,9 @@ private fun InicioScreen(
                         subtext = com.atlascore.android.core.system.TruthEngine.deriveBatteryTruth(snap.batteryPct, snap.charging).statusLabel,
                         icon = if (snap.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
                         subtextColor = if (snap.batteryPct <= 20 && !snap.charging) ac.warn else ac.ok,
+                        expressiveKind = AtlasIconKind.BATTERY,
                         modifier = Modifier.weight(1f)
                     )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cyanMintBrush)
-                        .clickable(enabled = !checkRunning) { vm.runTodoListo() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF041A21), modifier = Modifier.size(18.dp))
-                        Text(
-                            if (checkRunning) "Comprobando…" else "Comprobar todo (12 puntos)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = Color(0xFF041A21)
-                        )
-                    }
                 }
                 checkProgress?.let { (done, total) ->
                     LinearProgressIndicator(
@@ -1525,6 +1629,7 @@ private fun InicioScreen(
                         subtext = com.atlascore.android.core.system.TruthEngine.deriveBatteryTruth(snap.batteryPct, snap.charging).statusLabel,
                         icon = if (snap.charging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryFull,
                         subtextColor = if (snap.batteryPct <= 20 && !snap.charging) ac.warn else ac.ok,
+                        expressiveKind = AtlasIconKind.BATTERY,
                         modifier = Modifier.weight(1f)
                     )
                     AtlasMetricTile(
@@ -1533,6 +1638,7 @@ private fun InicioScreen(
                         subtext = snap.thermalStatusLabel,
                         icon = Icons.Rounded.Thermostat,
                         subtextColor = tempZoneColor,
+                        expressiveKind = AtlasIconKind.THERMAL,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1545,6 +1651,7 @@ private fun InicioScreen(
                         value = "$ramPct% RAM",
                         subtext = "${snap.ramUsedMb}/${snap.ramTotalMb} MB · $diskPct% disco",
                         icon = Icons.Rounded.Memory,
+                        expressiveKind = AtlasIconKind.RAM,
                         modifier = Modifier.weight(1f)
                     )
                     AtlasMetricTile(
@@ -1552,6 +1659,7 @@ private fun InicioScreen(
                         value = snap.networkTransport + if (snap.vpnActive) " · VPN" else "",
                         subtext = dnsDisplay,
                         icon = Icons.Rounded.Wifi,
+                        expressiveKind = AtlasIconKind.NETWORK,
                         modifier = Modifier.weight(1f),
                         action = if (canRevealDns) {
                             {
@@ -2526,30 +2634,65 @@ private fun LimpiarScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                "Limpiar y liberar memoria",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = ac.ink
-            )
-            Text(
-                "Todo muestra qué se encontró, su nivel de seguridad y pide confirmación. Tus fotos, documentos, bancos y chats nunca se marcan para limpieza automática.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ac.inkMuted
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Memoria RAM", "Archivos y cachés", "Restos de apps").forEachIndexed { idx, label ->
-                    FilterChip(
-                        selected = activeTab == idx,
-                        onClick = {
-                            activeTab = idx
-                            onTabChanged(idx)
-                        },
-                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.weight(1f),
-                        colors = atlasChipColors()
-                    )
+            Surface(
+                shape = AtlasSculptedCardShape,
+                color = ac.surface,
+                border = BorderStroke(1.dp, ac.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = AtlasSculptedButtonShape,
+                            color = ac.accentSoft,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AtlasExpressiveIcon(kind = AtlasIconKind.CLEAN, sizeDp = 20.dp, tint = ac.accent, active = true)
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Limpiar y liberar memoria",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink
+                            )
+                            Text(
+                                "Todo muestra qué se encontró, su nivel de seguridad y pide confirmación. Tus fotos, documentos, bancos y chats nunca se marcan para limpieza automática.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ac.inkMuted
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Memoria RAM", "Archivos y cachés", "Restos de apps").forEachIndexed { idx, label ->
+                            val selected = activeTab == idx
+                            Surface(
+                                onClick = {
+                                    activeTab = idx
+                                    onTabChanged(idx)
+                                },
+                                shape = AtlasSculptedButtonShape,
+                                color = if (selected) ac.accent else ac.surface2,
+                                border = BorderStroke(1.dp, if (selected) ac.accent else ac.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) ac.accentInk else ac.ink,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2561,7 +2704,7 @@ private fun LimpiarScreen(
                 val batteryOk = snap.charging || snap.batteryPct > 15
                 val hasShizuku = snap.privilegeMode == PrivilegeMode.SHIZUKU_UID2000
 
-                AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                AtlasCard(modifier = Modifier.fillMaxWidth(), sculpted = true) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -3824,36 +3967,62 @@ private fun JuegosScreen(vm: AtlasViewModel, onOpenJournal: () -> Unit) {
         }
         item(key = "games_header") {
             Spacer(Modifier.height(2.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = AtlasSculptedCardShape,
+                color = ac.surface,
+                border = BorderStroke(1.dp, ac.border),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (isBeginner) "Juegos y modo partida" else "Biblioteca y GameManager",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ac.ink
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = AtlasSculptedButtonShape,
+                            color = ac.accentSoft,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AtlasExpressiveIcon(kind = AtlasIconKind.GAMES, sizeDp = 20.dp, tint = ac.accent, active = true)
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (isBeginner) "Juegos y modo partida" else "Biblioteca y GameManager",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ac.ink
+                            )
+                            Text(
+                                if (isBeginner) "Solo los juegos instalados aquí se pueden configurar y revertir."
+                                else "Visibilidad Android 11+: ${installedPkgs.size} paquetes leídos. Solo juegos instalados son accionables.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ac.inkMuted
+                            )
+                        }
+                        Surface(
+                            onClick = { vm.refreshDevice() },
+                            shape = AtlasSculptedButtonShape,
+                            color = ac.surface2,
+                            border = BorderStroke(1.dp, ac.border),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Reescanear juegos", tint = ac.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(if (isBeginner) "Buscar juego" else "Buscar juego o paquete") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
                     )
-                    Text(
-                        if (isBeginner) "Solo los juegos instalados aquí se pueden configurar y revertir."
-                        else "Visibilidad Android 11+: ${installedPkgs.size} paquetes leídos. Solo juegos instalados son accionables.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ac.inkMuted
-                    )
-                }
-                androidx.compose.material3.IconButton(onClick = { vm.refreshDevice() }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Reescanear juegos", tint = ac.accent)
                 }
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text(if (isBeginner) "Buscar juego" else "Buscar juego o paquete") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
         }
         item(key = "games_zero_touch_master") {
             val szStatus by vm.shizukuStatus.collectAsState()
@@ -5687,11 +5856,11 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
             val allowLabel = if (isBeginner) "Permitidas" else "Lista blanca"
             val blockLabel = if (isBeginner) "Protegidas" else "Lista negra"
             if (subTab == 0) {
-                Button(onClick = { subTab = 0 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text(allowLabel) }
-                OutlinedButton(onClick = { subTab = 1 }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text(blockLabel, color = ac.ink) }
+                Button(onClick = { subTab = 0 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = AtlasSculptedButtonShape, modifier = Modifier.weight(1f)) { Text(allowLabel) }
+                OutlinedButton(onClick = { subTab = 1 }, shape = AtlasSculptedButtonShape, modifier = Modifier.weight(1f)) { Text(blockLabel, color = ac.ink) }
             } else {
-                OutlinedButton(onClick = { subTab = 0 }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text(allowLabel, color = ac.ink) }
-                Button(onClick = { subTab = 1 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) { Text(blockLabel) }
+                OutlinedButton(onClick = { subTab = 0 }, shape = AtlasSculptedButtonShape, modifier = Modifier.weight(1f)) { Text(allowLabel, color = ac.ink) }
+                Button(onClick = { subTab = 1 }, colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk), shape = AtlasSculptedButtonShape, modifier = Modifier.weight(1f)) { Text(blockLabel) }
             }
         }
 
@@ -5704,7 +5873,7 @@ private fun ModulosListasScreen(vm: AtlasViewModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    AtlasCard(modifier = Modifier.fillMaxWidth()) {
+                    AtlasCard(modifier = Modifier.fillMaxWidth(), sculpted = true) {
                         if (!isBeginner) {
                             OutlinedTextField(value = newPrefix, onValueChange = { newPrefix = it }, label = { Text("Prefijo exacto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedTextField(value = newSub, onValueChange = { newSub = it }, label = { Text("Subcomando") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -6203,42 +6372,60 @@ private fun DiarioScreen(
     ) {
         item {
             Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = AtlasSculptedCardShape,
+                color = ac.surface,
+                border = BorderStroke(1.dp, ac.border),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Diario de cambios", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
-                    Text(
-                        if (isBeginner) "Resumen simple de cada cambio para poder deshacerlo cuando quieras."
-                        else "Historial cifrado AES-256-GCM con sondas reales y rollback.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ac.inkMuted
-                    )
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = AtlasSculptedButtonShape,
+                            color = ac.accentSoft,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AtlasExpressiveIcon(kind = AtlasIconKind.JOURNAL, sizeDp = 19.dp, tint = ac.accent, active = true)
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Diario de cambios", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ac.ink)
+                            Text(
+                                if (isBeginner) "Resumen simple de cada cambio para poder deshacerlo cuando quieras."
+                                else "Historial cifrado AES-256-GCM con sondas reales y rollback.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ac.inkMuted
+                            )
+                        }
+                        if (!isBeginner) {
+                            OutlinedButton(shape = AtlasSculptedButtonShape, onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar", color = ac.accent) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(shape = AtlasSculptedButtonShape, onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
+                        OutlinedButton(shape = AtlasSculptedButtonShape, onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            shape = AtlasSculptedButtonShape,
+                            border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.55f)),
+                            onClick = onOpenDiagnostics,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Comprobar estado", color = ac.accent, maxLines = 1, fontSize = 12.sp) }
+                        OutlinedButton(
+                            enabled = entries.isNotEmpty(),
+                            shape = AtlasSculptedButtonShape,
+                            border = BorderStroke(1.dp, if (entries.isNotEmpty()) ac.danger.copy(alpha = 0.6f) else ac.border),
+                            onClick = { showClearDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Limpiar diario", color = if (entries.isNotEmpty()) ac.danger else ac.inkMuted, maxLines = 1, fontSize = 12.sp) }
+                    }
                 }
-                if (!isBeginner) {
-                    OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.verifyJournalIntegrity() }) { Text("Verificar", color = ac.accent) }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoLastChange() }, modifier = Modifier.weight(1f)) { Text("Deshacer último", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
-                OutlinedButton(shape = RoundedCornerShape(10.dp), onClick = { vm.undoAllChanges() }, modifier = Modifier.weight(1f)) { Text("Deshacer todo", color = ac.ink, maxLines = 1, fontSize = 12.sp) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, ac.accent.copy(alpha = 0.55f)),
-                    onClick = onOpenDiagnostics,
-                    modifier = Modifier.weight(1f)
-                ) { Text("Comprobar estado", color = ac.accent, maxLines = 1, fontSize = 12.sp) }
-                OutlinedButton(
-                    enabled = entries.isNotEmpty(),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (entries.isNotEmpty()) ac.danger.copy(alpha = 0.6f) else ac.border),
-                    onClick = { showClearDialog = true },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Limpiar diario", color = if (entries.isNotEmpty()) ac.danger else ac.inkMuted, maxLines = 1, fontSize = 12.sp) }
             }
             decryptedPreview?.let {
                 AtlasCard(modifier = Modifier.fillMaxWidth()) {
@@ -6550,16 +6737,35 @@ private fun SistemaScreen(vm: AtlasViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = AtlasSculptedCardShape,
+                color = ac.surface,
+                border = BorderStroke(1.dp, ac.border),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Ajustes y apariencia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { vm.restoreThemeFactory() }, shape = RoundedCornerShape(10.dp)) {
-                    Text("Tema de fábrica", fontSize = 11.sp, color = ac.accent, maxLines = 1)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = AtlasSculptedButtonShape,
+                        color = ac.accentSoft,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AtlasExpressiveIcon(kind = AtlasIconKind.SYSTEM, sizeDp = 20.dp, tint = ac.accent, active = true)
+                        }
+                    }
+                    Text("Ajustes y apariencia", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = ac.ink, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { vm.restoreThemeFactory() }, shape = AtlasSculptedButtonShape) {
+                        Text("Tema de fábrica", fontSize = 11.sp, color = ac.accent, maxLines = 1)
+                    }
                 }
             }
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = state.uxMode == UxMode.PRINCIPIANTE, onClick = { vm.setUxMode(UxMode.PRINCIPIANTE) }, label = { Text("Principiante") }, colors = atlasChipColors())
                 FilterChip(selected = state.uxMode == UxMode.AVANZADO, onClick = { vm.setUxMode(UxMode.AVANZADO) }, label = { Text("Avanzado") }, colors = atlasChipColors())
@@ -6596,13 +6802,13 @@ private fun SistemaScreen(vm: AtlasViewModel) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = themeName, onValueChange = { themeName = it }, label = { Text("Guardar tema propio") }, modifier = Modifier.weight(1f), singleLine = true)
                 Button(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = AtlasSculptedButtonShape,
                     colors = ButtonDefaults.buttonColors(containerColor = ac.accent, contentColor = ac.accentInk),
                     onClick = { vm.saveCustomTheme(themeName); themeName = "" }
                 ) { Text("Guardar") }
             }
             Spacer(Modifier.height(6.dp))
-            AtlasCard(modifier = Modifier.fillMaxWidth()) {
+            AtlasCard(modifier = Modifier.fillMaxWidth(), sculpted = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

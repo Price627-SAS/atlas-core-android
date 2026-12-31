@@ -19,6 +19,7 @@ import { evaluateJournalGuidance, stripTechnicalNoise } from '../core/journalHon
 import { OEM_COMPAT_MATRIX_V44, TRAFFIC_LIGHT_META } from '../core/truthEngine';
 import { JournalEntry, JournalStatus } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
+import { AtlasJournalIcon, AtlasSearchIcon, AtlasShieldIcon } from './AtlasIcons';
 
 interface DiagCheck {
   id: string;
@@ -243,20 +244,25 @@ export function DiarioView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">Diario de cambios</h1>
-          <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            {isBeginner
-              ? 'Aquí ves qué cambió en lenguaje claro y puedes deshacerlo cuando quieras.'
-              : 'Historial cifrado (AES-256-GCM) con trazas completas, sondas reales y restauración segura.'}
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-[16px_8px_16px_8px] bg-[var(--ac-area-journal-soft)] text-[var(--ac-area-journal)] flex items-center justify-center shrink-0 mt-0.5">
+            <AtlasJournalIcon className="w-6 h-6" active />
+          </div>
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">Diario de cambios</h1>
+            <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
+              {isBeginner
+                ? 'Aquí ves qué cambió en lenguaje claro y puedes deshacerlo cuando quieras.'
+                : 'Historial cifrado (AES-256-GCM) con trazas completas, sondas reales y restauración segura.'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handleRunSafeDiagnostic}
-            className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap border-[var(--ac-accent)] text-[var(--ac-accent)] ac-focus"
+            className="ac-btn-secondary px-3.5 py-2 text-xs font-semibold min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap border-[var(--ac-accent)] text-[var(--ac-accent)] ac-focus"
           >
             <Stethoscope className="w-3.5 h-3.5" />
             Comprobar estado
@@ -267,7 +273,7 @@ export function DiarioView() {
               onClick={handleVerifyChain}
               className="ac-btn-secondary px-3.5 py-2 text-xs font-medium min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <AtlasShieldIcon className="w-3.5 h-3.5" />
               Verificar SHA-256
             </button>
           )}
@@ -291,7 +297,7 @@ export function DiarioView() {
           <button
             type="button"
             onClick={() => rollbackAll()}
-            className="ac-btn-gradient px-3.5 py-2 text-xs font-bold min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
+            className="ac-btn-sculpted px-3.5 py-2 text-xs font-bold min-h-[40px] inline-flex items-center gap-1.5 whitespace-nowrap ac-focus"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Deshacer todo
@@ -408,13 +414,13 @@ export function DiarioView() {
       {/* Search + filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <AtlasSearchIcon className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={isBeginner ? 'Buscar un cambio…' : 'Buscar acción, comando o detalle…'}
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-[14px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] ac-focus"
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-[14px_7px_14px_7px] border border-[var(--ac-border)] bg-[var(--ac-surface)] text-[var(--ac-ink)] ac-focus"
           />
         </div>
         <select

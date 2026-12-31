@@ -3,9 +3,10 @@
 
 :root {
   color-scheme: light;
-  --ac-font-display: "Outfit", system-ui, -apple-system, sans-serif;
-  --ac-font-body: "DM Sans", system-ui, -apple-system, sans-serif;
-  --ac-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --ac-font-display: "HarmonyOS Sans", "Avenir Next", "Segoe UI Variable Display", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --ac-font-editorial: "Iowan Old Style", "Palatino Linotype", "Georgia", ui-serif, serif;
+  --ac-font-body: "HarmonyOS Sans", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ac-font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, monospace;
 
   /* Default Light: Sinfonía Orgánica (1:1 con AtlasTheme.kt) */
   --ac-bg: #F4F6F3;
@@ -382,19 +383,26 @@ html[data-density="spacious"] .ac-surface {
 
 /* Material Clásico plano: esquinas nítidas y sin brillos neón */
 html[data-flat-classic="true"] .ac-card-expressive,
-html[data-flat-classic="true"] .ac-surface {
+html[data-flat-classic="true"] .ac-surface,
+html[data-flat-classic="true"] .ac-bento-sculpted {
   border-radius: var(--ac-radius);
   box-shadow: none;
 }
-html[data-flat-classic="true"] .ac-hero-glow {
+html[data-flat-classic="true"] .ac-hero-glow,
+html[data-flat-classic="true"] .ac-hero-orbital {
   background: var(--ac-surface);
   border-radius: var(--ac-radius-lg);
 }
-html[data-flat-classic="true"] .ac-btn-gradient {
+html[data-flat-classic="true"] .ac-btn-gradient,
+html[data-flat-classic="true"] .ac-btn-sculpted {
   background: var(--ac-accent);
   color: var(--ac-accent-ink);
   box-shadow: none;
   border-radius: var(--ac-radius-sm);
+}
+html[data-flat-classic="true"] .ac-living-backdrop .ac-mesh-orb {
+  opacity: 0.04;
+  animation: none !important;
 }
 
 html {
@@ -417,6 +425,19 @@ body {
   font-family: var(--ac-font-display);
 }
 
+.font-editorial {
+  font-family: var(--ac-font-editorial);
+  font-style: italic;
+}
+
+.ac-eyebrow {
+  font-family: var(--ac-font-display);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
 .font-mono-tabular {
   font-family: var(--ac-font-mono);
   font-variant-numeric: tabular-nums;
@@ -424,6 +445,86 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Living orbital mesh backdrop (budget-conscious, pauses when hidden/reduced-motion) */
+@keyframes ac-orbital-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-18px, 14px, 0) scale(1.06);
+  }
+}
+
+@keyframes ac-orbital-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ac-skeleton-shimmer {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+.ac-mesh-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  pointer-events: none;
+  will-change: transform;
+  animation: ac-orbital-drift 18s ease-in-out infinite;
+}
+
+.ac-mesh-orb-a {
+  width: 440px;
+  height: 440px;
+  top: -120px;
+  right: -90px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ac-accent) 20%, transparent) 0%, transparent 72%);
+  opacity: 0.85;
+}
+
+.ac-mesh-orb-b {
+  width: 380px;
+  height: 380px;
+  bottom: -110px;
+  left: -80px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ac-accent-secondary, var(--ac-area-games)) 16%, transparent) 0%, transparent 72%);
+  opacity: 0.78;
+  animation-delay: -7s;
+}
+
+.dark[data-oled="true"] .ac-mesh-orb-a,
+.dark[data-oled="true"] .ac-mesh-orb-b {
+  opacity: 0.36;
+}
+
+html[data-high-contrast="true"] .ac-living-backdrop {
+  opacity: 0.25;
+}
+
+.ac-orbital-spin {
+  animation: ac-orbital-spin 16s linear infinite;
+  transform-origin: center;
+}
+
+.ac-motion-paused *,
+.ac-motion-paused .ac-orbital-spin {
+  animation-play-state: paused !important;
+}
+
+.ac-skeleton-bar {
+  background-color: var(--ac-surface);
+  animation: ac-skeleton-shimmer 1.5s ease-in-out infinite;
 }
 
 .ac-surface {
@@ -444,6 +545,25 @@ body {
   border-color: var(--ac-border-strong);
 }
 
+/* Sculpted asymmetric Bento tile */
+.ac-bento-sculpted {
+  background-color: var(--ac-surface);
+  color: var(--ac-ink);
+  border: 1px solid var(--ac-border);
+  border-radius: 24px 12px 24px 12px;
+  transition:
+    border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ac-bento-sculpted:hover {
+  border-color: var(--ac-border-strong);
+  transform: translateY(-2px);
+}
+.ac-bento-sculpted:active {
+  transform: scale(0.988);
+}
+
 .ac-hero-glow {
   background:
     radial-gradient(520px circle at 12% 18%, color-mix(in srgb, var(--ac-accent) 16%, transparent), transparent 62%),
@@ -452,6 +572,27 @@ body {
   color: var(--ac-ink);
   border: 1px solid var(--ac-border-strong);
   border-radius: 26px;
+}
+
+/* Architectural Orbital Hero stage */
+.ac-hero-orbital {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(580px circle at 88% 20%, color-mix(in srgb, var(--ac-accent) 22%, transparent), transparent 62%),
+    radial-gradient(440px circle at 10% 88%, color-mix(in srgb, var(--ac-accent-secondary, var(--ac-area-games)) 14%, transparent), transparent 65%),
+    var(--ac-surface);
+  color: var(--ac-ink);
+  border: 1px solid var(--ac-border-strong);
+  border-radius: 30px 14px 30px 14px;
+}
+html[data-high-contrast="true"] .ac-hero-orbital {
+  background: var(--ac-surface);
+}
+.dark[data-oled="true"] .ac-hero-orbital {
+  background:
+    radial-gradient(460px circle at 88% 20%, color-mix(in srgb, var(--ac-accent) 13%, transparent), transparent 62%),
+    var(--ac-surface);
 }
 
 .ac-surface-muted {
@@ -465,6 +606,21 @@ body {
   backdrop-filter: blur(var(--ac-blur));
   -webkit-backdrop-filter: blur(var(--ac-blur));
   border: 1px solid var(--ac-border);
+}
+
+/* Sculpted floating dock nav + sliding spring capsule */
+.ac-nav-dock {
+  background-color: color-mix(in srgb, var(--ac-surface) 92%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--ac-border-strong);
+  border-radius: 28px 14px 28px 14px;
+  box-shadow: 0 18px 42px -18px rgba(0, 0, 0, 0.45);
+}
+
+.ac-nav-pill-indicator {
+  border-radius: 20px 10px 20px 10px;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ac-btn-primary {
@@ -481,6 +637,29 @@ body {
 }
 .ac-btn-primary:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Expressive sculpted CTA button */
+.ac-btn-sculpted {
+  background: linear-gradient(135deg, var(--ac-accent) 0%, color-mix(in srgb, var(--ac-accent-secondary, var(--ac-accent)) 76%, var(--ac-accent)) 100%);
+  color: var(--ac-accent-ink);
+  border-radius: 18px 8px 18px 8px;
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--ac-accent) 52%, transparent);
+  transition:
+    filter 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ac-btn-sculpted:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.ac-btn-sculpted:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ac-btn-sculpted:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -507,13 +686,16 @@ body {
   background-color: var(--ac-surface-2);
   color: var(--ac-ink);
   border: 1px solid var(--ac-border-strong);
-  border-radius: var(--ac-radius-sm);
-  transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 16px 8px 16px 8px;
+  transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ac-btn-secondary:hover:not(:disabled) {
   background-color: var(--ac-accent-soft);
   border-color: var(--ac-accent);
   color: var(--ac-ink);
+}
+.ac-btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .ac-focus:focus-visible {

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { HardDrive, Cpu, FolderMinus } from 'lucide-react';
+import { FolderMinus } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { AtlasRoute, LimpiarSubTab, NavSection } from '../types/atlas';
 import { AtlasSwitch } from './AtlasSwitch';
 import { RamCleanerPanel } from './RamCleanerPanel';
 import { StorageCleanerPanel } from './StorageCleanerPanel';
+import { AtlasCleanIcon, AtlasRamIcon } from './AtlasIcons';
 
 interface LimpiarViewProps {
   activeTab?: LimpiarSubTab;
@@ -59,35 +60,35 @@ export function LimpiarView({ activeTab, onTabChange, onNavigate }: LimpiarViewP
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
+        <div className="flex flex-wrap gap-1.5 p-1.5 ac-bento-sculpted w-fit">
           <button
             type="button"
             onClick={() => setTab('memoria')}
-            className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] inline-flex items-center gap-1.5 ac-focus ${
-              subTab === 'memoria' ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+            className={`px-3.5 py-2 text-xs font-semibold rounded-[14px_6px_14px_6px] min-h-[40px] inline-flex items-center gap-1.5 transition-colors ac-focus ${
+              subTab === 'memoria' ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border border-[var(--ac-accent)]/35' : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
             }`}
           >
-            <Cpu className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
+            <AtlasRamIcon className="w-4 h-4 shrink-0" />
             <span>Memoria RAM</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('archivos')}
-            className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] inline-flex items-center gap-1.5 ac-focus ${
-              subTab === 'archivos' ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+            className={`px-3.5 py-2 text-xs font-semibold rounded-[14px_6px_14px_6px] min-h-[40px] inline-flex items-center gap-1.5 transition-colors ac-focus ${
+              subTab === 'archivos' ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border border-[var(--ac-accent)]/35' : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
             }`}
           >
-            <HardDrive className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
+            <AtlasCleanIcon className="w-4 h-4 shrink-0" />
             <span>Archivos y cachés</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('restos')}
-            className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] inline-flex items-center gap-1.5 ac-focus ${
-              subTab === 'restos' ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+            className={`px-3.5 py-2 text-xs font-semibold rounded-[14px_6px_14px_6px] min-h-[40px] inline-flex items-center gap-1.5 transition-colors ac-focus ${
+              subTab === 'restos' ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border border-[var(--ac-accent)]/35' : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
             }`}
           >
-            <FolderMinus className="w-3.5 h-3.5 text-[var(--ac-accent)]" />
+            <FolderMinus className="w-4 h-4 text-[var(--ac-accent)]" />
             <span>Restos de apps</span>
           </button>
         </div>
@@ -103,10 +104,12 @@ export function LimpiarView({ activeTab, onTabChange, onNavigate }: LimpiarViewP
           />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="ac-surface p-6 space-y-4">
-              <div className="flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-[var(--ac-accent)]" />
-                <h2 className="font-display text-lg font-semibold">Uso de almacenamiento real</h2>
+            <div className="ac-bento-sculpted p-6 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-[12px_6px_12px_6px] bg-[var(--ac-area-clean-soft)] text-[var(--ac-area-clean)] flex items-center justify-center shrink-0">
+                  <AtlasCleanIcon className="w-5 h-5" />
+                </div>
+                <h2 className="font-display text-lg font-bold">Uso de almacenamiento real</h2>
               </div>
               <div className="space-y-2">
                 <div className="flex justify-between text-xs">
@@ -136,8 +139,8 @@ export function LimpiarView({ activeTab, onTabChange, onNavigate }: LimpiarViewP
               </p>
             </div>
 
-            <div className="ac-surface p-6 space-y-4">
-              <h2 className="font-display text-lg font-semibold">
+            <div className="ac-bento-sculpted p-6 space-y-4">
+              <h2 className="font-display text-lg font-bold">
                 {isBeginner ? 'Mantenimiento de almacenamiento' : 'Mantenimiento flash (sm fstrim)'}
               </h2>
               <p className="text-sm text-[var(--ac-ink-muted)] leading-relaxed">
@@ -152,7 +155,7 @@ export function LimpiarView({ activeTab, onTabChange, onNavigate }: LimpiarViewP
                 <button
                   type="button"
                   onClick={runFstrim}
-                  className="ac-btn-primary px-5 py-2.5 text-sm font-medium min-h-[44px] ac-focus"
+                  className="ac-btn-sculpted px-5 py-2.5 text-sm font-bold min-h-[44px] ac-focus"
                 >
                   {isBeginner ? 'Optimizar almacenamiento' : 'Ejecutar sm fstrim'}
                 </button>

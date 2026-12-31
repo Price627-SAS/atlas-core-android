@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Search, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Pause, Play, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
 import { useAtlas } from '../core/AtlasContext';
 import { calculateProportionalScale, evaluateApexSessionThermal, isValidAndroidPackageName } from '../core/allowlist';
 import { GameEntry, GameMode, RefreshMode, ResolutionScalePercent } from '../types/atlas';
+import { AtlasGamesIcon, AtlasSearchIcon, AtlasShieldIcon } from './AtlasIcons';
 
 export function JuegosView() {
   const { state, setState, executePsevj, pushToast } = useAtlas();
@@ -305,18 +306,23 @@ export function JuegosView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Juegos</h1>
-          <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            {isBeginner
-              ? 'Elige un juego para darle más fluidez, cuidar la temperatura y recuperar tus ajustes al terminar.'
-              : 'GameManager (`cmd game mode` / `set`), frametimes (`dumpsys gfxinfo`), compilación ART y Auto-reparación post-partida. En el APK la detección usa PackageManager + <queries> + Shizuku `pm list packages`.'}
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-[16px_8px_16px_8px] bg-[var(--ac-area-games-soft)] text-[var(--ac-area-games)] flex items-center justify-center shrink-0 mt-0.5">
+            <AtlasGamesIcon className="w-6 h-6" active />
+          </div>
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">Juegos</h1>
+            <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
+              {isBeginner
+                ? 'Elige un juego para darle más fluidez, cuidar la temperatura y recuperar tus ajustes al terminar.'
+                : 'GameManager (`cmd game mode` / `set`), frametimes (`dumpsys gfxinfo`), compilación ART y Auto-reparación post-partida. En el APK la detección usa PackageManager + <queries> + Shizuku `pm list packages`.'}
+            </p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className="ac-btn-primary px-4 py-2.5 text-sm font-medium min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap self-start sm:self-auto ac-focus"
+          className="ac-btn-sculpted px-4 py-2.5 text-sm font-bold min-h-[44px] inline-flex items-center gap-2 whitespace-nowrap self-start sm:self-auto ac-focus"
         >
           <Plus className="w-4 h-4" />
           Agregar juego
@@ -325,14 +331,14 @@ export function JuegosView() {
 
       {/* Zero-Touch Master Card */}
       <section
-        className={`ac-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+        className={`ac-bento-sculpted p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
           state.apexConfig.zeroTouchEnabled ? 'border-[var(--ac-accent)]' : ''
         }`}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-[var(--ac-accent)] shrink-0" />
-            <h2 className="font-display text-base font-semibold">
+            <h2 className="font-display text-base font-bold">
               {isBeginner ? 'Detección automática de juegos' : 'Automatización Zero-Touch (Accesibilidad)'}
             </h2>
           </div>
@@ -394,9 +400,9 @@ export function JuegosView() {
           <button
             type="button"
             onClick={endSessionAutoRepair}
-            className="ac-btn-primary px-4 py-2 text-xs font-semibold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
+            className="ac-btn-sculpted px-4 py-2 text-xs font-bold min-h-[38px] inline-flex items-center gap-1.5 ac-focus"
           >
-            <ShieldCheck className="w-4 h-4" />
+            <AtlasShieldIcon className="w-4 h-4" />
             Terminar sesión y restaurar Apex
           </button>
         </div>
@@ -469,19 +475,19 @@ export function JuegosView() {
 
       {/* Search */}
       <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+        <AtlasSearchIcon className="w-4 h-4 text-[var(--ac-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar juego instalado, paquete o región…"
-          className="w-full pl-9 pr-3 py-2.5 text-sm rounded-[var(--ac-radius-sm)] border border-[var(--ac-border)] bg-[var(--ac-surface)] ac-focus"
+          className="w-full pl-9 pr-3 py-2.5 text-sm rounded-[14px_7px_14px_7px] border border-[var(--ac-border)] bg-[var(--ac-surface)] ac-focus"
         />
       </div>
 
       {/* Lista honesta: en web no podemos detectar juegos instalados */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 ac-surface overflow-hidden">
+        <div className="lg:col-span-5 ac-bento-sculpted overflow-hidden">
           <div className="px-4 py-3 border-b border-[var(--ac-border)] flex items-center justify-between gap-2">
             <h2 className="font-display text-sm font-semibold">
               {installedGames.length > 0

@@ -7,6 +7,7 @@ import { hmacSha256Hex } from '../core/crypto';
 import { AllowlistRule, AtlasRoute, BlacklistEntry, NavSection, RiskLevel } from '../types/atlas';
 import { ConfirmModal } from './ConfirmModal';
 import { SignedCatalogPanel } from './SignedCatalogPanel';
+import { AtlasCatalogIcon } from './AtlasIcons';
 
 interface ModulosViewProps {
   onNavigate?: (target: NavSection | AtlasRoute) => void;
@@ -85,16 +86,21 @@ export function ModulosView({ onNavigate, initialQuery }: ModulosViewProps = {})
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">Catálogo único y seguridad</h1>
-          <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
-            {isBeginner
-              ? 'Un solo catálogo con todas las funciones integradas de Atlas Core, sin descargas obligatorias.'
-              : 'Lista única de módulos integrados (sin requerir descargas) más Lista Blanca y Lista Negra editables.'}
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-[16px_8px_16px_8px] bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] flex items-center justify-center shrink-0 mt-0.5">
+            <AtlasCatalogIcon className="w-6 h-6" active />
+          </div>
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">Catálogo único y seguridad</h1>
+            <p className="text-sm text-[var(--ac-ink-muted)] mt-1">
+              {isBeginner
+                ? 'Un solo catálogo con todas las funciones integradas de Atlas Core, sin descargas obligatorias.'
+                : 'Lista única de módulos integrados (sin requerir descargas) más Lista Blanca y Lista Negra editables.'}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-1 p-1 ac-surface-muted w-fit">
+        <div className="flex flex-wrap gap-1.5 p-1.5 ac-bento-sculpted w-fit">
           {([
             { id: 'declarativos', label: `Catálogo único (${10 + state.modules.length + 48})` },
             { id: 'whitelist', label: 'Lista blanca' },
@@ -104,8 +110,8 @@ export function ModulosView({ onNavigate, initialQuery }: ModulosViewProps = {})
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3 py-2 text-xs font-medium rounded-[calc(var(--ac-radius-sm)-2px)] min-h-[38px] whitespace-nowrap ac-focus ${
-                tab === t.id ? 'bg-[var(--ac-surface)] shadow-sm' : 'text-[var(--ac-ink-muted)]'
+              className={`px-3.5 py-2 text-xs font-semibold rounded-[14px_6px_14px_6px] min-h-[38px] whitespace-nowrap transition-colors ac-focus ${
+                tab === t.id ? 'bg-[var(--ac-accent-soft)] text-[var(--ac-accent)] border border-[var(--ac-accent)]/35' : 'text-[var(--ac-ink-muted)] hover:text-[var(--ac-ink)]'
               }`}
             >
               {t.label}

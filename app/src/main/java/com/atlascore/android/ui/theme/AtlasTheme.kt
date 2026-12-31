@@ -341,14 +341,66 @@ fun AtlasTheme(
     val scale = fontScale.coerceIn(0.85f, 1.3f)
     val base = Typography()
     val scaledTypography = base.copy(
-        headlineMedium = base.headlineMedium.copy(fontSize = (28 * scale).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineSmall = base.headlineSmall.copy(fontSize = (22 * scale).sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-        titleLarge = base.titleLarge.copy(fontSize = (18 * scale).sp, fontWeight = FontWeight.SemiBold),
-        titleMedium = base.titleMedium.copy(fontSize = (16 * scale).sp, fontWeight = FontWeight.SemiBold),
-        bodyMedium = base.bodyMedium.copy(fontSize = (14 * scale).sp),
-        bodySmall = base.bodySmall.copy(fontSize = (12 * scale).sp),
-        labelLarge = base.labelLarge.copy(fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold),
-        labelSmall = base.labelSmall.copy(fontSize = (11 * scale).sp, fontFamily = FontFamily.SansSerif)
+        displaySmall = base.displaySmall.copy(
+            fontSize = (32 * scale).sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.9).sp,
+            fontFamily = FontFamily.SansSerif,
+            fontFeatureSettings = "tnum"
+        ),
+        headlineMedium = base.headlineMedium.copy(
+            fontSize = (26 * scale).sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.7).sp,
+            fontFamily = FontFamily.SansSerif,
+            fontFeatureSettings = "tnum"
+        ),
+        headlineSmall = base.headlineSmall.copy(
+            fontSize = (21 * scale).sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.4).sp,
+            fontFamily = FontFamily.SansSerif
+        ),
+        titleLarge = base.titleLarge.copy(
+            fontSize = (18 * scale).sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+            fontFamily = FontFamily.SansSerif
+        ),
+        titleMedium = base.titleMedium.copy(
+            fontSize = (16 * scale).sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.1).sp,
+            fontFamily = FontFamily.SansSerif
+        ),
+        bodyMedium = base.bodyMedium.copy(
+            fontSize = (14 * scale).sp,
+            lineHeight = (20 * scale).sp,
+            fontFamily = FontFamily.SansSerif
+        ),
+        bodySmall = base.bodySmall.copy(
+            fontSize = (12.5 * scale).sp,
+            lineHeight = (18 * scale).sp,
+            fontFamily = FontFamily.SansSerif
+        ),
+        labelLarge = base.labelLarge.copy(
+            fontSize = (13 * scale).sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp,
+            fontFamily = FontFamily.SansSerif,
+            fontFeatureSettings = "tnum"
+        ),
+        labelMedium = base.labelMedium.copy(
+            fontSize = (12 * scale).sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.SansSerif,
+            fontFeatureSettings = "tnum"
+        ),
+        labelSmall = base.labelSmall.copy(
+            fontSize = (11 * scale).sp,
+            fontFamily = FontFamily.SansSerif,
+            fontFeatureSettings = "tnum"
+        )
     )
 
     CompositionLocalProvider(
